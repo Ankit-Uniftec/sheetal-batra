@@ -13,15 +13,12 @@ import { canUpdatePayment, recordPayment, paymentRecordedPopup } from "../../uti
 import { canMarkDelivered, isDirectDelivery, markOrderDelivered, confirmDelivery } from "../../utils/deliverOrder";
 import { startOrderMode, clearOrderMode } from "../../utils/orderMode";
 import { releaseAllHeld } from "../../utils/stockPieces";
-import { poolsForUser } from "../../utils/stockVisibility";
 import { CalendarIcon, Chips, DateRange, Drawer, FilterGroup, GlobalSearch, Icon, MenuIcon, PageHead, num } from "../CeoDashboard/CeoUi";
 import { DEFAULT_PERIOD, PM_PERIODS, pmPeriod } from "../ProductionManager/pmPeriod";
 import WalkInTab from "../WalkInTab";
 import ExhibitionPanel from "../../components/ExhibitionPanel";
 import ProductionHeadVendors from "../../components/ProductionHeadVendors";
 import "../../components/ProductionHeadVendors.css";
-import StockPanel from "../../components/stock/StockPanel";
-import SaInventory from "../StockRoom/SaInventory";
 import "../CeoDashboard/CeoMakeover.css";
 import "../GMDashboard/GmMakeover.css";
 import "../ProductionManager/PmMakeover.css";
@@ -35,6 +32,7 @@ import OrdersPage from "./SaOrders";
 import ClientsPage from "./SaClients";
 import CalendarPage from "./SaCalendar";
 import OutstandingPage from "./SaOutstanding";
+import StockPage from "./SaStock";
 
 // ============================================================
 // Sales Associate dashboard (Release 39). Everything the old dashboard did,
@@ -348,7 +346,6 @@ export default function SaDashboard() {
       group: "Stock",
       items: [
         { id: "inventory", label: "Inventory", icon: "stock" },
-        { id: "stock", label: "Stock Pools", icon: "warehouse" },
         isPvtHead && { id: "vendors", label: "Vendors", icon: "transfer" },
       ].filter(Boolean),
     },
@@ -443,15 +440,7 @@ export default function SaDashboard() {
                     <div className="pm-classic sa-embed"><WalkInTab saEmail={sp?.email} showPopup={showPopup} /></div>
                   </div>
                 )}
-                {activeTab === "inventory" && (
-                  <div className="ceo-page"><div className="sa-embed sa-embed-sr"><SaInventory /></div></div>
-                )}
-                {activeTab === "stock" && (
-                  <div className="ceo-page">
-                    <PageHead title="Stock Pools" desc="Stock held for each channel and in each warehouse." />
-                    <div className="pm-classic sa-embed"><StockPanel pools={poolsForUser(sp)} /></div>
-                  </div>
-                )}
+                {(activeTab === "inventory" || activeTab === "stock") && <StockPage ctx={ctx} />}
                 {activeTab === "exhibitions" && isExhibition && (
                   <div className="ceo-page">
                     <PageHead title="Exhibitions" desc="Exhibition orders and approvals." />
