@@ -1,0 +1,137 @@
+/* ============================================================
+   SA journey (Release 39 stage 1): sign-in + customer steps.
+   index.css and the old Screen*.css force Futura / black on every element
+   with !important, so this sheet re-establishes inheritance at .saf
+   (class + !important beats element + !important) and colours with !important.
+   ============================================================ */
+@import url("https://fonts.googleapis.com/css2?family=Marcellus&family=Jost:wght@400;500;600&display=swap");
+
+.saf {
+  --saf-ink: #1f1a10; --saf-ink-2: #5c5546; --saf-ink-3: #8a8272;
+  --saf-gold: #b98a24; --saf-gold-deep: #8a6510; --saf-gold-soft: #fbf3df; --saf-line: #e6dcc3;
+  --saf-card: #ffffff; --saf-problem: #b0442c;
+  min-height: 100vh; display: flex; flex-direction: column; align-items: center;
+  padding: 16px 16px 32px; box-sizing: border-box;
+  background: #f7f2e7;
+  border-top: 4px solid #d4ae55;
+  font-family: "Jost", "Futura", system-ui, sans-serif !important; color: var(--saf-ink) !important;
+}
+.saf :where(*) { font-family: inherit !important; color: inherit !important; box-sizing: border-box; }
+
+.saf-top { width: 100%; max-width: 980px; display: flex; justify-content: space-between; align-items: center; min-height: 44px; }
+.saf-back {
+  display: inline-flex; align-items: center; gap: 8px; height: 44px; padding: 0 16px; border-radius: 999px;
+  border: 1px solid var(--saf-line); background: #fff; cursor: pointer; font-size: 15px; font-weight: 500;
+  color: var(--saf-ink-2) !important;
+}
+.saf-back:hover { background: #fff; color: var(--saf-ink) !important; }
+
+.saf-card {
+  width: 100%; max-width: 460px; margin: auto 0; background: var(--saf-card); border-radius: 22px;
+  padding: 32px 32px 34px; border: 1px solid #ece3cc; box-shadow: 0 1px 2px rgba(31, 26, 16, .04), 0 24px 48px -28px rgba(106, 79, 12, .28);
+  display: flex; flex-direction: column; align-items: stretch; gap: 0; text-align: left;
+}
+.saf-card.is-wide { max-width: 720px; }
+.saf-logo { width: 104px; align-self: center; margin-bottom: 18px; }
+.saf-title { font-family: "Marcellus", Georgia, serif !important; font-weight: 400; font-size: 26px; line-height: 1.2; margin: 6px 0 6px; color: var(--saf-gold-deep) !important; text-align: center; }
+.saf-sub { margin: 0 0 22px; font-size: 15px; line-height: 1.5; color: var(--saf-ink-2) !important; text-align: center; }
+
+/* steps */
+.saf-steps { list-style: none; display: flex; justify-content: space-between; gap: 4px; margin: 0 0 20px; padding: 0; position: relative; }
+.saf-steps::before { content: ""; position: absolute; left: 7%; right: 7%; top: 13px; height: 2px; background: var(--saf-line); }
+.saf-steps li { position: relative; flex: 1; display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 0; }
+.saf-step-dot {
+  width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-size: 13px; font-weight: 600;
+  background: #fff; border: 2px solid var(--saf-line); color: var(--saf-ink-3) !important;
+}
+.saf-steps li.is-done .saf-step-dot { background: #efe3bf; border-color: #d4ae55; color: #6a4f0c !important; }
+.saf-steps li.is-now .saf-step-dot { background: #fdf1d6; border-color: var(--saf-gold); color: #6a4f0c !important; box-shadow: 0 0 0 4px rgba(185, 138, 36, .15); }
+.saf-step-name { font-size: 12px; color: var(--saf-ink-3) !important; white-space: nowrap; }
+.saf-steps li.is-now .saf-step-name { color: var(--saf-gold-deep) !important; font-weight: 600; }
+
+/* form */
+.saf-form { display: flex; flex-direction: column; gap: 16px; }
+.saf-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.saf-grid .is-full { grid-column: 1 / -1; }
+.saf-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.saf-label { font-size: 14px; font-weight: 500; color: var(--saf-ink-2) !important; }
+.saf-label em { font-style: normal; color: var(--saf-ink-3) !important; font-weight: 400; }
+.saf-input, .saf-select {
+  width: 100%; height: 48px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--saf-line); background: #fff;
+  font-size: 16px; outline: none; transition: border-color .15s, box-shadow .15s;
+}
+.saf-input:focus, .saf-select:focus { border-color: var(--saf-gold); box-shadow: 0 0 0 3px rgba(185, 138, 36, .15); }
+.saf-input[readonly] { background: #faf7ef; color: var(--saf-ink-2) !important; }
+.saf-input-wrap { position: relative; }
+.saf-input-wrap .saf-input { padding-right: 76px; }
+.saf-reveal {
+  position: absolute; right: 6px; top: 6px; height: 36px; padding: 0 12px; border: 0; border-radius: 9px; background: var(--saf-gold-soft);
+  font-size: 14px; font-weight: 500; cursor: pointer; color: var(--saf-gold-deep) !important;
+}
+
+.saf-btn {
+  height: 48px; border-radius: 12px; border: 0; background: var(--saf-gold); cursor: pointer; font-size: 16px; font-weight: 600;
+  letter-spacing: .02em; color: #fff !important; display: inline-flex; align-items: center; justify-content: center; gap: 10px; width: 100%;
+  transition: background .15s;
+}
+.saf-btn:hover:not(:disabled) { background: #a37616; }
+.saf-btn:disabled { opacity: .65; cursor: wait; }
+.saf-btn-quiet {
+  height: 44px; border-radius: 12px; border: 1px solid var(--saf-line); background: #fff; cursor: pointer; font-size: 15px; font-weight: 500;
+  color: var(--saf-gold-deep) !important; padding: 0 16px;
+}
+.saf-btn-quiet:disabled { color: var(--saf-ink-3) !important; cursor: default; }
+.saf-note { font-size: 13px; line-height: 1.5; color: var(--saf-ink-3) !important; text-align: center; margin-top: 4px; }
+.saf-note a { color: var(--saf-gold-deep) !important; text-decoration: underline; }
+.saf-status { font-size: 14px; color: var(--saf-ink-2) !important; text-align: center; min-height: 20px; }
+
+/* moving dots (loading) */
+.saf-dots { display: inline-flex; gap: 4px; }
+.saf-dots i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: .35; animation: saf-dot 1s infinite; }
+.saf-dots i:nth-child(2) { animation-delay: .15s; } .saf-dots i:nth-child(3) { animation-delay: .3s; }
+@keyframes saf-dot { 0%, 100% { opacity: .35; transform: translateY(0); } 50% { opacity: 1; transform: translateY(-3px); } }
+
+/* segmented choice (gender) */
+.saf-seg { display: flex; gap: 8px; }
+.saf-seg button {
+  flex: 1; height: 48px; border-radius: 12px; border: 1px solid var(--saf-line); background: #fff; cursor: pointer; font-size: 15px;
+  color: var(--saf-ink-2) !important;
+}
+.saf-seg button.is-on { border-color: var(--saf-gold); background: var(--saf-gold-soft); color: var(--saf-gold-deep) !important; font-weight: 600; }
+
+/* phone: country code + number */
+.saf-phone { display: flex; gap: 10px; }
+.saf-cc { position: relative; flex: 0 0 auto; }
+.saf-cc-btn {
+  height: 48px; padding: 0 12px; border-radius: 12px; border: 1px solid var(--saf-line); background: #fff; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 8px; font-size: 16px; white-space: nowrap;
+}
+.saf-cc-menu {
+  position: absolute; z-index: 20; top: 54px; left: 0; width: 290px; max-height: 320px; background: #fff; border: 1px solid var(--saf-line);
+  border-radius: 14px; box-shadow: 0 18px 40px -18px rgba(31, 26, 16, .4); display: flex; flex-direction: column; overflow: hidden;
+}
+.saf-cc-menu .saf-input { border-radius: 0; border: 0; border-bottom: 1px solid var(--saf-line); }
+.saf-cc-list { list-style: none; margin: 0; padding: 4px 0; overflow-y: auto; }
+.saf-cc-list li { display: flex; align-items: center; gap: 10px; padding: 10px 14px; cursor: pointer; font-size: 15px; }
+.saf-cc-list li:hover, .saf-cc-list li.is-on { background: var(--saf-gold-soft); }
+.saf-cc-list li .saf-cc-code { margin-left: auto; color: var(--saf-ink-3) !important; }
+.saf-cc-backdrop { position: fixed; inset: 0; z-index: 10; }
+
+/* OTP boxes */
+.saf-otp { display: flex; justify-content: center; gap: 10px; }
+.saf-otp input {
+  width: 52px; height: 58px; border-radius: 12px; border: 1px solid var(--saf-line); background: #fff; text-align: center;
+  font-size: 24px; font-weight: 600; outline: none;
+}
+.saf-otp input:focus { border-color: var(--saf-gold); box-shadow: 0 0 0 3px rgba(185, 138, 36, .15); }
+.saf-resend { display: flex; justify-content: center; align-items: center; gap: 10px; font-size: 14px; color: var(--saf-ink-3) !important; }
+
+.saf-footer { margin-top: 18px; font-size: 13px; color: var(--saf-ink-2) !important; text-align: center; }
+
+@media (max-width: 560px) {
+  .saf-card { padding: 22px 18px 24px; border-radius: 18px; }
+  .saf-grid { grid-template-columns: 1fr; }
+  .saf-step-name { font-size: 11px; }
+  .saf-otp { gap: 6px; } .saf-otp input { width: 44px; height: 52px; font-size: 22px; }
+  .saf-title { font-size: 23px; }
+}

@@ -3,10 +3,8 @@
 import React, { useState } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { supabase } from "../lib/supabaseClient";
-import "../screens/Screen3.css";
-import Logo from "../images/logo.png";
-import formatDate from "../utils/formatDate"; // Import formatDate
 import { usePopup } from "../components/Popup";
+import SafShell from "../components/saFlow/SafShell";
 
 export default function CustomerDetailForm() {
   const { showPopup, PopupComponent } = usePopup();
@@ -157,82 +155,49 @@ export default function CustomerDetailForm() {
     navigate("/product");
   };
 
-  const handleBack = () => {
-    if (location.state?.fromAssociate) {
-      navigate("/buyerVerification");
-    } else {
-      navigate(-1);
-    }
-  };
+  // Back to the previous step (verify / mobile number).
+  const handleBack = () => navigate(-1);
 
+  // Release 39: redesigned (shared SA journey frame); saving logic unchanged.
   return (
-    <div className="screen3-root">
-      {/* Popup Component */}
+    <SafShell step={2} onBack={handleBack} title="Customer details" subtitle="New customer: a few details for their profile and order papers." wide>
       {PopupComponent}
-      <button className="back-btn" onClick={handleBack}>←</button>
+      <form className="saf-form" onSubmit={(e) => { e.preventDefault(); if (!loading) saveUserInfo(); }} noValidate>
+        <div className="saf-grid">
+          <label className="saf-field is-full">
+            <span className="saf-label">Full name</span>
+            <input className="saf-input" value={fullName} onChange={(e) => setFullName(e.target.value)} autoComplete="name" autoFocus placeholder="As it should appear on the order" />
+          </label>
 
-      <div className="card3">
-        <img src={Logo} className="logo3" alt="logo" />
-        <h2>Personal Details</h2>
-
-        {/* ROW 1 */}
-        <div className="row">
-          <div className="input-box">
-            <label>Full Name *</label>
-            <input
-              value={fullName}
-              onChange={(e) => setFullName(e.target.value)}
-              required
-            />
+          <div className="saf-field is-full">
+            <span className="saf-label">Gender</span>
+            <div className="saf-seg" role="radiogroup" aria-label="Gender">
+              {["Female", "Male", "Others"].map((g) => (
+                <button key={g} type="button" role="radio" aria-checked={gender === g} className={gender === g ? "is-on" : ""} onClick={() => setGender(g)}>{g}</button>
+              ))}
+            </div>
           </div>
 
-          <div className="input-box">
-            <label>Gender *</label>
-            <select
-              value={gender}
-              onChange={(e) => setGender(e.target.value)}
-              required
-            >
-              <option value="">Select</option>
-              <option value="Male">Male</option>
-              <option value="Female">Female</option>
-              <option value="Others">Others</option>
-            </select>
-          </div>
+          <label className="saf-field">
+            <span className="saf-label">Mobile</span>
+            <input className="saf-input" type="text" value={phoneNumber} readOnly />
+          </label>
+
+          <label className="saf-field">
+            <span className="saf-label">Date of birth {dobRequired ? "" : <em>(optional)</em>}</span>
+            <input className="saf-input" type="date" value={dob} onChange={(e) => setDob(e.target.value)} max={new Date().toISOString().slice(0, 10)} />
+          </label>
+
+          <label className="saf-field is-full">
+            <span className="saf-label">Email {emailRequired ? "" : <em>(optional)</em>}</span>
+            <input className="saf-input" type="email" inputMode="email" autoCapitalize="none" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@example.com" />
+          </label>
         </div>
 
-        {/* ROW 2 */}
-        <div className="row">
-          <div className="input-box">
-            <label>Phone *</label>
-            <input type="text" value={phoneNumber} readOnly />
-          </div>
-
-          <div className="input-box">
-            <label>Email {emailRequired ? "*" : "(optional)"}</label>
-            <input
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              required
-            />
-          </div>
-
-          <div className="input-box">
-            <label>Date of Birth {dobRequired ? "*" : "(optional)"}</label>
-            <input
-              type="date"
-              value={dob}
-              onChange={(e) => setDob(e.target.value)}
-              required
-            />
-          </div>
-        </div>
-
-        <button className="btn3" onClick={saveUserInfo} disabled={loading}>
-          {loading ? "Saving..." : "Continue"}
+        <button type="submit" className="saf-btn" disabled={loading}>
+          {loading ? <>Saving <span className="saf-dots"><i /><i /><i /></span></> : "Continue to products"}
         </button>
-      </div>
-    </div>
+      </form>
+    </SafShell>
   );
 }

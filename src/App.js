@@ -60,10 +60,13 @@ const routeFallback = (
       display: "flex",
       alignItems: "center",
       justifyContent: "center",
-      color: "#666",
+      background: "#f7f2e7",
     }}
+    role="status"
+    aria-label="Loading"
   >
-    Loading...
+    {/* Release 39: brand moving dots instead of plain "Loading..." */}
+    <span className="route-dots"><i /><i /><i /></span>
   </div>
 );
 
