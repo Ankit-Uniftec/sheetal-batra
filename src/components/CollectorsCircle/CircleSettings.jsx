@@ -77,7 +77,7 @@ export default function CircleSettings({ settingsRows, tiers, canEdit, onSaved }
                 <td><b>{r.label}</b></td>
                 <td className="wrap">{r.help}</td>
                 <td className="r nw"><b>{show(r)}</b></td>
-                <td className="nw">{dmy(r.updated_at)}{r.updated_by && <small>{r.updated_by}</small>}</td>
+                <td className="nw">{r.updated_by ? <>{dmy(r.updated_at)}<small>{r.updated_by}</small></> : "Not changed yet"}</td>
                 {canEdit && (
                   <td className="nw">
                     <button type="button" className="cc-btn is-sm" onClick={() => { setMsg(""); setError(""); setEdit({ kind: "setting", key: r.key, label: r.label, unit: r.unit, value: r.value, note: "", inputType: r.kind === "date" ? "date" : "number" }); }}>Change</button>

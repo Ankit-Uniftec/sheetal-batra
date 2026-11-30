@@ -15,7 +15,7 @@ const STATUS_OPTIONS = Object.entries(POINT_STATUS).map(([value, s]) => ({ value
 
 export default function CircleHistory({ cfg, onOpenClient }) {
   const today = new Date();
-  const [from, setFrom] = useState(isoDay(new Date(today.getFullYear(), today.getMonth() - 2, 1)));
+  const [from, setFrom] = useState(isoDay(new Date(today.getFullYear(), today.getMonth(), today.getDate() - 30)));
   const [to, setTo] = useState(isoDay(today));
   const [rows, setRows] = useState(null);
   const [error, setError] = useState("");
@@ -151,7 +151,7 @@ export default function CircleHistory({ cfg, onOpenClient }) {
                       <td className="wrap"><Pill tone={st.tone}>{st.label}</Pill>{r.status_note && <small>{r.status_note}</small>}</td>
                       <td className="nw">{dmy(r.delivered_at)}</td>
                       <td className="nw">{dmy(r.return_window_end)}</td>
-                      <td className="nw">{dmy(r.activation_date)}</td>
+                      <td className="nw">{r.points_earned > 0 ? dmy(r.activation_date) : "—"}</td>
                     </tr>
                   );
                 })}

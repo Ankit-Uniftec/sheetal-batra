@@ -171,7 +171,7 @@ export default function ClientCircleDrawer({ profileId, onClose, cfg, tiers, me,
                 ) : (
                   <span><b>{tier.tier_name}</b> is the highest tier. Stays while eligible spend in the last 12 months is {inr(progress.cur?.min_spend)} or more.</span>
                 )}
-                <small>{inr(progress.spend)} of {inr(progress.next ? progress.next.min_spend : progress.cur?.min_spend)}</small>
+                <small>{progress.next ? `${inr(progress.spend)} of ${inr(progress.next.min_spend)}` : `${inr(progress.spend)} eligible spend`}</small>
               </div>
               <div className="cc-bar"><i style={{ width: `${progress.pct}%` }} /></div>
               {tierAtRisk && (
@@ -248,8 +248,8 @@ export default function ClientCircleDrawer({ profileId, onClose, cfg, tiers, me,
                           <td className="wrap"><Pill tone={st.tone}>{st.label}</Pill>{o.status_note && <small>{o.status_note}</small>}</td>
                           <td className="nw">{dmy(o.delivered_at)}</td>
                           <td className="nw">{dmy(o.return_window_end)}</td>
-                          <td className="nw">{dmy(o.activation_date)}</td>
-                          <td className="nw">{dmy(o.expiry_date)}</td>
+                          <td className="nw">{o.points_earned > 0 ? dmy(o.activation_date) : "—"}</td>
+                          <td className="nw">{o.points_earned > 0 ? dmy(o.expiry_date) : "—"}</td>
                         </tr>
                       );
                     })}

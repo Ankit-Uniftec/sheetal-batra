@@ -31,7 +31,7 @@
 .cc-range input { height: 40px; padding: 0 10px; border: 1px solid #ece5d2; border-radius: 10px; background: #fff; font: inherit; color: #2f2a22 !important; min-width: 140px; }
 
 /* Tiles */
-.cc-wallet { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
+.cc-wallet { display: grid; grid-template-columns: repeat(auto-fit, minmax(104px, 1fr)); gap: 10px; }
 .cc-wtile { display: grid; gap: 2px; padding: 12px 14px; border-radius: 13px; border: 1px solid #ece5d2; background: #fff; }
 .cc-wtile span { font-size: 12px; letter-spacing: .04em; text-transform: uppercase; color: #6b6253 !important; }
 .cc-wtile b { font-family: "Marcellus", Georgia, serif !important; font-size: 17px; font-weight: 400; color: #2f2a22 !important; }
