@@ -141,7 +141,7 @@ export async function loadLedger() {
     must("placed stock", fetchAllRows("stock_room_placed", (q) =>
       q.select("product_id, size, location_id, qty").order("product_id").order("size").order("location_id"))),
     must("stock movements", fetchAllRows("stock_room_movement", (q) => q.select("*").order("id", { ascending: false }))),
-    must("collections", supabase.from("stock_room_collection").select("id, name").order("name")),
+    must("collections", supabase.from("stock_room_collection").select("*").order("name")),
     must("product collections", fetchAllRows("stock_room_product_collection", (q) =>
       q.select("product_id, collection_id").order("product_id").order("collection_id"))),
   ]);
@@ -400,14 +400,41 @@ export async function importProducts(rows) {
   return { saved, failed };
 }
 
+/**
+ * Stop before anything is written when this browser is no longer signed in as
+ * the person who opened the page. Every tab shares one login, so signing in as
+ * someone else (or a client's OTP on an order) in another tab swaps it here too:
+ * the product row would save and the Stock Room's own tables would then refuse.
+ */
+export async function checkStockRoomLogin(expectedEmail) {
+  const { data: { session } } = await supabase.auth.getSession();
+  if (!session) throw new Error("Nothing was saved: you have been signed out. Sign in again in another tab, then come back here and save.");
+  const now = (session.user.email || "").toLowerCase();
+  const { data: allowed, error } = await supabase.rpc("stock_room_can_write");
+  if (!error && allowed === true) return;
+  // The check itself failing (offline, not installed) must not block the right person.
+  if (error && now === (expectedEmail || "").toLowerCase()) return;
+  throw new Error(`Nothing was saved: this browser is now signed in as ${now || "a client (order OTP)"}, which cannot change the Stock Room. `
+    + `Sign in as ${expectedEmail} again in another tab, then come back here and save.`);
+}
+
 export async function createCollection(name) {
   const { data, error } = await supabase.from("stock_room_collection")
-    .insert({ name: name.trim() }).select("id, name").single();
+    .insert({ name: name.trim() }).select("*").single();
   if (error) {
     if (isUniqueViolation(error)) throw new Error(`A collection called "${name.trim()}" already exists.`);
     throw new Error(error.message);
   }
   return data;
+}
+
+/** Set the launch year of collections: { [collectionId]: 2026 | null }. */
+export async function setCollectionYears(changes) {
+  for (const [id, year] of Object.entries(changes)) {
+    const { data, error } = await supabase.from("stock_room_collection").update({ year }).eq("id", id).select("id");
+    if (error) throw new Error(`Collection year not saved: ${error.message}`);
+    if (!data?.length) throw new Error("Collection year not saved: this login cannot change collections");
+  }
 }
 
 /** Make a product's collections exactly `collectionIds`. */

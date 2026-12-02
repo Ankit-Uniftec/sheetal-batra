@@ -692,3 +692,6 @@ export function productFacts({ row, placement, locationsById, transitId, orderSa
   mine.forEach((m) => out.push({ location: locName(m.location_id), size: sizeName(m.size), value: 1 }));
   return out;
 }
+
+/** "GUL-E-MAKHMAL (2026)", or just the name when the collection has no year. */
+export const collectionLabel = (c) => (c?.year ? `${c.name} (${c.year})` : c?.name || "");
