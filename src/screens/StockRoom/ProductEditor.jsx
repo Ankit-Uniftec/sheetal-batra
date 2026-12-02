@@ -3,15 +3,15 @@ import { FormModal } from "./StockRoomUi";
 import { FormSection, PField, FieldRow, Combo, MultiSelect, Switch, Pills } from "./ProductFormUi";
 import {
   loadProductFormOptions, loadProductForEdit, loadLiveProductNames, findShopifyIdUsers, fetchNextSku,
-  createProduct, updateProduct, createCollection, setProductCollections, placeStock, newRequestId,
-  setNoDiscountAmounts,
+  createProduct, updateProduct, createCollection, setProductCollections, setCollectionYears, placeStock, newRequestId,
+  setNoDiscountAmounts, checkStockRoomLogin,
 } from "./stockRoomData";
 import { readShopifyStock } from "./stockRoomShopify";
 import { checkDuplicateName, SIZE_OPTIONS } from "../../components/AddProduct/csvHelpers";
 import { STORE_CATEGORIES, DEFAULT_STORE_CATEGORY } from "../../utils/storeCategory";
 import { normalizeShopifyId, shopifyNumber } from "../../utils/shopifyInventory";
 import {
-  formatUnits, isInvalidCount, UNLIMITED_SENTINEL, TYPE_LXRTS, TYPE_CUSTOM, TYPE_MTO, TYPE_LABELS, productType,
+  formatUnits, isInvalidCount, UNLIMITED_SENTINEL, TYPE_LXRTS, TYPE_CUSTOM, TYPE_MTO, TYPE_LABELS, productType, collectionLabel,
 } from "./stockRoomModel";
 
 // ============================================================
@@ -41,12 +41,15 @@ const TYPE_OPTIONS = [
   { value: TYPE_MTO, label: "Made to Order" },
   { value: TYPE_CUSTOM, label: "Custom Piece" },
 ];
+// Collection years offered: next year's can be set up early, back to 2015.
+const NEXT_YEAR = new Date().getFullYear() + 1;
+const YEARS = Array.from({ length: NEXT_YEAR - 2015 + 1 }, (_, i) => NEXT_YEAR - i);
 const YES_NO = [{ value: "yes", label: "Yes" }, { value: "no", label: "No" }];
 
 const blankSize = (on = false) => ({ on, vid: "", stock: {}, ids: [], onHand: 0, invalid: false });
 const plural = (n, w) => `${formatUnits(n)} ${w}${Number(n) === 1 ? "" : "s"}`;
 
-export default function ProductEditor({ productId, view, onClose, onDone }) {
+export default function ProductEditor({ productId, view, user, onClose, onDone }) {
   const isEdit = !!productId;
   const ledger = view.ledger;
   const [loading, setLoading] = useState(true);
@@ -67,6 +70,7 @@ export default function ProductEditor({ productId, view, onClose, onDone }) {
   const [storeCategory, setStoreCategory] = useState(DEFAULT_STORE_CATEGORY);
   const [collectionIds, setCollectionIds] = useState([]);
   const [extraCollections, setExtraCollections] = useState([]);
+  const [years, setYears] = useState({}); // { [collectionId]: "2026" | "" }, only the ones changed here
   const [tops, setTops] = useState([]);
   const [bottoms, setBottoms] = useState([]);
   const [defaultTop, setDefaultTop] = useState("");
@@ -161,6 +165,11 @@ export default function ProductEditor({ productId, view, onClose, onDone }) {
   const placement = isEdit ? ledger?.placementById?.[productId] : null;
 
   const collections = useMemo(() => [...(ledger?.collections || []), ...extraCollections], [ledger, extraCollections]);
+  // The year column arrives with db r39_33; until then the field stays hidden.
+  const hasYears = collections.some((c) => c.year !== undefined);
+  const savedYear = (c) => (c.year ? String(c.year) : "");
+  const yearOf = (c) => years[c.id] ?? savedYear(c);
+  const chosenCollections = collectionIds.map((id) => collections.find((c) => c.id === id)).filter(Boolean);
   const colourHex = useMemo(() => Object.fromEntries(options.colors.map((c) => [c.name, c.hex || null])), [options.colors]);
 
   const qty = (size, col) => Number(grid[size]?.stock[col]) || 0;
@@ -278,6 +287,7 @@ export default function ProductEditor({ productId, view, onClose, onDone }) {
     setSubmitting(true);
     setError("");
     try {
+      await checkStockRoomLogin(user?.email);
       // Same duplicate-name rule as AddProduct and the CSV import.
       const dup = checkDuplicateName(name, storeCategory, liveNames.filter((p) => p.id !== productId));
       if (!dup.ok) throw new Error(dup.error);
@@ -342,8 +352,17 @@ export default function ProductEditor({ productId, view, onClose, onDone }) {
         saved = await updateProduct(productId, row, changes);
       }
 
+      // The product is saved by now, so a failure here is reported, not thrown:
+      // keeping the form open would invite a second Save and a duplicate design.
+      let collectionNote = "";
       if (ledger?.installed) {
-        await setProductCollections(saved.id, collectionIds, isEdit ? (ledger.collectionsByProduct[productId] || []) : []);
+        try {
+          await setProductCollections(saved.id, collectionIds, isEdit ? (ledger.collectionsByProduct[productId] || []) : []);
+          const changed = chosenCollections.filter((c) => yearOf(c) !== savedYear(c));
+          if (changed.length) await setCollectionYears(Object.fromEntries(changed.map((c) => [c.id, yearOf(c) ? Number(yearOf(c)) : null])));
+        } catch (e) {
+          collectionNote = `. ${e.message}. Open the design and choose Edit to set it again; do not add the design a second time.`;
+        }
       }
 
       // The matching LXRTS / made-to-order design gets the same no-discount amount.
@@ -379,7 +398,7 @@ export default function ProductEditor({ productId, view, onClose, onDone }) {
       const summary = isEdit
         ? `“${saved.name}” saved.`
         : `“${saved.name}” (${saved.sku_id}) created · ${plural(onSizes.length, "size")}${showStock ? (grandTotal ? ` · ${plural(grandTotal, "unit")} of opening stock` : " · no opening stock") : ""}`;
-      onDone({ text: `${summary}${renamed}${placedNote}${twinNote}`, tone: placeFailed ? "crit" : renamed ? "warn" : "ok" });
+      onDone({ text: `${summary}${renamed}${placedNote}${twinNote}${collectionNote}`, tone: placeFailed || collectionNote ? "crit" : renamed ? "warn" : "ok" });
     } catch (e) {
       setError(e.message);
       setSubmitting(false);
@@ -391,6 +410,7 @@ export default function ProductEditor({ productId, view, onClose, onDone }) {
     if (!n) { setError("Type a collection name, then choose Create Collection."); return; }
     const existing = collections.find((c) => c.name.toLowerCase() === n.toLowerCase());
     try {
+      if (!existing) await checkStockRoomLogin(user?.email);
       const c = existing || await createCollection(n);
       if (!existing) setExtraCollections((xs) => [...xs, c]);
       setCollectionIds((ids) => (ids.includes(c.id) ? ids : [...ids, c.id]));
@@ -550,10 +570,28 @@ export default function ProductEditor({ productId, view, onClose, onDone }) {
       </FieldRow>
       {ledger?.installed && (
         <MultiSelect id="pf-collections" label="Collection Name" placeholder="Search collections"
-          options={collections.map((c) => ({ value: c.id, label: c.name }))}
+          options={collections.map((c) => ({ value: c.id, label: collectionLabel(c) }))}
           values={collectionIds} onChange={setCollectionIds}
           createLabel="Create Collection" onCreate={addCollection}
           help="A design can belong to several collections." />
+      )}
+      {ledger?.installed && hasYears && (
+        <FieldRow>
+          {chosenCollections.map((c) => (
+            <PField key={c.id} label={chosenCollections.length > 1 ? `Collection Year: ${c.name}` : "Collection Year"} htmlFor={`pf-year-${c.id}`}
+              help={`The year ${c.name} was launched. It applies to every design in this collection.`}>
+              <Combo id={`pf-year-${c.id}`} value={yearOf(c)} onChange={(v) => setYears((y) => ({ ...y, [c.id]: v }))}
+                options={[{ value: "", label: "Not set" },
+                  ...[...new Set([...YEARS, ...(c.year ? [c.year] : [])])].map((y) => ({ value: String(y), label: String(y) }))]} />
+            </PField>
+          ))}
+          {!chosenCollections.length && (
+            <PField label="Collection Year" htmlFor="pf-year" help="Choose a collection first.">
+              <Combo id="pf-year" value="" disabled options={[{ value: "", label: "Not set" }]} onChange={() => {}} />
+            </PField>
+          )}
+          {chosenCollections.length % 2 === (chosenCollections.length ? 1 : 0) && <div />}
+        </FieldRow>
       )}
       <FieldRow>
         <PField label="SKU Code" htmlFor="pf-sku" help={isEdit ? "SKUs are printed on tags, so they never change." : "Generated as the next free SKU-NNNN."}>

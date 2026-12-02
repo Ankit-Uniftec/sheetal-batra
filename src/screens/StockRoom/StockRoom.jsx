@@ -440,7 +440,7 @@ export default function StockRoom() {
         <StockActionForm mode={dialog.mode} initial={dialog.initial} view={view} onClose={() => setDialog(null)} onDone={finishDialog} />
       )}
       {dialog?.kind === "product" && (
-        <ProductEditor productId={dialog.productId} view={view} onClose={() => setDialog(null)} onDone={finishDialog} />
+        <ProductEditor productId={dialog.productId} view={view} user={user} onClose={() => setDialog(null)} onDone={finishDialog} />
       )}
       {dialog?.kind === "import" && (
         <ProductImport mode={dialog.mode} view={view} onClose={() => setDialog(null)} onDone={finishDialog} />

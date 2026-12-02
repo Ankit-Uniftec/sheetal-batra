@@ -4,7 +4,7 @@ import {
   Icon, SearchSelect, FormModal,
 } from "./StockRoomUi";
 import { FormSection, PField, FieldRow, Combo } from "./ProductFormUi";
-import { formatUnits, formatInr, sizeLabel, SIZE_SCALE, CUSTOM_SIZE, TYPE_LABELS, TYPE_LXRTS, TYPE_CUSTOM, TYPE_MTO } from "./stockRoomModel";
+import { formatUnits, formatInr, sizeLabel, SIZE_SCALE, CUSTOM_SIZE, TYPE_LABELS, TYPE_LXRTS, TYPE_CUSTOM, TYPE_MTO, collectionLabel } from "./stockRoomModel";
 import { loadProductsForExport } from "./stockRoomData";
 import { CSV_COLUMNS, buildCsv, downloadCsv } from "../../components/AddProduct/csvHelpers";
 import { shopifyNumber } from "../../utils/shopifyInventory";
@@ -46,11 +46,23 @@ const EXPORT_STOCK = [
   { value: "mto", label: "Made to order" },
 ];
 
+const NO_YEAR = "none";
+/** The years in use, newest first, plus "No year set". Empty until a collection has a year. */
+const collectionYearOptions = (ledger) => {
+  const years = [...new Set((ledger?.collections || []).map((c) => c.year).filter(Boolean))].sort((a, b) => b - a);
+  return years.length ? [...years.map((y) => ({ value: String(y), label: String(y) })), { value: NO_YEAR, label: "No year set" }] : [];
+};
+const collectionsOf = (ledger, id) => (ledger?.collectionsByProduct?.[id] || []).map((c) => ledger.collectionsById[c]).filter(Boolean);
+const inCollectionYear = (ledger, id, year) => {
+  const list = collectionsOf(ledger, id);
+  return year === NO_YEAR ? !list.some((c) => c.year) : list.some((c) => String(c.year) === year);
+};
+
 /** Every product (or a filtered set) in the Add Product CSV columns — the same file the importer reads. */
 async function downloadProductsCsv(view, rows) {
   const shown = new Set(rows.map((r) => r.id));
   const full = (await loadProductsForExport()).filter((p) => shown.has(p.id));
-  const headers = [...CSV_COLUMNS, "type", "on_hand", "shopify_product_id", "no_discount_amount"];
+  const headers = [...CSV_COLUMNS, "type", "on_hand", "shopify_product_id", "no_discount_amount", "collection", "collection_year"];
   const data = full.map((p) => {
     const r = view.rowsById[p.id];
     return {
@@ -64,6 +76,8 @@ async function downloadProductsCsv(view, rows) {
       type: r ? TYPE_LABELS[r.type] : "", on_hand: r?.stock.tracked && !r.stock.unlimited ? r.stock.total : "",
       shopify_product_id: p.shopify_product_id || "",
       no_discount_amount: Math.round(Number(p.discount_exempt_amount) || 0),
+      collection: collectionsOf(view.ledger, p.id).map((c) => c.name).join("|"),
+      collection_year: collectionsOf(view.ledger, p.id).map((c) => c.year || "").join("|"),
     };
   });
   downloadCsv(`products-export-${new Date().toISOString().slice(0, 10)}.csv`, buildCsv(headers, data));
@@ -74,6 +88,7 @@ function ExportProductsForm({ view, onClose, onDone }) {
   const ledger = view.ledger;
   const [collection, setCollection] = useState("");
   const [type, setType] = useState("");
+  const [year, setYear] = useState("");
   const [colour, setColour] = useState("");
   const [size, setSize] = useState("");
   const [stock, setStock] = useState("");
@@ -84,6 +99,7 @@ function ExportProductsForm({ view, onClose, onDone }) {
 
   const matches = useMemo(() => view.rows.filter((r) => {
     if (collection && !(ledger?.collectionsByProduct?.[r.id] || []).includes(collection)) return false;
+    if (year && !inCollectionYear(ledger, r.id, year)) return false;
     if (type && r.type !== type) return false;
     if (colour && (r.product.default_color || "").trim() !== colour) return false;
     if (size && !r.stock.sizes.some((s) => sizeLabel(s) === size)) return false;
@@ -91,7 +107,9 @@ function ExportProductsForm({ view, onClose, onDone }) {
     if (stock === "mto" && r.type !== TYPE_MTO) return false;
     if (["ok", "low", "out"].includes(stock) && r.status !== stock) return false;
     return true;
-  }), [view.rows, ledger, collection, type, colour, size, stock]);
+  }), [view.rows, ledger, collection, year, type, colour, size, stock]);
+
+  const yearOptions = collectionYearOptions(ledger);
 
   const submit = async () => {
     if (!matches.length) { setError("No design matches those filters — widen one of them."); return; }
@@ -113,8 +131,13 @@ function ExportProductsForm({ view, onClose, onDone }) {
       <FieldRow>
         <PField label="Collection" htmlFor="ex-col">
           <Combo id="ex-col" value={collection} onChange={setCollection}
-            options={[{ value: "", label: "All collections" }, ...(ledger?.collections || []).map((c) => ({ value: c.id, label: c.name }))]} />
+            options={[{ value: "", label: "All collections" }, ...(ledger?.collections || []).map((c) => ({ value: c.id, label: collectionLabel(c) }))]} />
         </PField>
+        {yearOptions.length > 0 && (
+          <PField label="Collection Year" htmlFor="ex-year">
+            <Combo id="ex-year" value={year} onChange={setYear} options={[{ value: "", label: "All years" }, ...yearOptions]} />
+          </PField>
+        )}
         <PField label="Product Type" htmlFor="ex-type">
           <Combo id="ex-type" value={type} onChange={setType}
             options={[{ value: "", label: "All types" }, { value: TYPE_LXRTS, label: "LXRTS (Shopify)" }, { value: TYPE_MTO, label: "Made to Order" }, { value: TYPE_CUSTOM, label: "Custom Piece" }]} />
@@ -170,6 +193,7 @@ export default function ProductsScreen({ view, openProduct, canEditProducts, ope
   const [store, setStore] = useState("");
   const [status, setStatus] = useState("");
   const [collection, setCollection] = useState("");
+  const [collectionYear, setCollectionYear] = useState("");
   const [color, setColor] = useState("");
   const [size, setSize] = useState("");
   const [heldAt, setHeldAt] = useState("");
@@ -209,20 +233,22 @@ export default function ProductsScreen({ view, openProduct, canEditProducts, ope
     if (store && ((r.product.store_category || "").trim() || "All Stores") !== store) return false;
     if (status && r.status !== status) return false;
     if (collection && !(ledger?.collectionsByProduct?.[r.id] || []).includes(collection)) return false;
+    if (collectionYear && !inCollectionYear(ledger, r.id, collectionYear)) return false;
     if (!q) return true;
     const p = r.product;
     return [p.name, p.sku_id, p.shopify_product_id].some((v) => String(v || "").toLowerCase().includes(q));
-  }), [view.rows, type, store, status, collection, color, size, heldAt, hasStock, dupatta, dataState, flagged, ledger, q]);
+  }), [view.rows, type, store, status, collection, collectionYear, color, size, heldAt, hasStock, dupatta, dataState, flagged, ledger, q]);
 
-  const filterKey = [type, store, status, collection, color, size, heldAt, hasStock, dupatta, dataState].join("|");
+  const filterKey = [type, store, status, collection, collectionYear, color, size, heldAt, hasStock, dupatta, dataState].join("|");
   const [visible, more] = usePaged(rows, 50, `${filterKey}|${q}`);
-  const activeCount = [type, store, status, collection, color, size, heldAt, hasStock, dupatta, dataState].filter(Boolean).length;
-  const clearAll = () => { setType(""); setStore(""); setStatus(""); setCollection(""); setColor(""); setSize(""); setHeldAt(""); setHasStock(""); setDupatta(""); setDataState(""); };
+  const activeCount = [type, store, status, collection, collectionYear, color, size, heldAt, hasStock, dupatta, dataState].filter(Boolean).length;
+  const clearAll = () => { setType(""); setStore(""); setStatus(""); setCollection(""); setCollectionYear(""); setColor(""); setSize(""); setHeldAt(""); setHasStock(""); setDupatta(""); setDataState(""); };
   const locationOptions = (ledger?.installed ? ledger.locations : []).map((l) => ({ value: l.id, label: l.name }));
   const dataStateOptions = DATA_STATES.filter((d) => d.value !== "noCollection" || ledger?.installed);
   const { totals } = view;
 
-  const collectionOptions = (ledger?.collections || []).map((c) => ({ value: c.id, label: c.name }));
+  const collectionOptions = (ledger?.collections || []).map((c) => ({ value: c.id, label: collectionLabel(c) }));
+  const yearOptions = collectionYearOptions(ledger);
 
   return (
     <>
@@ -254,6 +280,7 @@ export default function ProductsScreen({ view, openProduct, canEditProducts, ope
             { key: "store", label: "Store", value: store, onClear: () => setStore("") },
             { key: "status", label: "Stock", value: status, display: STATUS_OPTIONS.find((s) => s.value === status)?.label, onClear: () => setStatus("") },
             { key: "collection", label: "Collection", value: collection, display: ledger?.collectionsById?.[collection]?.name, onClear: () => setCollection("") },
+            { key: "collectionYear", label: "Collection year", value: collectionYear, display: collectionYear === NO_YEAR ? "Not set" : collectionYear, onClear: () => setCollectionYear("") },
             { key: "color", label: "Colour", value: color, onClear: () => setColor("") },
             { key: "size", label: "Size", value: size, onClear: () => setSize("") },
             { key: "held", label: "Held at", value: heldAt, display: ledger?.locationsById?.[heldAt]?.name, onClear: () => setHeldAt("") },
@@ -319,6 +346,7 @@ export default function ProductsScreen({ view, openProduct, canEditProducts, ope
               <SearchSelect options={collectionOptions} value={collection} onChange={setCollection} placeholder="Any collection" label="Collection" />
             </div>
           )}
+          {yearOptions.length > 0 && <Facet label="Collection year" options={yearOptions} value={collectionYear} onChange={setCollectionYear} />}
         </FilterDrawer>
       )}
       {bulkNoDiscount && (

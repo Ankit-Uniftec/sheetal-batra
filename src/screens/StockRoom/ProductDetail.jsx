@@ -3,7 +3,7 @@ import { loadProductChanges } from "./stockRoomData";
 import { Modal, StockBadge, Badge, Icon, Seg } from "./StockRoomUi";
 import {
   formatUnits, formatInr, formatDay, sizeLabel, sortSizes, canonicalSize, productFacts, SIZE_SCALE,
-  REASON_LABELS, TYPE_LABELS, TYPE_LXRTS, TYPE_CUSTOM,
+  REASON_LABELS, TYPE_LABELS, TYPE_LXRTS, TYPE_CUSTOM, collectionLabel,
 } from "./stockRoomModel";
 import { shopifyNumber } from "../../utils/shopifyInventory";
 
@@ -130,7 +130,7 @@ export default function ProductDetail({ row, view, warehousesById, salesDays = 9
       {Number(p.discount_exempt_amount) > 0 && (
         <Badge tone="plain">No discount on ₹{Math.round(Number(p.discount_exempt_amount)).toLocaleString("en-IN")}</Badge>
       )}
-      {collections.map((c) => <Badge key={c.id} tone="gold">{c.name}</Badge>)}
+      {collections.map((c) => <Badge key={c.id} tone="gold">{collectionLabel(c)}</Badge>)}
     </>
   );
 
