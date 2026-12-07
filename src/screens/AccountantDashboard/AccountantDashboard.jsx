@@ -17,6 +17,7 @@ import Paginator from "../../components/Paginator";
 import { getOrderChannelLabel, getOrderProgressStatusStage } from "../../utils/barcodeService";
 import { usePeriodFilter } from "../../components/PeriodFilter";
 import DashboardHeader from "../../components/DashboardHeader";
+import { STORES } from "../../utils/stores";
 
 // Accountant Dashboard — for the "ACCOUNTANT — DISPATCH & LOGISTICS" role.
 // Sidebar with 4 tabs (Overview + the 3 spec items).
@@ -27,8 +28,7 @@ const CHANNEL_COLORS = {
   "Comms": "#1565c0",
   "Stock": "#546e7a",
   "Store": "#2e7d32",
-  "Delhi Store": "#d5b85a",
-  "Ludhiana Store": "#8B7355",
+  ...Object.fromEntries(STORES.map((st) => [st.label, st.chartColor])),
   "B2B": "#7b1fa2",
   "Private": "#c62828",
   "Exhibition": "#2e7d32",

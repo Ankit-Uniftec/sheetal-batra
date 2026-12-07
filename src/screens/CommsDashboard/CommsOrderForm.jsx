@@ -66,7 +66,8 @@ const ORDER_ASSIGN_OPTIONS = [
 
 const LOCATION_OPTIONS = [
   "N/A",
-  "Delhi store",
+  "GK Delhi store",
+  "Ambawatta store",
   "Ludhiana store",
   "Delhi WH (1)",
   "Delhi WH (2)",

@@ -32,6 +32,7 @@ import { openPrivateWarehousePdf } from "../../utils/pdfLazy";
 import { RM_ORDER_COLUMNS } from "./rmOrderColumns";
 import RmSalesTeam from "./RmSalesTeam";
 import RmOrderIssues from "./RmOrderIssues";
+import { STORES, STORE_LABELS } from "../../utils/stores";
 
 // Channels this dashboard never shows, dropped once at load (Release 13:
 // Shopify; Release 17: B2B and B2B internal stock; Release 32: Private).
@@ -39,7 +40,7 @@ const HIDDEN_CHANNELS = new Set(["shopify", "b2b", "b2b_stock", "private"]);
 
 // Store filter on the Orders tab, by channel (order-number prefix), so
 // Exhibition and Retail Stock can be picked too.
-const STORE_FILTER_OPTIONS = ["Delhi Store", "Ludhiana Store", "Exhibition", "Retail Stock"];
+const STORE_FILTER_OPTIONS = [...STORE_LABELS, "Exhibition", "Retail Stock"];
 
 // Retail Stock orders are internal stock (0 value), so they never count as
 // sales; shown as their own count instead (Release 32, "show stock").
@@ -461,7 +462,7 @@ export default function RetailManagerDashboard() {
     }, [analyticsOrders, inPeriod, periodRangeValue, comparison]);
 
     // ═══════════════════════════════════════════════════════════
-    // TAB 2: DAY-WISE SALES (Delhi & Ludhiana)
+    // TAB 2: DAY-WISE SALES (one per store)
     // ═══════════════════════════════════════════════════════════
     const dayWiseData = useMemo(() => {
         // isRevenueOrder was missing here entirely: cancelled, returned and
@@ -475,9 +476,7 @@ export default function RetailManagerDashboard() {
         // Ludhiana flow as Ludhiana store revenue, because it carries both
         // SB-LDHC- and a Ludhiana salesperson_store. getOrderChannel calls that
         // same row "Retail Stock", which is why the two tabs disagreed.
-        const delhiOrders = storeOrders.filter(o => getOrderChannel(o) === "Delhi Store");
-        const ludhianaOrders = storeOrders.filter(o => getOrderChannel(o) === "Ludhiana Store");
-
+        // One entry per physical store (stores.js), in display order.
         const buildDailyBuckets = (ordersList) => {
             const buckets = {};
             ordersList.forEach(o => {
@@ -491,44 +490,39 @@ export default function RetailManagerDashboard() {
             }));
         };
 
-        const delhiDaily = buildDailyBuckets(delhiOrders);
-        const ludhianaDaily = buildDailyBuckets(ludhianaOrders);
+        const stores = STORES.map((st) => {
+            const list = storeOrders.filter(o => getOrderChannel(o) === st.label);
+            const total = periodRevenue(list);
+            return {
+                ...st, list, total, orders: list.length,
+                daily: buildDailyBuckets(list),
+                aov: list.length > 0 ? Math.round(total / list.length) : 0,
+            };
+        });
 
-        // Combined daily (merge by date) — Delhi and Ludhiana
+        // Combined daily (merge by date), one field per store key.
         const combinedMap = {};
-        const touchBucket = (o, field) => {
+        stores.forEach((st) => st.list.forEach((o) => {
             const key = dayKey(o.created_at);
-            if (!combinedMap[key]) combinedMap[key] = { date: dayLabel(o.created_at), fullDate: key, delhi: 0, ludhiana: 0 };
-            combinedMap[key][field] += orderNetRevenue(o);
-        };
-        delhiOrders.forEach(o => touchBucket(o, "delhi"));
-        ludhianaOrders.forEach(o => touchBucket(o, "ludhiana"));
+            if (!combinedMap[key]) combinedMap[key] = { date: dayLabel(o.created_at), fullDate: key, ...Object.fromEntries(STORES.map((x) => [x.key, 0])) };
+            combinedMap[key][st.key] += orderNetRevenue(o);
+        }));
         const combinedDaily = Object.values(combinedMap).sort((a, b) => a.fullDate.localeCompare(b.fullDate));
-
-        const delhiTotal = periodRevenue(delhiOrders);
-        const ludhianaTotal = periodRevenue(ludhianaOrders);
 
         // Everything in the period that is NOT one of the store cards above:
         // Private, Exhibition, the stock pools, and any order whose
-        // channel can't be resolved. The "Total" card used to be delhi+ludhiana+
-        // b2b, so these rows silently vanished and the total never matched the
-        // Store Analytics tab. Surfaced rather than dropped.
-        const otherOrders = storeOrders.filter(o => {
-            const ch = getOrderChannel(o);
-            return ch !== "Delhi Store" && ch !== "Ludhiana Store";
-        });
+        // channel can't be resolved. Surfaced rather than dropped, so the
+        // Combined card always matches the Store Analytics tab.
+        const otherOrders = storeOrders.filter(o => !STORE_LABELS.includes(getOrderChannel(o)));
         const otherTotal = periodRevenue(otherOrders);
         const stockInPeriod = retailOrders.filter(o => inPeriod(o.created_at) && isRetailStockOrder(o));
 
         return {
-            delhiDaily, ludhianaDaily, combinedDaily,
-            delhiTotal, ludhianaTotal,
+            stores: stores.map(({ list, ...rest }) => rest), combinedDaily,
+            storeTotal: stores.reduce((sum, st) => sum + st.total, 0),
+            storeCount: stores.reduce((sum, st) => sum + st.orders, 0),
             otherTotal, otherCount: otherOrders.length,
             stockOrders: stockInPeriod.length, stockPieces: stockInPeriod.reduce((s, o) => s + piecesOf(o), 0),
-            delhiOrders: delhiOrders.length,
-            ludhianaOrders: ludhianaOrders.length,
-            delhiAov: delhiOrders.length > 0 ? Math.round(delhiTotal / delhiOrders.length) : 0,
-            ludhianaAov: ludhianaOrders.length > 0 ? Math.round(ludhianaTotal / ludhianaOrders.length) : 0,
         };
     }, [retailOrders, inPeriod]);
 
@@ -1146,16 +1140,13 @@ export default function RetailManagerDashboard() {
 
                             {/* Store summary cards */}
                             <div className="rm-stats-grid rm-daywise-cards">
-                                <div className="rm-stat-card overview-card">
-                                    <span className="stat-label">Delhi Revenue</span>
-                                    <span className="stat-value">{"\u20B9"}{money(dayWiseData.delhiTotal)}</span>
-                                    <span className="stat-sub">{dayWiseData.delhiOrders} orders</span>
-                                </div>
-                                <div className="rm-stat-card overview-card">
-                                    <span className="stat-label">Ludhiana Revenue</span>
-                                    <span className="stat-value">{"\u20B9"}{money(dayWiseData.ludhianaTotal)}</span>
-                                    <span className="stat-sub">{dayWiseData.ludhianaOrders} orders</span>
-                                </div>
+                                {dayWiseData.stores.map((st) => (
+                                    <div key={st.key} className="rm-stat-card overview-card">
+                                        <span className="stat-label">{st.short} Revenue</span>
+                                        <span className="stat-value">{"\u20B9"}{money(st.total)}</span>
+                                        <span className="stat-sub">{st.orders} orders</span>
+                                    </div>
+                                ))}
                                 <div className="rm-stat-card overview-card">
                                     <span className="stat-label">Retail Stock</span>
                                     <span className="stat-value">{formatIndianNumber(dayWiseData.stockOrders)} orders</span>
@@ -1163,8 +1154,8 @@ export default function RetailManagerDashboard() {
                                 </div>
                                 <div className="rm-stat-card overview-card">
                                     <span className="stat-label">Combined Revenue</span>
-                                    <span className="stat-value">{"\u20B9"}{money(dayWiseData.delhiTotal + dayWiseData.ludhianaTotal + dayWiseData.otherTotal)}</span>
-                                    <span className="stat-sub">{dayWiseData.delhiOrders + dayWiseData.ludhianaOrders + dayWiseData.otherCount} orders</span>
+                                    <span className="stat-value">{"\u20B9"}{money(dayWiseData.storeTotal + dayWiseData.otherTotal)}</span>
+                                    <span className="stat-sub">{dayWiseData.storeCount + dayWiseData.otherCount} orders</span>
                                 </div>
                             </div>
 
@@ -1177,15 +1168,12 @@ export default function RetailManagerDashboard() {
                                 </p>
                             )}
 
-                            {/* AOV comparison \u2014 Delhi vs Ludhiana, side by side */}
+                            {/* AOV comparison, one bar per store */}
                             <div className="rm-chart-card" style={{ marginBottom: 20 }}>
                                 <h3 className="rm-chart-title">Average Order Value {"\u2014"} by Store</h3>
-                                <ResponsiveContainer width="100%" height={180}>
+                                <ResponsiveContainer width="100%" height={60 + 40 * STORES.length}>
                                     <BarChart
-                                        data={[
-                                            { name: "Delhi", aov: dayWiseData.delhiAov },
-                                            { name: "Ludhiana", aov: dayWiseData.ludhianaAov },
-                                        ]}
+                                        data={dayWiseData.stores.map((st) => ({ name: st.short, aov: st.aov }))}
                                         layout="vertical"
                                         margin={{ top: 5, right: 40, left: 5, bottom: 5 }}
                                     >
@@ -1194,8 +1182,7 @@ export default function RetailManagerDashboard() {
                                         <YAxis type="category" dataKey="name" width={80} tick={{ fontSize: 12, fill: '#444' }} axisLine={false} tickLine={false} />
                                         <Tooltip formatter={(v) => [`\u20B9${money(v)}`, "AOV"]} />
                                         <Bar dataKey="aov" radius={[0, 6, 6, 0]} barSize={26}>
-                                            <Cell fill="#d5b85a" />
-                                            <Cell fill="#8B7355" />
+                                            {dayWiseData.stores.map((st) => <Cell key={st.key} fill={st.chartColor} />)}
                                         </Bar>
                                     </BarChart>
                                 </ResponsiveContainer>
@@ -1203,15 +1190,16 @@ export default function RetailManagerDashboard() {
 
                             {/* Store toggle */}
                             <div className="rm-store-toggle">
-                                <button className={`rm-store-btn ${dayWiseStore === "all" ? "active" : ""}`} onClick={() => setDayWiseStore("all")}>Both Stores</button>
-                                <button className={`rm-store-btn ${dayWiseStore === "delhi" ? "active" : ""}`} onClick={() => setDayWiseStore("delhi")}>Delhi</button>
-                                <button className={`rm-store-btn ${dayWiseStore === "ludhiana" ? "active" : ""}`} onClick={() => setDayWiseStore("ludhiana")}>Ludhiana</button>
+                                <button className={`rm-store-btn ${dayWiseStore === "all" ? "active" : ""}`} onClick={() => setDayWiseStore("all")}>All Stores</button>
+                                {dayWiseData.stores.map((st) => (
+                                    <button key={st.key} className={`rm-store-btn ${dayWiseStore === st.key ? "active" : ""}`} onClick={() => setDayWiseStore(st.key)}>{st.short}</button>
+                                ))}
                             </div>
 
                             {/* Combined chart */}
                             {dayWiseStore === "all" && (
                                 <div className="rm-chart-card" style={{ marginBottom: 20 }}>
-                                    <h3 className="rm-chart-title">Daily Revenue {"\u2014"} Delhi vs Ludhiana</h3>
+                                    <h3 className="rm-chart-title">Daily Revenue {"\u2014"} by Store</h3>
                                     {dayWiseData.combinedDaily.length > 1 ? (
                                         <ResponsiveContainer width="100%" height={350}>
                                             <BarChart data={dayWiseData.combinedDaily} margin={{ top: 10, right: 30, left: 10, bottom: 10 }}>
@@ -1220,53 +1208,34 @@ export default function RetailManagerDashboard() {
                                                 <YAxis tickFormatter={(v) => `\u20B9${(v / 1000).toFixed(0)}K`} tick={{ fontSize: 11, fill: '#888' }} axisLine={false} tickLine={false} />
                                                 <Tooltip formatter={(v, name) => [`\u20B9${money(v)}`, name]} />
                                                 <Legend />
-                                                <Bar dataKey="delhi" name="Delhi" fill="#d5b85a" radius={[4, 4, 0, 0]} />
-                                                <Bar dataKey="ludhiana" name="Ludhiana" fill="#8B7355" radius={[4, 4, 0, 0]} />
+                                                {dayWiseData.stores.map((st) => (
+                                                    <Bar key={st.key} dataKey={st.key} name={st.short} fill={st.chartColor} radius={[4, 4, 0, 0]} />
+                                                ))}
                                             </BarChart>
                                         </ResponsiveContainer>
                                     ) : <div className="rm-no-chart-data">Select a wider date range to see trends</div>}
                                 </div>
                             )}
 
-                            {/* Delhi chart */}
-                            {dayWiseStore === "delhi" && (
-                                <div className="rm-chart-card" style={{ marginBottom: 20 }}>
-                                    <h3 className="rm-chart-title">Daily Revenue {"\u2014"} Delhi Store</h3>
-                                    {dayWiseData.delhiDaily.length > 1 ? (
+                            {/* One store */}
+                            {dayWiseData.stores.filter((st) => st.key === dayWiseStore).map((st) => (
+                                <div key={st.key} className="rm-chart-card" style={{ marginBottom: 20 }}>
+                                    <h3 className="rm-chart-title">Daily Revenue {"\u2014"} {st.label}</h3>
+                                    {st.daily.length > 1 ? (
                                         <ResponsiveContainer width="100%" height={300}>
-                                            <AreaChart data={dayWiseData.delhiDaily} margin={{ top: 10, right: 30, left: 10, bottom: 10 }}>
+                                            <AreaChart data={st.daily} margin={{ top: 10, right: 30, left: 10, bottom: 10 }}>
                                                 <CartesianGrid strokeDasharray="3 3" stroke="#eee" vertical={false} />
                                                 <XAxis dataKey="date" tick={{ fontSize: 11, fill: '#888' }} axisLine={false} tickLine={false} />
                                                 <YAxis tickFormatter={(v) => `\u20B9${(v / 1000).toFixed(0)}K`} tick={{ fontSize: 11, fill: '#888' }} axisLine={false} tickLine={false} />
                                                 <Tooltip formatter={(v, name) => [`\u20B9${money(v)}`, name]} />
                                                 <Legend />
-                                                <Area type="monotone" dataKey="revenue" name="Revenue" stroke="#d5b85a" fill="rgba(213,184,90,0.15)" strokeWidth={2} />
-                                                <Line type="monotone" dataKey="aov" name="AOV" stroke="#8B7355" strokeWidth={2} dot={false} />
+                                                <Area type="monotone" dataKey="revenue" name="Revenue" stroke={st.chartColor} fill={`${st.chartColor}26`} strokeWidth={2} />
+                                                <Line type="monotone" dataKey="aov" name="AOV" stroke="#555" strokeWidth={2} dot={false} />
                                             </AreaChart>
                                         </ResponsiveContainer>
-                                    ) : <div className="rm-no-chart-data">Not enough data for Delhi</div>}
+                                    ) : <div className="rm-no-chart-data">Not enough data for {st.short}</div>}
                                 </div>
-                            )}
-
-                            {/* Ludhiana chart */}
-                            {dayWiseStore === "ludhiana" && (
-                                <div className="rm-chart-card" style={{ marginBottom: 20 }}>
-                                    <h3 className="rm-chart-title">Daily Revenue {"\u2014"} Ludhiana Store</h3>
-                                    {dayWiseData.ludhianaDaily.length > 1 ? (
-                                        <ResponsiveContainer width="100%" height={300}>
-                                            <AreaChart data={dayWiseData.ludhianaDaily} margin={{ top: 10, right: 30, left: 10, bottom: 10 }}>
-                                                <CartesianGrid strokeDasharray="3 3" stroke="#eee" vertical={false} />
-                                                <XAxis dataKey="date" tick={{ fontSize: 11, fill: '#888' }} axisLine={false} tickLine={false} />
-                                                <YAxis tickFormatter={(v) => `\u20B9${(v / 1000).toFixed(0)}K`} tick={{ fontSize: 11, fill: '#888' }} axisLine={false} tickLine={false} />
-                                                <Tooltip formatter={(v, name) => [`\u20B9${money(v)}`, name]} />
-                                                <Legend />
-                                                <Area type="monotone" dataKey="revenue" name="Revenue" stroke="#8B7355" fill="rgba(139,115,85,0.15)" strokeWidth={2} />
-                                                <Line type="monotone" dataKey="aov" name="AOV" stroke="#C9A94E" strokeWidth={2} dot={false} />
-                                            </AreaChart>
-                                        </ResponsiveContainer>
-                                    ) : <div className="rm-no-chart-data">Not enough data for Ludhiana</div>}
-                                </div>
-                            )}
+                            ))}
 
                         </div>
                     )}

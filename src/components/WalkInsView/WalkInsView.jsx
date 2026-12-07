@@ -13,6 +13,7 @@ import {
   setManualConversion,
 } from "../../utils/walkinConversion";
 import "./WalkInsView.css";
+import { STORES } from "../../utils/stores";
 
 /**
  * WalkInsView — all-SA walk-in registrations with conversion tracking,
@@ -33,7 +34,7 @@ export default function WalkInsView({ orders = [], salespersonTable = null, show
   const [search, setSearch] = useState("");
   const [saFilter, setSaFilter] = useState("");
   const [convFilter, setConvFilter] = useState("all"); // all | converted | not_converted
-  const [locFilter, setLocFilter] = useState("all"); // all | Delhi | Ludhiana
+  const [locFilter, setLocFilter] = useState("all"); // all | a store category (stores.js)
   const [orderPhoneSet, setOrderPhoneSet] = useState(() => new Set());
   const [togglingId, setTogglingId] = useState(null);
   // Salesperson rows (email → store) drive the location split. The host may
@@ -85,7 +86,7 @@ export default function WalkInsView({ orders = [], salespersonTable = null, show
     return Array.from(set).sort();
   }, [walkins]);
 
-  // SA email → normalized store ("Delhi"/"Ludhiana"/"Other"). Walk-ins have no
+  // SA email → store category ("Delhi" = GK Delhi, "Ambawatta", "Ludhiana", or "Other"). Walk-ins have no
   // location of their own, so it's derived from the SA's store_name.
   const saLocationByEmail = useMemo(() => {
     const map = {};
@@ -141,7 +142,7 @@ export default function WalkInsView({ orders = [], salespersonTable = null, show
   // Location-wise { total, converted } stats for the summary cards.
   const stats = useMemo(() => {
     const blank = () => ({ total: 0, converted: 0 });
-    const s = { Total: blank(), Delhi: blank(), Ludhiana: blank(), Other: blank() };
+    const s = { Total: blank(), ...Object.fromEntries(STORES.map((st) => [st.category, blank()])), Other: blank() };
     periodWalkins.forEach((w) => {
       const loc = walkinLocation(w);
       const isConv = effectiveConverted(w, orderPhoneSet);
@@ -204,13 +205,13 @@ export default function WalkInsView({ orders = [], salespersonTable = null, show
 
       {/* Summary: total + conversion, split by location (derived from SA store). */}
       <div className="wiv-stats-grid">
-        {["Total", "Delhi", "Ludhiana", "Other"].map((loc) => {
+        {["Total", ...STORES.map((st) => st.category), "Other"].map((loc) => {
           const s = stats[loc] || { total: 0, converted: 0 };
           // Hide the "Other" card when empty so it doesn't clutter the row.
           if (loc === "Other" && s.total === 0) return null;
           return (
             <div className="wiv-stat-card" key={loc}>
-              <span className="wiv-stat-label">{loc === "Total" ? "Total Walk-Ins" : loc}</span>
+              <span className="wiv-stat-label">{loc === "Total" ? "Total Walk-Ins" : (STORES.find((st) => st.category === loc)?.short || loc)}</span>
               <span className="wiv-stat-value">{s.total}</span>
               <span className="wiv-stat-sub">{s.converted} converted · {pct(s.converted, s.total)}%</span>
             </div>
@@ -243,8 +244,7 @@ export default function WalkInsView({ orders = [], salespersonTable = null, show
         </select>
         <select value={locFilter} onChange={(e) => setLocFilter(e.target.value)} className="wiv-select" style={{ maxWidth: 180 }}>
           <option value="all">All locations</option>
-          <option value="Delhi">Delhi</option>
-          <option value="Ludhiana">Ludhiana</option>
+          {STORES.map((st) => <option key={st.key} value={st.category}>{st.short}</option>)}
         </select>
         {periodControl}
         <div style={{ flex: 1 }} />

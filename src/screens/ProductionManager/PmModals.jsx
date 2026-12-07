@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { supabase } from "../../lib/supabaseClient";
 import { getItemCategory, sizeOptionsFor, CATEGORY_KIDS } from "../../utils/itemCategory";
+import { DELIVERY_CHOICES } from "../../utils/stores";
 
 // ============================================================
 // The Production Manager's order windows: Edit, Set Priority and Cancel.
@@ -186,8 +187,8 @@ export function PmEditOrderModal({ order, onClose, onSaved, showPopup }) {
         <Field label="Mode of Delivery">
           <select value={f.mode_of_delivery} onChange={set("mode_of_delivery")}>
             <option value="">Not set</option>
-            {["Home Delivery", "Delhi Store", "Ludhiana Store"].map((v) => <option key={v} value={v}>{v}</option>)}
-            {f.mode_of_delivery && !["Home Delivery", "Delhi Store", "Ludhiana Store"].includes(f.mode_of_delivery) && <option value={f.mode_of_delivery}>{f.mode_of_delivery}</option>}
+            {DELIVERY_CHOICES.map((v) => <option key={v} value={v}>{v}</option>)}
+            {f.mode_of_delivery && !DELIVERY_CHOICES.includes(f.mode_of_delivery) && <option value={f.mode_of_delivery}>{f.mode_of_delivery}</option>}
           </select>
         </Field>
         <Field label="Priority">

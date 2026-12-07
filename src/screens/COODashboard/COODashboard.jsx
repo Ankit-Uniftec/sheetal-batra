@@ -33,6 +33,7 @@ import {
     BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer,
     PieChart, Pie, Cell, LineChart, Line, AreaChart, Area
 } from "recharts";
+import { STORE_LABELS, salespersonStoreIs } from "../../utils/stores";
 
 const ORDER_STATUS_OPTIONS = [
     // The order lifecycle, in order. Deliberately excludes the dead statuses
@@ -659,7 +660,7 @@ export default function COODashboard() {
         if (filters.minPrice > 0 || filters.maxPrice < 500000) { result = result.filter(o => { const t = o.net_total ?? o.grand_total_after_discount ?? o.grand_total ?? 0; return t >= filters.minPrice && t <= filters.maxPrice; }); }
         if (filters.payment.length > 0) result = result.filter(o => filters.payment.includes(getPaymentStatus(o)));
         if (filters.priority.length > 0) result = result.filter(o => filters.priority.includes(getPriority(o)));
-        if (filters.store.length > 0) result = result.filter(o => filters.store.includes(o.salesperson_store));
+        if (filters.store.length > 0) result = result.filter(o => filters.store.some((opt) => salespersonStoreIs(o, opt)));
         if (filters.salesperson) result = result.filter(o => getOrderSalesperson(o) === filters.salesperson);
         const getOrderNum = (no) => {
             const clean = (no || "").replace(/-[A-Z]\d*$/, "");
@@ -1080,7 +1081,7 @@ export default function COODashboard() {
                             <div className="admin-filter-bar" ref={dropdownRef}>
                                 <div className="filter-dropdown"><button className={`filter-btn ${ordersTimeline !== "all" ? "active" : ""}`} onClick={() => setOpenDropdown(openDropdown === "date" ? null : "date")}>Date {"\u25BE"}</button>{openDropdown === "date" && (<div className="dropdown-panel"><div className="dropdown-title">Select Period</div><PeriodFilter {...ordersPeriodProps} variant="select" label="Order date:" /><button className="dropdown-apply" onClick={() => setOpenDropdown(null)}>Apply</button></div>)}</div>
                                 <div className="filter-dropdown"><button className={`filter-btn ${filters.payment.length > 0 ? "active" : ""}`} onClick={() => setOpenDropdown(openDropdown === "payment" ? null : "payment")}>Payment {"\u25BE"}</button>{openDropdown === "payment" && (<div className="dropdown-panel"><div className="dropdown-title">Payment</div>{["paid", "partial", "unpaid"].map(o => (<label key={o} className="checkbox-label"><input type="checkbox" checked={filters.payment.includes(o)} onChange={() => toggleFilter("payment", o)} /><span>{o.charAt(0).toUpperCase() + o.slice(1)}</span></label>))}<button className="dropdown-apply" onClick={() => setOpenDropdown(null)}>Apply</button></div>)}</div>
-                                <div className="filter-dropdown"><button className={`filter-btn ${filters.store.length > 0 ? "active" : ""}`} onClick={() => setOpenDropdown(openDropdown === "store" ? null : "store")}>Store {"\u25BE"}</button>{openDropdown === "store" && (<div className="dropdown-panel"><div className="dropdown-title">Store</div>{["Delhi Store", "Ludhiana Store", "B2B"].map(o => (<label key={o} className="checkbox-label"><input type="checkbox" checked={filters.store.includes(o)} onChange={() => toggleFilter("store", o)} /><span>{o}</span></label>))}<button className="dropdown-apply" onClick={() => setOpenDropdown(null)}>Apply</button></div>)}</div>
+                                <div className="filter-dropdown"><button className={`filter-btn ${filters.store.length > 0 ? "active" : ""}`} onClick={() => setOpenDropdown(openDropdown === "store" ? null : "store")}>Store {"\u25BE"}</button>{openDropdown === "store" && (<div className="dropdown-panel"><div className="dropdown-title">Store</div>{[...STORE_LABELS, "B2B"].map(o => (<label key={o} className="checkbox-label"><input type="checkbox" checked={filters.store.includes(o)} onChange={() => toggleFilter("store", o)} /><span>{o}</span></label>))}<button className="dropdown-apply" onClick={() => setOpenDropdown(null)}>Apply</button></div>)}</div>
                                 <select className="filter-btn" style={{ cursor: 'pointer' }} value={filters.salesperson} onChange={(e) => setFilters(p => ({ ...p, salesperson: e.target.value }))}><option value="">All SAs</option>{salespersons.map(sp => <option key={sp} value={sp}>{sp}</option>)}</select>
                             </div>
 

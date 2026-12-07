@@ -20,6 +20,7 @@ import { fetchAllLxrtsOrderIds } from "../utils/lxrtsOrders";
 import Paginator from "./Paginator";
 import { usePeriodFilter } from "./PeriodFilter";
 import "./ScanStationOrders.css";
+import { storeByLabel } from "../utils/stores";
 
 // ============================================================
 // ScanStationOrders — the "All Orders" tab on the standalone Scan Station.
@@ -202,9 +203,7 @@ export default function ScanStationOrders({ allowStageRequest = true }) {
         const key = getOrderChannelKey(order);
         if (key !== "offline") return key;
         const label = getOrderChannelLabel(order);
-        if (label === "Delhi Store") return "delhi";
-        if (label === "Ludhiana Store") return "ludhiana";
-        return "store";
+        return storeByLabel(label)?.key || "store";
     }, []);
 
     // Options are the channels actually PRESENT in the loaded orders, so nothing

@@ -48,6 +48,7 @@ import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, Responsive
 import DashboardHeader from "../../../components/DashboardHeader";
 import useHalfMadeSuggestions from "../../../hooks/useHalfMadeSuggestions";
 import { HalfMadeBadge, HalfMadeBanner } from "../../../components/HalfMadeSuggestion";
+import { DELIVERY_CHOICES, STORES } from "../../../utils/stores";
 
 const PM_CHART_COLORS = ["#d5b85a", "#8B7355", "#C9A94E", "#A67C52", "#D4AF37", "#BDB76B"];
 
@@ -151,8 +152,7 @@ const StatCard = ({ title, value, subtitle, highlight, icon, onClick }) => (
 // hand-written rather than derived, so a channel added there is silently
 // missing here (and a breakdown's parts would stop summing to the total).
 const STORE_FILTER_OPTIONS = [
-    { value: "Delhi Store", label: "Delhi Store", color: "#2e7d32", match: (o) => getOrderChannelLabel(o) === "Delhi Store" },
-    { value: "Ludhiana Store", label: "Ludhiana Store", color: "#00897b", match: (o) => getOrderChannelLabel(o) === "Ludhiana Store" },
+    ...STORES.map((st) => ({ value: st.label, label: st.label, color: st.color, match: (o) => getOrderChannelLabel(o) === st.label })),
     { value: "Shopify", label: "Shopify", color: "#0288d1", match: (o) => getOrderChannelKey(o) === "shopify" },
     { value: "B2B", label: "B2B", color: "#d5b85a", match: (o) => getOrderChannelKey(o) === "b2b" },
     { value: "Private", label: "Private", color: "#8e24aa", match: (o) => getOrderChannelKey(o) === "private" },
@@ -2261,7 +2261,7 @@ export default function ProductionManagerDashboard() {
                                 <div className="pm-edit-field"><label>Delivery Date</label><input type="date" value={editFormData.delivery_date} onChange={(e) => setEditFormData({ ...editFormData, delivery_date: e.target.value })} /></div>
                                 <div className="pm-edit-field"><label>Mode of Delivery</label>
                                     <select value={editFormData.mode_of_delivery} onChange={(e) => setEditFormData({ ...editFormData, mode_of_delivery: e.target.value })}>
-                                        <option value="Home Delivery">Home Delivery</option><option value="Delhi Store">Delhi Store</option><option value="Ludhiana Store">Ludhiana Store</option>
+                                        {DELIVERY_CHOICES.map((v) => <option key={v} value={v}>{v}</option>)}{editFormData.mode_of_delivery && !DELIVERY_CHOICES.includes(editFormData.mode_of_delivery) && <option value={editFormData.mode_of_delivery}>{editFormData.mode_of_delivery}</option>}
                                     </select>
                                 </div>
                             </div>

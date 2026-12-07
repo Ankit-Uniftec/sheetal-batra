@@ -10,7 +10,7 @@ import "./StoreCalendarTab.css";
  * already filtered by the dashboard) — nothing is created or saved here.
  *
  * @param {Array}    orders      store-scoped orders (have order_no, delivery_date, salesperson)
- * @param {string}   storeLabel  "Delhi" | "Ludhiana" — shown in the header
+ * @param {string}   storeLabel  "GK Delhi" | "Ambawatta" | "Ludhiana" — shown in the header
  * @param {Function} onOpenOrder (orderNo) => void — jump to this order in the Orders tab
  * @param {boolean}  showClient      show the Client column. Default TRUE.
  * @param {boolean}  showSalesperson show the Assigned SA column. Default TRUE.

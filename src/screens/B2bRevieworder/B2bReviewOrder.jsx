@@ -398,7 +398,9 @@ export default function B2bReviewOrder() {
                 // into the B2B namespace). A stock number already carries the
                 // right prefix, and running the replace on it would be a
                 // confusing no-op.
-                const finalOrderNo = isStockOrder ? orderNo : orderNo.replace("DLC", "B2B");
+                // The store code may be DLC (before Dec 2026) or GK2 (GK Delhi
+                // Store after the rename); either moves to B2B.
+                const finalOrderNo = isStockOrder ? orderNo : orderNo.replace(/^SB-(DLC|GK2)-/, "SB-B2B-");
 
                 orderPayload.order_no = finalOrderNo;
                 orderPayload.user_id = user?.id;

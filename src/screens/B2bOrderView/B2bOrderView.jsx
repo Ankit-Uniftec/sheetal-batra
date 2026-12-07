@@ -8,6 +8,7 @@ import formatDate from "../../utils/formatDate";
 import { getWarehouseDate } from "../../utils/warehouseDate";
 import { downloadCustomerPdf, downloadWarehousePdf } from "../../utils/pdfLazy";
 import { isB2bStockOrderRow, beginB2bEdit, isPartnerGiftingRow, giftingSessionFields } from "../../utils/b2bStockOrder";
+import { STORES } from "../../utils/stores";
 
 function ColorDotDisplay({ colorObject }) {
     if (!colorObject) return null;
@@ -161,7 +162,7 @@ export default function B2bOrderView() {
         const productSessionData = {
             orderItems: order.items || [],
             deliveryDate: order.delivery_date || "",
-            modeOfDelivery: order.mode_of_delivery || "Delhi Store",
+            modeOfDelivery: order.mode_of_delivery || STORES[0].pickup,
             orderFlag: order.order_flag || "Normal",
             comments: order.comments || "",
             attachments: order.attachments || [],

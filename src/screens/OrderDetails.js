@@ -1402,40 +1402,13 @@ export default function OrderDetails() {
           </div>
         )}
 
-        {order.mode_of_delivery === "Delhi Store" && (
+        {STORE_ADDRESSES[order.mode_of_delivery] && (
           <div className="section-box">
             <h3>Delivery Details</h3>
             <div className="row3">
               <div className="field full-width-field">
                 <label>Store Address:</label>
-                <span>{STORE_ADDRESSES["Delhi Store"]}</span>
-              </div>
-            </div>
-            <div className="row3">
-              <div className="field">
-                <label>Delivery Date:</label>
-                <span>{order.delivery_date}</span>
-              </div>
-
-              <div className="field">
-                <label>Delivery Notes:</label>
-                <input
-                  className="input-line"
-                  value={deliveryNotes}
-                  onChange={(e) => setDeliveryNotes(e.target.value)}
-                />
-              </div>
-            </div>
-          </div>
-        )}
-
-        {order.mode_of_delivery === "Ludhiana Store" && (
-          <div className="section-box">
-            <h3>Delivery Details</h3>
-            <div className="row3">
-              <div className="field full-width-field">
-                <label>Store Address:</label>
-                <span>{STORE_ADDRESSES["Ludhiana Store"]}</span>
+                <span>{STORE_ADDRESSES[order.mode_of_delivery]}</span>
               </div>
             </div>
             <div className="row3">

@@ -7,6 +7,7 @@ import { fetchLinePieces } from "../utils/breakdownChangeApi";
 import { planPieceSync, previewMoney, pieceLock, planToRpcArgs } from "../utils/orderPieceEdit";
 import "../screens/OrderHistory.css";
 import { MEASUREMENT_FIELDS, GROUP_DISPLAY_NAMES, TOP_GROUPS, BOTTOM_GROUPS } from "../utils/measurementChart";
+import { DELIVERY_CHOICES } from "../utils/stores";
 
 // ============================================================
 // The order edit modal — lifted out of OrderHistory so every dashboard that
@@ -374,9 +375,8 @@ export default function EditOrderModal({
             <div className="oh-modal-field">
               <label>Mode of Delivery</label>
               <select value={form.mode_of_delivery} onChange={set("mode_of_delivery")}>
-                <option value="Home Delivery">Home Delivery</option>
-                <option value="Delhi Store">Delhi Store</option>
-                <option value="Ludhiana Store">Ludhiana Store</option>
+                {DELIVERY_CHOICES.map((v) => <option key={v} value={v}>{v}</option>)}
+                {form.mode_of_delivery && !DELIVERY_CHOICES.includes(form.mode_of_delivery) && <option value={form.mode_of_delivery}>{form.mode_of_delivery}</option>}
               </select>
             </div>
           </div>

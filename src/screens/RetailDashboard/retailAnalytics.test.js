@@ -3,7 +3,7 @@
 // never count as sales, and day buckets must not merge across years.
 import { isRevenueOrder } from "../../utils/revenue";
 import { totalNetSbRevenue } from "../../utils/exhibitionService";
-import { getOrderChannelLabel } from "../../utils/barcodeService";
+import { getOrderChannelLabel, getOrderChannelKey } from "../../utils/barcodeService";
 
 // Mirrors the helpers in RetailManagerDashboard.jsx.
 const two = (n) => String(n).padStart(2, "0");
@@ -46,7 +46,12 @@ test("a stock order raised through a store is not that store's revenue", () => {
 });
 
 test("real store orders still resolve to their store", () => {
-  expect(getOrderChannelLabel({ order_no: "SB-DLC-0726-003625" })).toBe("Delhi Store");
+  // Old Delhi numbers and the new GK2 ones are the same store (renamed Dec 2026).
+  expect(getOrderChannelLabel({ order_no: "SB-DLC-0726-003625" })).toBe("GK Delhi Store");
+  expect(getOrderChannelLabel({ order_no: "SB-GK2-1226-000001" })).toBe("GK Delhi Store");
+  expect(getOrderChannelLabel({ order_no: "SB-AMB-1226-000001" })).toBe("Ambawatta Store");
+  expect(getOrderChannelKey({ order_no: "SB-AMB-1226-000001" })).toBe("offline");
+  expect(getOrderChannelLabel({ order_no: "SB-AMB-1226-000002", is_stock_order: true })).toBe("Retail Stock");
   expect(getOrderChannelLabel({ order_no: "SB-LDHC-0726-000042" })).toBe("Ludhiana Store");
 });
 
