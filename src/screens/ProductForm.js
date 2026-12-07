@@ -24,6 +24,7 @@ import { scanProblem, writeHeldCodes } from "../utils/stockPieces";
 import { canonicalSize } from "./StockRoom/stockRoomModel";
 import CameraScanner, { prefersCamera } from "../components/CameraScanner";
 import { GARMENT_GROUP, GROUP_DISPLAY_NAMES, ALL_GROUP_DISPLAY_NAMES, MEASUREMENT_FIELDS, CLIENT_TOPS, CLIENT_BOTTOMS, mergeOptions } from "../utils/measurementChart";
+import { DELIVERY_CHOICES, storeByName } from "../utils/stores";
 
 /**
  * Generic Searchable Select (no external libs)
@@ -379,6 +380,15 @@ const SIZE_CHART_US = {
 // CUSTOM size — a deliberate "no standard size" choice. It is NOT in any size
 // chart, so the auto-fill effect naturally skips it (no chart values), and the
 // measurement fields stay empty for manual entry.
+// Store pickup preselected on a new order: the SA's own store, else GK Delhi
+// (the earlier fixed default).
+const defaultPickupForSa = () => {
+  try {
+    const sp = JSON.parse(sessionStorage.getItem("currentSalesperson") || "{}");
+    return storeByName(sp.store)?.pickup || DELIVERY_CHOICES[1];
+  } catch { return DELIVERY_CHOICES[1]; }
+};
+
 const CUSTOM_SIZE = "Custom";
 
 // Set of every numeric value that appears anywhere in the adult size chart —
@@ -454,9 +464,7 @@ export default function ProductForm() {
   const DELIVERY_OPTIONS = isStockOrder
     ? [{ label: "WH Delhi", value: "WH Delhi" }]
     : [
-      { label: "Home Delivery", value: "Home Delivery" },
-      { label: "Delhi Store", value: "Delhi Store" },
-      { label: "Ludhiana Store", value: "Ludhiana Store" },
+      ...DELIVERY_CHOICES.map((v) => ({ label: v, value: v })),
     ];
 
   // Draft order states
@@ -522,7 +530,7 @@ export default function ProductForm() {
   // product's default_dupatta_color when a product is chosen.
   const [selectedDupattaColor, setSelectedDupattaColor] = useState("");
 
-  const [modeOfDelivery, setModeOfDelivery] = useState(isStockOrder ? "WH Delhi" : "Delhi Store");
+  const [modeOfDelivery, setModeOfDelivery] = useState(isStockOrder ? "WH Delhi" : defaultPickupForSa());
 
   // Stock orders only: the Production Head this order is assigned to,
   // independent of the channel it is raised in. Optional — blank keeps the

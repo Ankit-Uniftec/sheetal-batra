@@ -63,7 +63,7 @@ export const TILE_INFO = {
 
 /** Card and chart titles. */
 export const CARD_INFO = {
-  "Revenue by Channel": "Total Revenue split by where each order was placed: Delhi Store, Ludhiana Store, B2B, website, exhibition or private.",
+  "Revenue by Channel": "Total Revenue split by where each order was placed: GK Delhi Store, Ambawatta Store, Ludhiana Store, B2B, website, exhibition or private.",
   "Orders per Sales Associate": "How busy each store is per person: the store's orders divided by the number of sales associates on its staff.",
   "Sales Associate Performance": "Each sales associate's own sales in the selected period. B2B orders appear under the merchandiser who handled them.",
   "Revenue by Day": "Sales for each day of the selected period. The average counts only days that had at least one sale.",

@@ -14,6 +14,7 @@ import { usePeriodFilter, usePeriodFilterParam } from "../../components/PeriodFi
 import { isB2bStockOrderRow, startNewB2bOrder, clearB2bOrderFlow, beginB2bEdit, startB2bGifting, isPartnerGiftingRow, giftingSessionFields } from "../../utils/b2bStockOrder";
 import DashboardHeader from "../../components/DashboardHeader";
 import { uniqueMerchandiserNames, isSameMerchandiser } from "../../utils/merchandiserName";
+import { STORES } from "../../utils/stores";
 
 export default function B2bExecutiveDashboard() {
     const navigate = useNavigate();
@@ -240,7 +241,7 @@ export default function B2bExecutiveDashboard() {
             sessionStorage.setItem("b2bProductFormData", JSON.stringify({
                 orderItems: order.items || [],
                 deliveryDate: order.delivery_date || "",
-                modeOfDelivery: order.mode_of_delivery || "Delhi Store",
+                modeOfDelivery: order.mode_of_delivery || STORES[0].pickup,
                 orderFlag: order.order_flag || "Normal",
                 comments: order.comments || "",
                 attachments: order.attachments || [],

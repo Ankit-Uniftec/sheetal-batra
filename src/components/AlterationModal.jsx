@@ -5,6 +5,7 @@ import { supabase } from "../lib/supabaseClient";
 import formatIndianNumber from "../utils/formatIndianNumber";
 import { usePopup } from "./Popup";
 import { MEASUREMENT_FIELDS, GROUP_DISPLAY_NAMES, TOP_GROUPS, BOTTOM_GROUPS } from "../utils/measurementChart";
+import { DELIVERY_CHOICES } from "../utils/stores";
 
 // Measurement categories and fields
 // Release 38: categories and fields come from the client's chart
@@ -37,11 +38,7 @@ const ALTERATION_LOCATIONS = [
 ];
 
 // Delivery type options
-const DELIVERY_TYPES = [
-  { value: "Home Delivery", label: "Home Delivery" },
-  { value: "Delhi Store", label: "Delhi Store" },
-  { value: "Ludhiana Store", label: "Ludhiana Store" },
-];
+const DELIVERY_TYPES = DELIVERY_CHOICES.map((v) => ({ value: v, label: v }));
 
 // Status options
 const STATUS_OPTIONS = [

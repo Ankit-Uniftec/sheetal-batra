@@ -10,6 +10,7 @@ import { generateAllPdfs } from "../../utils/pdfLazy";
 import { NOTIFICATION_TYPES, sendNotification } from "../../utils/notificationService";
 import config from "../../config/config";
 import { changeShopifyStock } from "../../utils/shopifyInventory";
+import { STORES } from "../../utils/stores";
 
 /**
  * CommsReviewOrder — final step of the comms order flow.
@@ -44,8 +45,7 @@ const PAYMENT_MODES = [
 
 const DELIVERY_OPTIONS = [
   { value: "Home Delivery", label: "Home Delivery" },
-  { value: "Delhi Store", label: "Delhi Store" },
-  { value: "Ludhiana Store", label: "Ludhiana Store" },
+  ...STORES.map((st) => ({ value: st.pickup, label: st.pickup })),
 ];
 
 export default function CommsReviewOrder() {
@@ -70,7 +70,7 @@ export default function CommsReviewOrder() {
   const [loadingAuth, setLoadingAuth] = useState(true);
 
   // ─── Form fields captured on this screen ───
-  const [modeOfDelivery, setModeOfDelivery] = useState("Delhi Store");
+  const [modeOfDelivery, setModeOfDelivery] = useState(STORES[0].pickup);
   const [deliveryAddress, setDeliveryAddress] = useState("");
   const [advancePayment, setAdvancePayment] = useState("");
   const [discountPercent, setDiscountPercent] = useState(0);

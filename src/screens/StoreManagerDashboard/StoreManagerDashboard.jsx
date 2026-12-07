@@ -23,6 +23,7 @@ import {
     BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer,
     PieChart, Pie, Cell, AreaChart, Area, Line
 } from "recharts";
+import { storeByName } from "../../utils/stores";
 
 const STATUS_TABS = [
     { value: "all", label: "All Orders" },
@@ -53,11 +54,9 @@ const storeMatches = (orderStore, userStore) => {
     const os = orderStore.toLowerCase().trim();
     const us = userStore.toLowerCase().trim();
     if (os === us) return true;
-    // Delhi variants
-    if (us.includes("delhi") && (os.includes("delhi") || os === "dlc")) return true;
-    // Ludhiana variants
-    if (us.includes("ludhiana") && (os.includes("ludhiana") || os === "ldhc" || os === "llc")) return true;
-    return false;
+    // Spelling variants ("Delhi Store" / "GK Delhi Store" / "DLC"…), from stores.js.
+    const a = storeByName(os), b = storeByName(us);
+    return !!a && !!b && a.key === b.key;
 };
 
 export default function StoreManagerDashboard() {
@@ -329,7 +328,7 @@ export default function StoreManagerDashboard() {
         );
     }, [salespersonTable, userStore]);
 
-    const storeLabel = userStore.includes("udhiana") ? "Ludhiana" : userStore.includes("elhi") ? "Delhi" : userStore;
+    const storeLabel = storeByName(userStore)?.short || userStore;
 
     // ═══════════════════════════════════════════════════════════
     // DATE HELPERS

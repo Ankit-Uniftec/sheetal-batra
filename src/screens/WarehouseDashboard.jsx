@@ -37,6 +37,7 @@ import CompletePicker from "../components/CompletePicker";
 import { runManualCompleteWithOverride } from "../utils/manualComplete";
 import PeriodFilter, { usePeriodFilter, periodLabel } from "../components/PeriodFilter";
 import DashboardHeader from "../components/DashboardHeader";
+import { STORE_LABELS, salespersonStoreIs } from "../utils/stores";
 
 // Warehouse production stages (manual dropdown)
 // const WAREHOUSE_STAGES = [
@@ -715,7 +716,7 @@ const WarehouseDashboard = () => {
 
     // Store filter
     if (filters.store.length > 0) {
-      result = result.filter((order) => filters.store.includes(order.salesperson_store));
+      result = result.filter((order) => filters.store.some((opt) => salespersonStoreIs(order, opt)));
     }
 
     // Stage filter. Two sources match the same filters.stage:
@@ -1404,7 +1405,7 @@ const WarehouseDashboard = () => {
                   {openDropdown === "store" && (
                     <div className="wd-dropdown-panel">
                       <div className="wd-dropdown-title">Store</div>
-                      {["Delhi Store", "Ludhiana Store"].map(opt => (
+                      {STORE_LABELS.map(opt => (
                         <label key={opt} className="wd-checkbox-label">
                           <input
                             type="checkbox"

@@ -1,3 +1,5 @@
+import { storeByName } from "./stores";
+
 // ============================================================
 // Store category — divides products by retail location.
 //
@@ -10,22 +12,16 @@
 // isProductVisibleForStore a product tagged Factory One is deliberately absent
 // from every SA's order form. That is the point — it is stock at the factory,
 // not stock anyone can sell yet. Move it to a store category to put it on sale.
-export const STORE_CATEGORIES = ["All Stores", "Delhi", "Ludhiana", "Factory One"];
+// "Delhi" is the GK Delhi Store (the saved value keeps its old name).
+export const STORE_CATEGORIES = ["All Stores", "Delhi", "Ambawatta", "Ludhiana", "Factory One"];
 export const DEFAULT_STORE_CATEGORY = "All Stores";
 
 /**
- * Normalize a salesperson's (messy) store_name to a canonical store key.
- * The data uses many spellings — "Delhi", "DLC", "Delhi Store" for Delhi;
- * "Ludhiana", "Ludhiana Store", "ldhc", "llc" for Ludhiana. Returns
- * "Delhi", "Ludhiana", or null when it can't confidently classify.
+ * Normalize a salesperson's (messy) store_name to a store category:
+ * "Delhi" (GK Delhi Store), "Ambawatta", "Ludhiana", or null when it can't
+ * confidently classify. The spellings live in stores.js (storeByName).
  */
-export const normalizeStore = (storeName) => {
-  const s = String(storeName || "").trim().toLowerCase();
-  if (!s) return null;
-  if (s.includes("delhi") || s === "dlc") return "Delhi";
-  if (s.includes("ludhiana") || s.includes("ldhc") || s.includes("llc")) return "Ludhiana";
-  return null;
-};
+export const normalizeStore = (storeName) => storeByName(storeName)?.category || null;
 
 /**
  * Should this product be visible to an SA at the given store?

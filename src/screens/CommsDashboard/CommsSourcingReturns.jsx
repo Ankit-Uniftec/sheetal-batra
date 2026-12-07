@@ -27,7 +27,8 @@ const RETURN_CONDITIONS = [
 ];
 
 const NEW_LOCATION_OPTIONS = [
-  "Delhi store",
+  "GK Delhi store",
+  "Ambawatta store",
   "Ludhiana store",
   "Delhi WH (1)",
   "Delhi WH (2)",
@@ -218,7 +219,7 @@ export default function CommsSourcingReturns({ orders, onOrderUpdated, showPopup
  */
 export function MarkReturnedModal({ order, onClose, onDone, showPopup }) {
   const [returnCondition, setReturnCondition] = useState("Perfect");
-  const [returnLocation, setReturnLocation] = useState("Delhi store");
+  const [returnLocation, setReturnLocation] = useState("GK Delhi store");
   const [returnLocationOther, setReturnLocationOther] = useState("");
   const [returnConditionOther, setReturnConditionOther] = useState("");
   const [returnDamageNotes, setReturnDamageNotes] = useState("");

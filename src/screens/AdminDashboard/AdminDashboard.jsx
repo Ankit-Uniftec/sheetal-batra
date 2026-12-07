@@ -30,6 +30,7 @@ import { startOrderMode } from "../../utils/orderMode";
 import OverrideHistory from "../../components/OverrideHistory";
 import { cleanMerchandiserName } from "../../utils/merchandiserName";
 import ClientTiersPanel from "../../components/ClientTiersPanel";
+import { STORE_LABELS, salespersonStoreIs } from "../../utils/stores";
 
 // Status options
 const ORDER_STATUS_OPTIONS = [
@@ -995,7 +996,7 @@ export default function AdminDashboard() {
         if (filters.payment.length > 0) result = result.filter(order => filters.payment.includes(getPaymentStatus(order)));
         if (filters.priority.length > 0) result = result.filter(order => filters.priority.includes(getPriority(order)));
         if (filters.orderType.length > 0) result = result.filter(order => filters.orderType.includes(getOrderType(order)));
-        if (filters.store.length > 0) result = result.filter(order => filters.store.includes(order.salesperson_store));
+        if (filters.store.length > 0) result = result.filter(order => filters.store.some((opt) => salespersonStoreIs(order, opt)));
         if (filters.salesperson) result = result.filter(order => getOrderSalesperson(order) === filters.salesperson);
 
         const getOrderNum = (no) => {
@@ -3173,7 +3174,7 @@ export default function AdminDashboard() {
                                     {openDropdown === "store" && (
                                         <div className="dropdown-panel">
                                             <div className="dropdown-title">Store</div>
-                                            {["Delhi Store", "Ludhiana Store", "B2B"].map(opt => (<label key={opt} className="checkbox-label"><input type="checkbox" checked={filters.store.includes(opt)} onChange={() => toggleFilter("store", opt)} /><span>{opt}</span></label>))}
+                                            {[...STORE_LABELS, "B2B"].map(opt => (<label key={opt} className="checkbox-label"><input type="checkbox" checked={filters.store.includes(opt)} onChange={() => toggleFilter("store", opt)} /><span>{opt}</span></label>))}
                                             <button className="dropdown-apply" onClick={() => setOpenDropdown(null)}>Apply</button>
                                         </div>
                                     )}

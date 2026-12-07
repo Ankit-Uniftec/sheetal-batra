@@ -1,3 +1,4 @@
+import { STORES, storeByName, storeByPrefix } from "./stores";
 import { supabase } from "../lib/supabaseClient";
 import { fetchAllRows } from "./fetchAllRows";
 import { fetchAllRowsParallel, runLimited } from "./fetchAllRowsParallel";
@@ -251,7 +252,9 @@ export function getStageTextColor() {
 // offset — so a store code may be any length as long as it contains no dash.
 // SHOPIFY (7) and B2BSTOCK (8) both work for exactly that reason.
 const CHANNEL_BY_ORDER_PREFIX = {
-  DLC: "offline",     // Delhi store
+  GK2: "offline",     // GK Delhi Store (renamed from Delhi Store, Dec 2026)
+  DLC: "offline",     // GK Delhi Store, orders before the rename
+  AMB: "offline",     // Ambawatta Store (Dec 2026)
   LDHC: "offline",    // Ludhiana store
   EXB: "exhibition",
   PVT: "private",
@@ -445,9 +448,8 @@ export function getOrderChannelLabel(order) {
   if (order?.is_stock_order === true) {
     return CHANNEL_KEY_LABELS[getOrderChannelKey(order)] || "Retail Stock";
   }
-  const prefix = getOrderPrefix(order);
-  if (prefix === "DLC") return "Delhi Store";
-  if (prefix === "LDHC") return "Ludhiana Store";
+  const byPrefix = storeByPrefix(getOrderPrefix(order));
+  if (byPrefix) return byPrefix.label;
   const key = getOrderChannelKey(order);
   if (key === "b2b") return "B2B";
   if (key === "comms") return "Comms";
@@ -460,10 +462,8 @@ export function getOrderChannelLabel(order) {
   // SB-B2BSTOCK- order as "Store".
   if (STOCK_CHANNEL_KEYS.includes(key)) return CHANNEL_KEY_LABELS[key];
   // offline with an unknown/missing prefix — try the store name.
-  const store = (order?.salesperson_store || "").trim().toLowerCase();
-  if (store.includes("delhi")) return "Delhi Store";
-  if (store.includes("ludhiana")) return "Ludhiana Store";
-  return "Store";
+  const byName = storeByName(order?.salesperson_store);
+  return byName ? byName.label : "Store";
 }
 
 // Display labels for the STORED channel_key column (order_components.channel_key,
@@ -476,8 +476,7 @@ export function getOrderChannelLabel(order) {
 // stored key needing the prefix re-parsed to render its own label would defeat
 // the point of storing it.
 export const CHANNEL_KEY_LABELS = {
-  delhi: "Delhi Store",
-  ludhiana: "Ludhiana Store",
+  ...Object.fromEntries(STORES.map((st) => [st.key, st.label])),
   shopify: "Shopify",
   b2b: "B2B",
   private: "Private",
@@ -491,8 +490,7 @@ export const CHANNEL_KEY_LABELS = {
 
 // Fixed display order + colors for channel breakdowns, shared app-wide.
 export const CHANNEL_SEGMENTS = [
-  { label: "Delhi Store", color: "#2e7d32" },
-  { label: "Ludhiana Store", color: "#00897b" },
+  ...STORES.map((st) => ({ label: st.label, color: st.color })),
   { label: "Shopify", color: "#0288d1" },
   { label: "B2B", color: "#d5b85a" },
   { label: "Private", color: "#8e24aa" },

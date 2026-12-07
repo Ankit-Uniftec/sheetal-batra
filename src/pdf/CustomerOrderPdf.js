@@ -13,6 +13,7 @@ import { styles, COLORS } from "./pdfStyles";
 import formatPhoneNumber from "../utils/formatPhoneNumber";
 import { STORE_ADDRESSES } from "../utils/shippingAddress";
 import { isPartnerGiftingRow, B2B_TEAM_PHONE } from "../utils/b2bStockOrder";
+import { storeByPrefix } from "../utils/stores";
 
 // Register Noto Sans font for Rupee symbol support
 Font.register({
@@ -450,7 +451,7 @@ const CustomerOrderPdf = ({ order, logoUrl, resolvedClientName = "" }) => {
   const advancePayment = Number(order.advance_payment) || 0;
   // A store order placed with ₹0 advance (one-time zero-advance code) shows
   // "Advance: ₹0" rather than hiding the line.
-  const showZeroAdvance = advancePayment === 0 && /^SB-(DLC|LDHC)-/i.test(String(order.order_no || ""));
+  const showZeroAdvance = advancePayment === 0 && !!storeByPrefix(String(order.order_no || "").split("-")[1]);
   const collectorsCode = Number(order.collectors_code) || 0;
   const storeCreditUsed = Number(order.store_credit_used) || 0;
   // International shipping charge (store orders; Release 18). It is part of
@@ -501,12 +502,7 @@ const CustomerOrderPdf = ({ order, logoUrl, resolvedClientName = "" }) => {
       if (addr) return addr;
     }
 
-    if (order.mode_of_delivery === "Delhi Store") {
-      return STORE_ADDRESSES["Delhi Store"];
-    }
-    if (order.mode_of_delivery === "Ludhiana Store") {
-      return STORE_ADDRESSES["Ludhiana Store"];
-    }
+    if (STORE_ADDRESSES[order.mode_of_delivery]) return STORE_ADDRESSES[order.mode_of_delivery];
     return "—";
   };
 

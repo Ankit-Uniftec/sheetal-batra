@@ -149,6 +149,7 @@ const STORE_SCOPED_ROLES = new Set(["salesperson", "sa_services"]);
 
 // normalizeStore returns "Delhi" | "Ludhiana" | null — the app-wide normalizer,
 // which already handles "DLC"/"LDHC"/"Delhi Store" and friends.
+// Ambawatta has no shelf pool of its own yet: its staff see the retail pool.
 const POOL_BY_STORE = { Delhi: "delhi", Ludhiana: "ludhiana" };
 
 /**

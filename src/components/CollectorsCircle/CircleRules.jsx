@@ -28,7 +28,7 @@ export default function CircleRules({ cfg, tiers }) {
     <div className="cc-rules">
       <section>
         <h3>1. Membership tiers</h3>
-        <p>The tier is set by <b>eligible MRP spend over the last 12 months</b> (rolling), pooled across the Delhi and Ludhiana stores and the website, and across all of the client's accounts with the same phone number. It is worked out again every time it is shown, so it moves up as soon as an order is fully paid, and down when old purchases leave the 12-month window or are returned.</p>
+        <p>The tier is set by <b>eligible MRP spend over the last 12 months</b> (rolling), pooled across the GK Delhi, Ambawatta and Ludhiana stores and the website, and across all of the client's accounts with the same phone number. It is worked out again every time it is shown, so it moves up as soon as an order is fully paid, and down when old purchases leave the 12-month window or are returned.</p>
         <div className="cc-table-wrap">
           <table className="cc-table">
             <thead><tr><th>Tier</th><th className="r">Eligible spend (12 months)</th></tr></thead>
