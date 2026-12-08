@@ -22,6 +22,8 @@ import ProductDetail from "./ProductDetail";
 import PieceLabels from "./PieceLabels";
 import StockActionForm from "./StockActionForm";
 import ProductEditor from "./ProductEditor";
+import DesignEditor from "./DesignEditor";
+import DesignsScreen from "./DesignsScreen";
 import ProductImport from "./ProductImport";
 import BulkStockOrderImport from "./BulkStockOrderImport";
 import HalfMadeTab from "../InventoryDashboard/HalfMadeTab";
@@ -59,6 +61,8 @@ const NAV = [
   ] },
   { group: "Catalogue", items: [
     { id: "products", label: "Products", icon: "products", tag: (v) => formatUnits(v.totals.designs) },
+    // Catalogue upgrade (Release 40): new-style designs, drafts until steps 4-5.
+    { id: "designs", label: "Designs (new)", icon: "products" },
     { id: "integrity", label: "Integrity", icon: "integrity", tag: (v) => v.integrityTotal + (v.ledger?.shopifyUnsent?.length ? 1 : 0), alert: true },
   ] },
 ];
@@ -237,6 +241,8 @@ export default function StockRoom() {
     setDialog({ kind: "action", mode, initial });
   }, []);
   const openEditor = useCallback((id) => { setProductId(null); setDialog({ kind: "product", productId: id }); }, []);
+  const openDesign = useCallback((id) => { setProductId(null); setDialog({ kind: "design", productId: id }); }, []);
+  const [designsKey, setDesignsKey] = useState(0);
   const openImport = useCallback((mode = "products") => setDialog({ kind: "import", mode }), []);
   const openBulkOrders = useCallback(() => setDialog({ kind: "bulkOrders" }), []);
   const editLocation = useCallback((location) => setDialog({ kind: "location", location }), []);
@@ -419,6 +425,7 @@ export default function StockRoom() {
         {screen === "transfers" && <TransfersScreen key={screenOpts.nonce} {...screenProps} initialStatus={screenOpts.status} />}
         {screen === "halfmade" && <div className="sr-body"><HalfMadeTab /></div>}
         {screen === "products" && <ProductsScreen {...screenProps} onBulkDone={finishDialog} />}
+        {screen === "designs" && <DesignsScreen user={user} canEditProducts={canEditProducts} openDesign={openDesign} reloadKey={designsKey} />}
         {screen === "integrity" && <IntegrityScreen {...screenProps} onShopifyRetried={finishDialog} />}
       </main>
 
@@ -441,6 +448,10 @@ export default function StockRoom() {
       )}
       {dialog?.kind === "product" && (
         <ProductEditor productId={dialog.productId} view={view} user={user} onClose={() => setDialog(null)} onDone={finishDialog} />
+      )}
+      {dialog?.kind === "design" && (
+        <DesignEditor productId={dialog.productId} user={user} canSave={canEditProducts} onClose={() => setDialog(null)}
+          onDone={(result) => { setDialog(null); if (result?.text) setToast(result); setDesignsKey((k) => k + 1); }} />
       )}
       {dialog?.kind === "import" && (
         <ProductImport mode={dialog.mode} view={view} onClose={() => setDialog(null)} onDone={finishDialog} />
