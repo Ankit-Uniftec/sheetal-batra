@@ -1,0 +1,46 @@
+{
+  "_about": "Worked examples. The JS calculator (designPrice.test.js) and the database copy (r40_02_price_check_READ_ONLY.sql, generated from this file) must give these results. Raha uses the real prices from the catalogue plan.",
+  "designs": {
+    "raha": {
+      "basePrice": 37500,
+      "baseExempt": 0,
+      "rules": [
+        { "id": "r-light", "kind": "add", "match": { "dupatta": "Light Dupatta" }, "amount": 5500 },
+        { "id": "r-heavy", "kind": "add", "match": { "dupatta": "Heavy Dupatta" }, "amount": 15500, "discount_exempt_amount": 2000 },
+        { "id": "r-fixed-mustard-heavy", "kind": "fixed", "match": { "colour": "Antique Mustard", "dupatta": "Heavy Dupatta" }, "amount": 54000 },
+        { "id": "r-off", "kind": "add", "match": { "dupatta": "Light Dupatta" }, "amount": 99999, "active": false }
+      ]
+    },
+    "sizes": {
+      "basePrice": 20000,
+      "baseExempt": 1000,
+      "rules": [
+        { "id": "s-plus", "kind": "add", "match": { "size": "5XL" }, "amount": 2000 },
+        { "id": "s-plus6", "kind": "add", "match": { "size": "6XL" }, "amount": 3000 },
+        { "id": "s-velvet", "kind": "add", "match": { "fabric": "Velvet" }, "amount": 4000 },
+        { "id": "s-fixed-velvet-6xl", "kind": "fixed", "match": { "fabric": "Velvet", "size": "6XL" }, "amount": 30000, "discount_exempt_amount": 0 }
+      ]
+    },
+    "clash": {
+      "basePrice": 10000,
+      "baseExempt": 0,
+      "rules": [
+        { "id": "c-a", "kind": "fixed", "match": { "colour": "Red" }, "amount": 12000 },
+        { "id": "c-b", "kind": "fixed", "match": { "dupatta": "Heavy Dupatta" }, "amount": 15000 },
+        { "id": "c-same", "kind": "fixed", "match": { "top": "Long Kurta" }, "amount": 12000 }
+      ]
+    }
+  },
+  "cases": [
+    { "design": "raha", "choice": { "colour": "Antique Mustard", "dupatta": "Without Dupatta" }, "price": 37500, "discountExempt": 0, "fixedRule": null, "clash": false },
+    { "design": "raha", "choice": { "colour": "Antique Mustard", "dupatta": "Light Dupatta" }, "price": 43000, "discountExempt": 0, "fixedRule": null, "clash": false },
+    { "design": "raha", "choice": { "colour": "Emerald", "dupatta": "Heavy Dupatta" }, "price": 53000, "discountExempt": 2000, "fixedRule": null, "clash": false },
+    { "design": "raha", "choice": { "colour": "antique  mustard ", "dupatta": "heavy dupatta" }, "price": 54000, "discountExempt": 0, "fixedRule": "r-fixed-mustard-heavy", "clash": false },
+    { "design": "sizes", "choice": { "fabric": "Cotton", "size": "M" }, "price": 20000, "discountExempt": 1000, "fixedRule": null, "clash": false },
+    { "design": "sizes", "choice": { "fabric": "Velvet", "size": "5XL" }, "price": 26000, "discountExempt": 1000, "fixedRule": null, "clash": false },
+    { "design": "sizes", "choice": { "fabric": "Velvet", "size": "6XL" }, "price": 30000, "discountExempt": 0, "fixedRule": "s-fixed-velvet-6xl", "clash": false },
+    { "design": "clash", "choice": { "colour": "Red", "dupatta": "Heavy Dupatta" }, "price": 12000, "discountExempt": 0, "fixedRule": "c-a", "clash": true },
+    { "design": "clash", "choice": { "colour": "Red", "top": "Long Kurta" }, "price": 12000, "discountExempt": 0, "fixedRule": "c-a", "clash": false },
+    { "design": "clash", "choice": { "colour": "Blue" }, "price": 10000, "discountExempt": 0, "fixedRule": null, "clash": false }
+  ]
+}
