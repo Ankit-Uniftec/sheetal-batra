@@ -200,3 +200,99 @@ export async function loadPriceHistory(productId) {
   return must("price history", supabase.from("design_price_rule_log")
     .select("id, action, old_row, new_row, changed_by, changed_at").eq("product_id", productId).order("changed_at", { ascending: false }).limit(50));
 }
+
+// ─── order form (step 4) ─────────────────────────────────────
+
+/**
+ * Local testing only: REACT_APP_CATALOGUE_DRAFT_DESIGNS=on also offers draft
+ * designs in the order form. Never set in the live build, where only designs
+ * that are not drafts are sold (steps 4 and 5 must both be live first).
+ */
+export const showDraftDesigns = () => process.env.REACT_APP_CATALOGUE_DRAFT_DESIGNS === "on";
+
+/**
+ * Designs the order form can sell, keyed by product id:
+ *   { [id]: { product, colours, variations, rules, stock } }
+ * Only active colours, combinations and rules. stock = the design's
+ * product_variants rows tied to a combination (ready pieces).
+ * Returns {} (never throws) when the catalogue tables are not there, so the
+ * old order form keeps working on a database without r40_01.
+ */
+export async function loadSellableDesigns() {
+  if (process.env.REACT_APP_CATALOGUE_SAMPLE_DESIGN === "on") return sampleDesigns();
+  try {
+    let q = supabase.from("products").select("*").eq("is_design", true).not("is_archived", "is", true);
+    if (!showDraftDesigns()) q = q.not("is_draft", "is", true);
+    const { data: products, error } = await q;
+    if (error) { if (!isMissingTable(error) && !/is_design/.test(error.message || "")) console.warn("Designs not loaded:", error.message); return {}; }
+    if (!products?.length) return {};
+    const ids = products.map((p) => p.id);
+    const [colours, variations, rules, stock] = await Promise.all([
+      must("colours", supabase.from("design_colours").select("*").in("product_id", ids).eq("active", true).order("sort_order")),
+      must("combinations", supabase.from("design_variations").select("*").in("product_id", ids).eq("active", true)),
+      must("price rules", supabase.from("design_price_rules").select("*").in("product_id", ids).eq("active", true)),
+      must("stock", supabase.from("product_variants").select("id, product_id, variation_id, size, inventory, price").in("product_id", ids).not("variation_id", "is", null)),
+    ]);
+    const out = {};
+    products.forEach((p) => { out[p.id] = { product: p, colours: [], variations: [], rules: [], stock: [] }; });
+    colours.forEach((r) => out[r.product_id]?.colours.push(r));
+    variations.forEach((r) => out[r.product_id]?.variations.push(r));
+    rules.forEach((r) => out[r.product_id]?.rules.push(r));
+    stock.forEach((r) => out[r.product_id]?.stock.push(r));
+    return out;
+  } catch (e) {
+    console.warn("Designs not loaded:", e.message);
+    return {};
+  }
+}
+
+/**
+ * Ready pieces still in stock for the order's ready design lines, checked
+ * again just before the order is placed (two people can sell the last piece).
+ *
+ * @param lines order items
+ * @returns {Promise<Array<{ line, have:number, need:number }>>} lines short of stock
+ */
+export async function shortReadyLines(lines) {
+  const ready = (lines || []).filter((l) => l?.is_design === true && l.fulfilment === "ready" && l.variation_id);
+  if (!ready.length) return [];
+  const { data, error } = await supabase.from("product_variants").select("variation_id, size, inventory").in("variation_id", [...new Set(ready.map((l) => l.variation_id))]);
+  if (error) throw new Error(`Could not check stock: ${error.message}`);
+  const have = {};
+  (data || []).forEach((r) => { const k = `${r.variation_id}|${String(r.size).toLowerCase()}`; have[k] = (have[k] || 0) + Math.max(0, Number(r.inventory) || 0); });
+  const need = {};
+  ready.forEach((l) => { const k = `${l.variation_id}|${String(l.size).toLowerCase()}`; need[k] = (need[k] || 0) + (Number(l.quantity) || 1); });
+  return ready.filter((l) => { const k = `${l.variation_id}|${String(l.size).toLowerCase()}`; return need[k] > (have[k] || 0); })
+    .map((line) => { const k = `${line.variation_id}|${String(line.size).toLowerCase()}`; return { line, have: have[k] || 0, need: need[k] }; });
+}
+
+/**
+ * Local testing only (REACT_APP_CATALOGUE_SAMPLE_DESIGN=on): one in-memory
+ * design, Raha, with the real catalogue prices, for trying the order form on a
+ * database that has no designs yet. Nothing is read or written. Never set in
+ * the live build.
+ */
+function sampleDesigns() {
+  const id = "sample-raha";
+  const product = {
+    id, sku_id: "SKU-SAMPLE", name: "Raha", is_design: true, is_draft: true, base_price: 37500, discount_exempt_amount: 0,
+    store_category: "All Stores", available_size: ["XS", "S", "M", "L", "XL"], top_options: ["Long Kurta"], bottom_options: ["Palazzo"],
+    default_top: "Long Kurta", default_bottom: "Palazzo", default_color: "Antique Mustard", has_dupatta: true,
+    advance_standard_pct: null, advance_custom_pct: null, image_url: null, sync_enabled: false, is_custom_piece: false,
+  };
+  const colour = (cid, name, hex) => ({ id: cid, product_id: id, colour: name, top_color: { name, hex }, bottom_color: { name, hex }, dupatta_color: { name, hex }, active: true });
+  const v = (vid, dupatta) => ({ id: vid, product_id: id, fabric: "Velvet", top: "Long Kurta", bottom: "Palazzo", dupatta, extra: "", active: true });
+  return {
+    [id]: {
+      product,
+      colours: [colour("sc1", "Antique Mustard", "#c9a227"), colour("sc2", "Emerald Green", "#1B4930")],
+      variations: [v("sv1", "Without Dupatta"), v("sv2", "Light Dupatta"), v("sv3", "Heavy Dupatta")],
+      rules: [
+        { id: "sr1", product_id: id, kind: "add", match: { dupatta: "Light Dupatta" }, amount: 5500, discount_exempt_amount: null, active: true },
+        { id: "sr2", product_id: id, kind: "add", match: { dupatta: "Heavy Dupatta" }, amount: 15500, discount_exempt_amount: 2000, active: true },
+        { id: "sr3", product_id: id, kind: "fixed", match: { colour: "Antique Mustard", dupatta: "Heavy Dupatta" }, amount: 54000, discount_exempt_amount: null, active: true },
+      ],
+      stock: [{ id: "ss1", product_id: id, variation_id: "sv2", size: "M", inventory: 2 }],
+    },
+  };
+}

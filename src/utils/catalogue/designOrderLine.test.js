@@ -1,0 +1,125 @@
+import {
+  designChoiceLists, designLineFields, readyCount, readyBySize, repriceDesignLine, choiceOfLine, variationFor, isDesignLine, rulesFromRows,
+} from "./designOrderLine";
+
+// Raha, as it would come from loadSellableDesigns(): real catalogue prices.
+const raha = {
+  product: { id: "p-raha", name: "Raha", base_price: 37500, discount_exempt_amount: 0, advance_standard_pct: null, advance_custom_pct: null },
+  colours: [
+    { id: "c1", colour: "Antique Mustard", active: true },
+    { id: "c2", colour: "Emerald", active: true },
+    { id: "c3", colour: "Old Rose", active: false },
+  ],
+  variations: [
+    { id: "v1", fabric: "Velvet", top: "Long Kurta", bottom: "Palazzo", dupatta: "Without Dupatta", extra: "", active: true },
+    { id: "v2", fabric: "Velvet", top: "Long Kurta", bottom: "Palazzo", dupatta: "Light Dupatta", extra: "", active: true },
+    { id: "v3", fabric: "Velvet", top: "Long Kurta", bottom: "Palazzo", dupatta: "Heavy Dupatta", extra: "", active: true },
+    { id: "v4", fabric: "Velvet", top: "Short Kurta", bottom: "Palazzo", dupatta: "Heavy Dupatta", extra: "", active: false },
+  ],
+  rules: [
+    { id: "r-light", kind: "add", match: { dupatta: "Light Dupatta" }, amount: "5500", discount_exempt_amount: null, active: true },
+    { id: "r-heavy", kind: "add", match: { dupatta: "Heavy Dupatta" }, amount: 15500, discount_exempt_amount: 2000, active: true },
+    { id: "r-fixed", kind: "fixed", match: { colour: "Antique Mustard", dupatta: "Heavy Dupatta" }, amount: 54000, discount_exempt_amount: null, active: true },
+  ],
+  stock: [
+    { variation_id: "v2", size: "M", inventory: 2 },
+    { variation_id: "v2", size: "L", inventory: 0 },
+    { variation_id: "v1", size: "M", inventory: -1 },
+  ],
+};
+const settings = { advance_standard_pct: 25, advance_custom_pct: 50 };
+const base = { colour: "Emerald", fabric: "Velvet", top: "Long Kurta", bottom: "Palazzo", extra: "", size: "M" };
+
+test("choice lists come from the active combinations", () => {
+  const l = designChoiceLists(raha);
+  expect(l.fabrics).toEqual(["Velvet"]);
+  expect(l.dupattas).toEqual(["Without Dupatta", "Light Dupatta", "Heavy Dupatta"]);
+});
+
+test("stored rule rows are read with their own no-discount amount", () => {
+  const r = rulesFromRows(raha.rules);
+  expect(r[0]).toMatchObject({ amount: 5500, discount_exempt_amount: null });
+  expect(r[1].discount_exempt_amount).toBe(2000);
+});
+
+test("listed combination: name, price, Standard and 25%", () => {
+  const f = designLineFields(raha, { ...base, dupatta: "Light Dupatta" }, settings);
+  expect(f.product_name).toBe("Raha - Emerald Velvet Long Kurta with Palazzo and Light Dupatta");
+  expect(f.price).toBe(43000);
+  expect(f.payment_order_type).toBe("Standard");
+  expect(f.advance_pct).toBe(25);
+  expect(f.variation_id).toBe("v2");
+  expect(f.dupatta_type).toBe("Light Dupatta");
+  expect(f.is_design).toBe(true);
+});
+
+test("heavy dupatta carries its no-discount amount; fixed rule wins for mustard", () => {
+  expect(designLineFields(raha, { ...base, dupatta: "Heavy Dupatta" }, settings)).toMatchObject({ price: 53000, discount_exempt: 2000 });
+  expect(designLineFields(raha, { ...base, colour: "Antique Mustard", dupatta: "Heavy Dupatta" }, settings).price).toBe(54000);
+});
+
+test("without dupatta: no dupatta in the name, no dupatta type", () => {
+  const f = designLineFields(raha, { ...base, dupatta: "Without Dupatta" }, settings);
+  expect(f.product_name).toBe("Raha - Emerald Velvet Long Kurta with Palazzo");
+  expect(f.dupatta_type).toBeNull();
+  expect(f.price).toBe(37500);
+  expect(f.variation_id).toBe("v1");
+});
+
+test("a combination that is switched off or not listed is Custom at 50%", () => {
+  const off = designLineFields(raha, { ...base, top: "Short Kurta", dupatta: "Heavy Dupatta" }, settings);
+  expect(off).toMatchObject({ payment_order_type: "Custom", advance_pct: 50, listed_combination: false, variation_id: null });
+  const other = designLineFields(raha, { ...base, bottom: "Sharara", dupatta: "Light Dupatta" }, settings);
+  expect(other.payment_order_type).toBe("Custom");
+  expect(other.price).toBe(43000); // starting price plus the dupatta rule
+});
+
+test("a colour the design does not have stays Standard (colour never counts)", () => {
+  const f = designLineFields(raha, { ...base, colour: "Old Rose", dupatta: "Light Dupatta" }, settings);
+  expect(f).toMatchObject({ payment_order_type: "Standard", design_colour_listed: false, price: 43000 });
+});
+
+test("a customisation makes it Custom, kids % comes off the choice price, then customisations add", () => {
+  const f = designLineFields(raha, { ...base, dupatta: "Light Dupatta" }, settings, { kidsPct: 10, additionals: [{ name: "Sleeves", price: 1000 }, { name: " ", price: 500 }] });
+  expect(f.price).toBe(Math.round(43000 * 0.9 + 1000));
+  expect(f.payment_order_type).toBe("Custom");
+  expect(f.advance_pct).toBe(50);
+});
+
+test("the design's own advance overrides the setting", () => {
+  const own = { ...raha, product: { ...raha.product, advance_standard_pct: 30, advance_custom_pct: 60 } };
+  expect(designLineFields(own, { ...base, dupatta: "Light Dupatta" }, settings).advance_pct).toBe(30);
+  expect(designLineFields(own, { ...base, bottom: "Sharara", dupatta: "Light Dupatta" }, settings).advance_pct).toBe(60);
+});
+
+test("ready pieces count only the exact combination and size, never below zero", () => {
+  expect(readyCount(raha, { ...base, dupatta: "Light Dupatta" })).toBe(2);
+  expect(readyCount(raha, { ...base, dupatta: "Light Dupatta", size: "L" })).toBe(0);
+  expect(readyCount(raha, { ...base, dupatta: "Without Dupatta" })).toBe(0);
+  expect(readyBySize(raha, { ...base, dupatta: "Light Dupatta" }, ["S", "M", "L"])).toEqual({ S: 0, M: 2, L: 0 });
+  expect(variationFor(raha, { ...base, dupatta: "" }).id).toBe("v1");
+});
+
+test("ready is only kept for a listed combination", () => {
+  expect(designLineFields(raha, { ...base, dupatta: "Light Dupatta" }, settings, { ready: true }).fulfilment).toBe("ready");
+  expect(designLineFields(raha, { ...base, bottom: "Sharara", dupatta: "Light Dupatta" }, settings, { ready: true }).fulfilment).toBe("make");
+});
+
+test("cart change: dupatta removed reprices and renames; old products are left alone", () => {
+  const line = { _id: "x", ...designLineFields(raha, { ...base, dupatta: "Heavy Dupatta" }, settings), top: "Long Kurta", bottom: "Palazzo", size: "M", includes_dupatta: true, color: { name: "Emerald" } };
+  expect(line.price).toBe(53000);
+  const changed = repriceDesignLine({ ...line, includes_dupatta: false }, raha, settings);
+  expect(changed.price).toBe(37500);
+  expect(changed.product_name).toBe("Raha - Emerald Velvet Long Kurta with Palazzo");
+  expect(changed._id).toBe("x");
+  const old = { product_id: 5, price: 100 };
+  expect(repriceDesignLine(old, raha, settings)).toBe(old);
+  expect(isDesignLine(old)).toBe(false);
+});
+
+test("cart change: a ready piece moved to a size with no stock becomes made to order", () => {
+  const line = { ...designLineFields(raha, { ...base, dupatta: "Light Dupatta" }, settings, { ready: true }), top: "Long Kurta", bottom: "Palazzo", size: "M" };
+  expect(line.fulfilment).toBe("ready");
+  expect(repriceDesignLine({ ...line, size: "L" }, raha, settings).fulfilment).toBe("make");
+  expect(choiceOfLine({ ...line, size: "L" })).toMatchObject({ dupatta: "Light Dupatta", size: "L", colour: "Emerald" });
+});

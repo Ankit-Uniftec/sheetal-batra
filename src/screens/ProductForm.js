@@ -25,6 +25,12 @@ import { canonicalSize } from "./StockRoom/stockRoomModel";
 import CameraScanner, { prefersCamera } from "../components/CameraScanner";
 import { GARMENT_GROUP, GROUP_DISPLAY_NAMES, ALL_GROUP_DISPLAY_NAMES, MEASUREMENT_FIELDS, CLIENT_TOPS, CLIENT_BOTTOMS, mergeOptions } from "../utils/measurementChart";
 import { DELIVERY_CHOICES, storeByName } from "../utils/stores";
+import { DesignPicker, DesignLineEditor } from "../components/DesignPicker";
+import { loadSellableDesigns } from "../utils/catalogue/designData";
+import { loadCatalogueSettings } from "../utils/catalogue/catalogueSettings";
+import { designLineFields, isDesignLine, repriceDesignLine, readyCount, designColour } from "../utils/catalogue/designOrderLine";
+import { hasDupatta } from "../utils/catalogue/designPrice";
+import { NO_DUPATTA } from "../utils/catalogue/designModel";
 
 /**
  * Generic Searchable Select (no external libs)
@@ -32,6 +38,14 @@ import { DELIVERY_CHOICES, storeByName } from "../utils/stores";
  * - Click outside closes menu
  * - Works with arrays of primitives or {label, value}
  */
+// Release 40: add design products not already in the list (by id), sorted by name.
+const withDesignProducts = (list, extra) => {
+  const ids = new Set(list.map((p) => String(p.id)));
+  const add = (extra || []).filter((p) => !ids.has(String(p.id)));
+  if (!add.length) return list;
+  return [...list, ...add].sort((a, b) => String(a.name || "").localeCompare(String(b.name || "")));
+};
+
 export function SearchableSelect({
   options,
   value,
@@ -530,6 +544,16 @@ export default function ProductForm() {
   // product's default_dupatta_color when a product is chosen.
   const [selectedDupattaColor, setSelectedDupattaColor] = useState("");
 
+  // Release 40 (catalogue step 4): new-style designs sold by the form, keyed by
+  // product id (loadSellableDesigns). Old products are not in this map and
+  // keep the old flow. designChoice holds what a design adds to the form
+  // (colour, fabric, dupatta type, extra) and the product it belongs to.
+  const [designs, setDesigns] = useState({});
+  const [catalogueSettings, setCatalogueSettings] = useState(null);
+  const [designChoice, setDesignChoice] = useState({ productId: null, colour: "", fabric: "", dupatta: "", extra: "" });
+  const [designReady, setDesignReady] = useState(false);
+  const selectedDesign = selectedProduct ? designs[selectedProduct.id] || null : null;
+
   const [modeOfDelivery, setModeOfDelivery] = useState(isStockOrder ? "WH Delhi" : defaultPickupForSa());
 
   // Stock orders only: the Production Head this order is assigned to,
@@ -654,8 +678,12 @@ export default function ProductForm() {
     const product = products.find((p) => p.id === item.product_id);
     if (!product) return "Standard";
 
-    const defaultTop = product.default_top || product.top_options?.[0] || "";
-    const defaultBottom = product.default_bottom || product.bottom_options?.[0] || "";
+    // A design line: Custom when it is not a listed combination (worked out
+    // with its price); its garments are never compared with one default.
+    const designLine = isDesignLine(item);
+    if (designLine && item.payment_order_type === "Custom") return "Custom";
+    const defaultTop = designLine ? item.top : (product.default_top || product.top_options?.[0] || "");
+    const defaultBottom = designLine ? item.bottom : (product.default_bottom || product.bottom_options?.[0] || "");
 
     // Check if top changed
     if (item.top && item.top !== defaultTop) return "Custom";
@@ -705,6 +733,7 @@ export default function ProductForm() {
   // FOR PAYMENT - excludes measurements (used for 25%/50% advance calculation)
   const getItemPaymentOrderType = (item) => {
     if (!item) return "Standard";
+    if (isDesignLine(item)) return item.payment_order_type || "Standard";
 
     const product = products.find((p) => p.id === item.product_id);
     if (!product) return "Standard";
@@ -808,11 +837,42 @@ export default function ProductForm() {
 
 
 
+  const kidsPctFor = (size) => KIDS_DISCOUNT_PERCENT[size] || 0;
+
+  // Cart change on a design line: a new design colour also fills the garment
+  // colours (as in the add flow); they can still be changed one by one.
+  const onDesignLineChange = (item, patch) => {
+    const d = designs[item.design_id];
+    const p = { ...patch };
+    const named = (n) => colors.find((c) => String(c.name).toLowerCase() === String(n || "").toLowerCase()) || { name: n || "", hex: "" };
+    if (patch.design_colour !== undefined) {
+      const row = designColour(d, patch.design_colour);
+      p.color = named(patch.design_colour);
+      p.design_colour_listed = !!row;
+      p.top_color = row?.top_color?.name ? row.top_color : p.color;
+      p.bottom_color = row?.bottom_color?.name ? row.bottom_color : p.color;
+      if (item.includes_dupatta) p.dupatta_color = row?.dupatta_color?.name || patch.design_colour;
+    }
+    if (patch.includes_dupatta === true && !item.dupatta_color) {
+      const row = designColour(d, item.design_colour);
+      p.dupatta_color = row?.dupatta_color?.name || item.design_colour || null;
+    }
+    if (patch.includes_dupatta === false) p.dupatta_color = null;
+    updateItem(item._id, p);
+  };
+
   const updateItem = (id, patch) =>
     setOrderItems((prev) =>
       prev.map((it) => {
         if (it._id !== id) return it;
         const updated = { ...it, ...patch };
+        // A design line: name, price, advance and Standard/Custom follow the
+        // new choice (catalogue step 4). Old lines keep the code below.
+        if (isDesignLine(updated)) {
+          const repriced = repriceDesignLine(updated, designs[updated.design_id], catalogueSettings, kidsPctFor);
+          repriced.order_type = getItemOrderType(repriced);
+          return repriced;
+        }
         // Recalculate order_type after update
         updated.order_type = getItemOrderType(updated);
         updated.payment_order_type = getItemPaymentOrderType(updated);
@@ -1065,6 +1125,8 @@ export default function ProductForm() {
         // Dupatta
         if (draftData.includesDupatta !== undefined) setIncludesDupatta(draftData.includesDupatta);
         if (draftData.selectedDupattaColor !== undefined) setSelectedDupattaColor(draftData.selectedDupattaColor);
+        if (draftData.designChoice) setDesignChoice(draftData.designChoice);
+        if (draftData.designReady !== undefined) setDesignReady(!!draftData.designReady);
 
         // Size & Quantity
         if (draftData.selectedSize) setSelectedSize(draftData.selectedSize);
@@ -1157,6 +1219,8 @@ export default function ProductForm() {
         // Dupatta
         if (data.includesDupatta !== undefined) setIncludesDupatta(data.includesDupatta);
         if (data.selectedDupattaColor !== undefined) setSelectedDupattaColor(data.selectedDupattaColor);
+        if (data.designChoice) setDesignChoice(data.designChoice);
+        if (data.designReady !== undefined) setDesignReady(!!data.designReady);
 
         // Size & Quantity
         if (data.selectedSize) setSelectedSize(data.selectedSize);
@@ -1227,6 +1291,8 @@ export default function ProductForm() {
       showAdditionals,
       includesDupatta,
       selectedDupattaColor,
+      designChoice,
+      designReady,
       selectedSize,
       quantity,
       measurements,
@@ -1271,6 +1337,8 @@ export default function ProductForm() {
     showAdditionals,
     includesDupatta,
     selectedDupattaColor,
+    designChoice,
+    designReady,
     selectedSize,
     quantity,
     measurements,
@@ -1328,13 +1396,29 @@ export default function ProductForm() {
           String(a.name || "").localeCompare(String(b.name || ""))
         );
 
-      setProducts(sorted);
+      // Keep any draft designs already merged in (local testing only).
+      setProducts((prev) => withDesignProducts(sorted, prev.filter((p) => p.is_design === true)));
 
 
 
     };
 
     fetchProducts();
+  }, []);
+
+  // Release 40: new-style designs and the advance setting. Designs that are
+  // not drafts are already in products_live; drafts are added only when
+  // REACT_APP_CATALOGUE_DRAFT_DESIGNS=on (local testing).
+  useEffect(() => {
+    let alive = true;
+    Promise.all([loadSellableDesigns(), loadCatalogueSettings()]).then(([d, settings]) => {
+      if (!alive) return;
+      setDesigns(d);
+      setCatalogueSettings(settings);
+      const extra = Object.values(d).map((x) => x.product);
+      if (extra.length) setProducts((prev) => withDesignProducts(prev, extra));
+    }).catch((e) => console.warn("Designs not loaded:", e.message));
+    return () => { alive = false; };
   }, []);
 
   // FETCH COLORS (ONE TIME)
@@ -1986,6 +2070,87 @@ export default function ProductForm() {
 
 
   // ADD PRODUCT
+  // ─── new-style design (catalogue step 4) ───────────────────
+  const findNamedColour = (n) => colors.find((c) => String(c.name).toLowerCase() === String(n || "").toLowerCase()) || { name: n || "", hex: "" };
+
+  /** A design colour fills the item, top, bottom and dupatta colours. */
+  const applyDesignColour = (d, name) => {
+    const row = designColour(d, name);
+    const named = findNamedColour(name);
+    setSelectedColor(named);
+    setSelectedTopColor(row?.top_color?.name ? row.top_color : named);
+    setSelectedBottomColor(row?.bottom_color?.name ? row.bottom_color : named);
+    setSelectedDupattaColor(row?.dupatta_color?.name || name || "");
+  };
+
+  // First open of a design: its first colour and first listed combination.
+  // Skipped when the choice already belongs to this design (draft restored,
+  // or Back from the next page).
+  useEffect(() => {
+    if (!selectedDesign || isRestoredRef.current) return;
+    if (designChoice.productId === selectedProduct.id) return;
+    const d = selectedDesign;
+    const first = d.variations.find((v) => v.top === selectedProduct.default_top && v.bottom === selectedProduct.default_bottom) || d.variations[0] || {};
+    const colour = d.colours[0]?.colour || "";
+    setDesignChoice({ productId: selectedProduct.id, colour, fabric: first.fabric || "", dupatta: first.dupatta || "", extra: first.extra || "" });
+    setDesignReady(false);
+    if (first.top) setSelectedTop(first.top);
+    if (first.bottom) setSelectedBottom(first.bottom);
+    setIncludesDupatta(hasDupatta(first.dupatta));
+    if (colour) applyDesignColour(d, colour);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedDesign, selectedProduct?.id, colors]);
+
+  /** The design choice as the price rules read it. "Other colour" = the top colour typed below. */
+  const currentDesignChoice = () => ({
+    colour: designChoice.colour || selectedTopColor?.name || "",
+    fabric: designChoice.fabric,
+    top: selectedTop,
+    bottom: selectedBottom,
+    dupatta: includesDupatta ? (designChoice.dupatta || "") : NO_DUPATTA,
+    extra: designChoice.extra,
+    size: selectedSize,
+  });
+  const designReadyHere = selectedDesign ? readyCount(selectedDesign, currentDesignChoice()) : 0;
+  const designReadyLock = selectedDesign && !designColour(selectedDesign, designChoice.colour)
+    ? "Ready pieces are only in the design's own colours" : null;
+  const designReadyOn = !!selectedDesign && designReady && designReadyHere > 0 && !designReadyLock && selectedSize !== CUSTOM_SIZE;
+
+  /** designLineFields() for the current choice, or null for an old product. */
+  const currentDesignLine = () => (selectedDesign
+    ? designLineFields(selectedDesign, currentDesignChoice(), catalogueSettings, {
+      kidsPct: isKidsProduct ? kidsPctFor(selectedSize) : 0,
+      additionals: selectedAdditionals,
+      ready: designReadyOn,
+    })
+    : null);
+
+  // A ready piece that is no longer possible (size, garments or colour changed) becomes made to order.
+  useEffect(() => {
+    if (designReady && !designReadyOn) setDesignReady(false);
+  }, [designReady, designReadyOn]);
+
+  const onDesignChange = (patch) => {
+    if (!selectedDesign) return;
+    if ("ready" in patch) { setDesignReady(!!patch.ready); return; }
+    if (patch.otherColour) {
+      setDesignChoice((c) => ({ ...c, colour: "" }));
+      setSelectedColor({ name: "", hex: "" });
+      return;
+    }
+    setDesignChoice((c) => ({ ...c, ...patch }));
+    if (patch.colour !== undefined) applyDesignColour(selectedDesign, patch.colour);
+    if (patch.dupatta !== undefined) setIncludesDupatta(hasDupatta(patch.dupatta));
+  };
+
+  /** Design fields for a new cart line (null for an old product). */
+  const designFieldsForNewLine = () => {
+    const dl = currentDesignLine();
+    if (!dl) return null;
+    const colour = currentDesignChoice().colour;
+    return { ...dl, design_extra: designChoice.extra || null, color: designChoice.colour ? selectedColor : findNamedColour(colour) };
+  };
+
   const handleAddProduct = async () => {
     if (!selectedProduct) {
       showPopup({
@@ -2163,6 +2328,11 @@ export default function ProductForm() {
       return;
     }
 
+    if (designReadyOn && quantity > designReadyHere) {
+      showPopup({ title: "Not enough ready pieces", message: `Only ${designReadyHere} ready piece(s) in size ${selectedSize}. Lower the quantity or choose Make to order.`, type: "warning" });
+      return;
+    }
+
     const newProduct = {
       ...scanned.fields,
       _id: makeId(),
@@ -2204,6 +2374,8 @@ export default function ProductForm() {
       // Sync product metadata
       sync_enabled: isSyncProduct,
       shopify_product_id: selectedProduct.shopify_product_id || null,
+      // New-style design: built name, rule price, design fields (catalogue step 4).
+      ...(designFieldsForNewLine() || {}),
     };
 
     setOrderItems((prev) => [...prev, newProduct]);
@@ -2232,6 +2404,8 @@ export default function ProductForm() {
     setShowAdditionals(true);  // Keep additionals open
     setIncludesDupatta(false);
     setSelectedDupattaColor("");
+    setDesignChoice({ productId: null, colour: "", fabric: "", dupatta: "", extra: "" });
+    setDesignReady(false);
     setSelectedSize("S");
     setQuantity(1);
     setMeasurements({});
@@ -2316,6 +2490,9 @@ export default function ProductForm() {
       return Math.round(price);
     }
 
+    // A new-style design: price rules, kids % and customisations (designOrderLine).
+    if (selectedDesign) return currentDesignLine().price;
+
     // For LXRTS: use variant price based on selected size
     let price = 0;
     if (isSyncProduct && selectedSize && productVariants.length > 0) {
@@ -2362,9 +2539,10 @@ export default function ProductForm() {
   // Determine if current selection is Custom or Standard
   const getOrderType = () => {
     if (!selectedProduct) return "Standard";
+    if (selectedDesign && currentDesignLine().payment_order_type === "Custom") return "Custom";
 
-    const defaultTop = selectedProduct.default_top || selectedProduct.top_options?.[0] || "";
-    const defaultBottom = selectedProduct.default_bottom || selectedProduct.bottom_options?.[0] || "";
+    const defaultTop = selectedDesign ? selectedTop : (selectedProduct.default_top || selectedProduct.top_options?.[0] || "");
+    const defaultBottom = selectedDesign ? selectedBottom : (selectedProduct.default_bottom || selectedProduct.bottom_options?.[0] || "");
 
     // Check if top changed from default
     if (selectedTop && selectedTop !== defaultTop) return "Custom";
@@ -2415,6 +2593,7 @@ export default function ProductForm() {
   // FOR PAYMENT - excludes measurements (used for 25%/50% advance calculation)
   const getPaymentOrderType = () => {
     if (!selectedProduct) return "Standard";
+    if (selectedDesign) return currentDesignLine().payment_order_type;
 
     const defaultTop = selectedProduct.default_top || selectedProduct.top_options?.[0] || "";
     const defaultBottom = selectedProduct.default_bottom || selectedProduct.bottom_options?.[0] || "";
@@ -2807,6 +2986,7 @@ export default function ProductForm() {
         mode_of_delivery: modeOfDelivery, // Add delivery location per product
         sync_enabled: isSyncProduct,
         shopify_product_id: selectedProduct.shopify_product_id || null,
+        ...(designFieldsForNewLine() || {}),
       });
     }
 
@@ -3217,6 +3397,11 @@ export default function ProductForm() {
                       {/* FULL EDITABLE FORM */}
                       {expanded && (
                         <div className="expand-panel full-edit">
+                          {/* New-style design: colour, fabric, dupatta (catalogue step 4) */}
+                          {isDesignLine(item) && (
+                            <DesignLineEditor design={designs[item.design_id]} item={item} onChange={(patch) => onDesignLineChange(item, patch)} />
+                          )}
+
                           {/* ROW 1: Top, Top Color, Bottom, Bottom Color */}
                           <div className="row">
                             <div className="field">
@@ -3235,6 +3420,7 @@ export default function ProductForm() {
                                 value={item.top || ""}
                                 onChange={(val) => updateItem(item._id, { top: val })}
                                 placeholder="Select Top"
+                                disabled={item.fulfilment === "ready"}
                               />
                               )}
                             </div>
@@ -3270,6 +3456,7 @@ export default function ProductForm() {
                                 value={item.bottom || ""}
                                 onChange={(val) => updateItem(item._id, { bottom: val })}
                                 placeholder="Select Bottom"
+                                disabled={item.fulfilment === "ready"}
                               />
                               )}
                             </div>
@@ -3671,7 +3858,7 @@ export default function ProductForm() {
                       label: p.name,
                       value: p.id,
                       // Release 38: the new catalogue is marked while the old one is still live.
-                      badge: p.new_catalogue ? "NEW" : null,
+                      badge: p.new_catalogue ? "NEW" : designs[p.id] ? (designs[p.id].product.is_draft ? "DRAFT" : "DESIGN") : null,
                     }))}
                   value={selectedProduct?.id || ""}
                   onChange={(val) => {
@@ -3769,6 +3956,20 @@ export default function ProductForm() {
               </div>
             </div>
 
+            {/* NEW-STYLE DESIGN: colour, fabric, dupatta, ready or make (catalogue step 4) */}
+            {selectedDesign && (
+              <DesignPicker
+                design={selectedDesign}
+                choice={currentDesignChoice()}
+                colourHex={(n) => findNamedColour(n).hex}
+                onChange={onDesignChange}
+                ready={designReadyOn}
+                readyHere={designReadyLock ? 0 : designReadyHere}
+                line={currentDesignLine()}
+                lockReason={designReadyLock || (selectedSize === CUSTOM_SIZE ? "A ready piece has a standard size" : null)}
+              />
+            )}
+
             {/* TOP / BOTTOM / EXTRA */}
             <div className="row">
               <div className="field">
@@ -3787,7 +3988,7 @@ export default function ProductForm() {
                   value={selectedTop}
                   onChange={setSelectedTop}
                   placeholder="Select Top"
-                  disabled={isSyncProduct}
+                  disabled={isSyncProduct || designReadyOn}
                 />
                 )}
               </div>
@@ -3803,7 +4004,7 @@ export default function ProductForm() {
                       setSelectedTopColor(colorObj);
                     }}
                     placeholder="Select Top Color"
-                    disabled={isSyncProduct}
+                    disabled={isSyncProduct || designReadyOn}
                   />
                 </div>
               )}
@@ -3824,7 +4025,7 @@ export default function ProductForm() {
                   value={selectedBottom}
                   onChange={setSelectedBottom}
                   placeholder="Select Bottom"
-                  disabled={isSyncProduct}
+                  disabled={isSyncProduct || designReadyOn}
                 />
                 )}
               </div>
@@ -3839,7 +4040,7 @@ export default function ProductForm() {
                       setSelectedBottomColor(colorObj);
                     }}
                     placeholder="Select Bottom Color"
-                    disabled={isSyncProduct}
+                    disabled={isSyncProduct || designReadyOn}
                   />
                 </div>
               )}
