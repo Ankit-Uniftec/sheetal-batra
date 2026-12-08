@@ -15,6 +15,8 @@ import AdvanceProofPicker from "../components/AdvanceProofPicker";
 import { advanceProofParts } from "../utils/paymentProofs";
 import { isOrderMode } from "../utils/orderMode";
 import useStockHoldKeepAlive from "../hooks/useStockHoldKeepAlive";
+import { loadCatalogueSettings } from "../utils/catalogue/catalogueSettings";
+import { minAdvancePctForOrder } from "../utils/catalogue/designPrice";
 
 const countryOptions = [
   { label: "India", value: "India" },
@@ -238,7 +240,21 @@ export default function OrderDetails() {
 
   // Check if order is Custom (50% advance) or Standard (25% advance)
   const isCustomOrder = order?.payment_order_type === "Custom";
-  const minAdvancePercent = isCustomOrder ? 0.5 : 0.25;
+  // Release 40: the 25% / 50% are a setting (catalogue_settings, default 25 / 50)
+  // and a new-style design line carries its own % (its design may override the
+  // setting). The order needs the highest of its lines, as before: any Custom
+  // line makes the whole order Custom.
+  const [catalogueSettings, setCatalogueSettings] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    loadCatalogueSettings().then((s) => { if (alive) setCatalogueSettings(s); });
+    return () => { alive = false; };
+  }, []);
+  const minAdvancePct = useMemo(
+    () => minAdvancePctForOrder(order?.items, order?.payment_order_type, catalogueSettings),
+    [order?.items, order?.payment_order_type, catalogueSettings]
+  );
+  const minAdvancePercent = minAdvancePct / 100;
 
   // The 25% / 50% minimum applies to EVERY login, including sa_services
   // (Sheetal Batra Service). Its old exemption — no advance on carts up to
@@ -791,7 +807,7 @@ export default function OrderDetails() {
     // Check if advance payment is below minimum and show warning. No login is
     // exempt (see the minimum-advance note above).
     if (isAdvanceBelowMinimum) {
-      const minPercentLabel = isCustomOrder ? "50%" : "25%";
+      const minPercentLabel = `${minAdvancePct}%`;
       showPopup({
         title: "Minimum Advance Required",
         message: `Cannot proceed — advance payment must be at least ₹${formatIndianNumber(pricing.minAdvanceAmount)} (${minPercentLabel} of net payable). Please collect the minimum advance before continuing.`,
@@ -1990,8 +2006,8 @@ export default function OrderDetails() {
             <div className="field flex-wrap">
               <label>
                 Min. Advance
-                {!advanceWaiverCode && isCustomOrder && <span style={{ color: "#e65100", marginLeft: 4 }}>(Custom - 50%)</span>}
-                {!advanceWaiverCode && !isCustomOrder && <span style={{ color: "#2e7d32", marginLeft: 4 }}>(Standard - 25%)</span>}
+                {!advanceWaiverCode && isCustomOrder && <span style={{ color: "#e65100", marginLeft: 4 }}>(Custom - {minAdvancePct}%)</span>}
+                {!advanceWaiverCode && !isCustomOrder && <span style={{ color: "#2e7d32", marginLeft: 4 }}>(Standard - {minAdvancePct}%)</span>}
               </label>
               <span>₹{formatIndianNumber(pricing.minAdvanceAmount)}</span>
             </div>

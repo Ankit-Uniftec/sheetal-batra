@@ -20,6 +20,7 @@ import { advanceProofParts } from "../utils/paymentProofs";
 import { changeShopifyStock } from "../utils/shopifyInventory";
 import useStockHoldKeepAlive from "../hooks/useStockHoldKeepAlive";
 import { sellStockPieces, writeHeldCodes } from "../utils/stockPieces";
+import { shortReadyLines } from "../utils/catalogue/designData";
 
 // Auto Signature Logo URL
 const AUTO_SIGNATURE_URL = "https://qlqvchcvuwjnfranqcmx.supabase.co/storage/v1/object/public/signature/logo.png";
@@ -529,6 +530,17 @@ export default function ReviewDetail() {
       // sessionStorage and silently reroute a real customer order's
       // escalations. Same reasoning as the stock-permission re-check above.
       delete orderDataToInsert.production_head_designation;
+    }
+
+    // Release 40 (catalogue step 4): ready pieces of new-style designs are
+    // checked again here, just before placing. Two people can sell the last
+    // piece; the one who places second is asked to make it to order instead.
+    const shortLines = await shortReadyLines(normalizedOrder.items || order.items || []);
+    if (shortLines.length) {
+      const list = shortLines.map(({ line, have }) => `${line.product_name} (size ${line.size}): ${have} ready`).join("; ");
+      throw Object.assign(new Error(
+        `A ready piece has just been sold: ${list}. Please go back to the products page and choose Make to order or another size. This order was not saved.`
+      ), { userFacing: true });
     }
 
     setLoadingMessage("Generating invoice PDFs...");

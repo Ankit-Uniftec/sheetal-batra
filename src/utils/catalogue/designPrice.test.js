@@ -88,3 +88,24 @@ describe("advance: setting, per-design override, listed combinations", () => {
     expect(orderAdvancePct([], { advance_standard_pct: 20 })).toBe(20);
   });
 });
+
+describe("minAdvancePctForOrder (payment page)", () => {
+  const { minAdvancePctForOrder } = require("./designPrice");
+  const s = { advance_standard_pct: 25, advance_custom_pct: 50 };
+  test("old lines: today's 25 / 50, from the setting", () => {
+    expect(minAdvancePctForOrder([{ payment_order_type: "Standard" }], "Standard", s)).toBe(25);
+    expect(minAdvancePctForOrder([{ payment_order_type: "Standard" }, { payment_order_type: "Custom" }], "Custom", s)).toBe(50);
+    expect(minAdvancePctForOrder([{}], "Custom", s)).toBe(50); // line without a type follows the order
+    expect(minAdvancePctForOrder([{ payment_order_type: "Standard" }], "Standard", { advance_standard_pct: 30, advance_custom_pct: 60 })).toBe(30);
+  });
+  test("settings missing: 25 / 50", () => {
+    expect(minAdvancePctForOrder([{ payment_order_type: "Custom" }], "Custom", null)).toBe(50);
+    expect(minAdvancePctForOrder([], "Standard", null)).toBe(25);
+  });
+  test("design lines carry their own %; the order takes the highest", () => {
+    expect(minAdvancePctForOrder([{ is_design: true, advance_pct: 30 }, { payment_order_type: "Standard" }], "Standard", s)).toBe(30);
+    expect(minAdvancePctForOrder([{ is_design: true, advance_pct: 60, payment_order_type: "Custom" }, { payment_order_type: "Custom" }], "Custom", s)).toBe(60);
+    expect(minAdvancePctForOrder([{ is_design: true, advance_pct: 20 }], "Standard", s)).toBe(20);
+    expect(minAdvancePctForOrder([{ is_design: true, advance_pct: null, payment_order_type: "Custom" }], "Custom", s)).toBe(50);
+  });
+});

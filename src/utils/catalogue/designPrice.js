@@ -159,3 +159,21 @@ export function orderAdvancePct(linePcts, settings) {
   if (vals.length) return Math.max(...vals);
   return advancePctFor(null, settings, true);
 }
+
+/**
+ * The minimum advance % of an order (payment page). A new-style design line
+ * carries its own % (advance_pct); any other line uses the setting: Custom
+ * lines the custom %, the rest the standard %. The order takes the highest.
+ *
+ * @param items            order items
+ * @param orderPaymentType order.payment_order_type (used for lines that do not carry one)
+ * @param settings         catalogue_settings row, or null (25 / 50)
+ */
+export function minAdvancePctForOrder(items, orderPaymentType, settings) {
+  const list = items || [];
+  if (!list.length) return advancePctFor(null, settings, orderPaymentType !== "Custom");
+  const pcts = list.map((it) => (it?.is_design === true && num(it.advance_pct) !== null
+    ? Number(it.advance_pct)
+    : advancePctFor(null, settings, (it?.payment_order_type || orderPaymentType) !== "Custom")));
+  return orderAdvancePct(pcts, settings);
+}
