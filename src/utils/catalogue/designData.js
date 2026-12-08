@@ -1,0 +1,202 @@
+import { supabase } from "../../lib/supabaseClient";
+import { fetchAllRows } from "../fetchAllRows";
+import { UNLIMITED_SENTINEL } from "../../screens/StockRoom/stockRoomModel";
+import { comboKey, rowsForSave } from "./designModel";
+
+// ============================================================
+// Catalogue upgrade (Release 40), step 3: reading and saving new-style designs.
+//
+// A design is a products row with is_design = true plus its colours,
+// variations and price rules (r40_01). It is saved as a DRAFT (is_draft =
+// true), which the order form never shows, until new-style designs go on sale
+// (steps 4 and 5). Old products are never read or written here.
+// ============================================================
+
+const must = async (what, promise) => {
+  const { data, error } = await promise;
+  if (error) throw new Error(`Could not load ${what}: ${error.message}`);
+  return data || [];
+};
+const isUnique = (e) => e?.code === "23505";
+const isMissingTable = (e) => !!e && (e.code === "42P01" || e.code === "PGRST205" || /does not exist|schema cache/i.test(e.message || ""));
+
+/** Whether r40_01 has been run on this database. */
+export async function catalogueTablesReady() {
+  const { error } = await supabase.from("design_variations").select("id").limit(1);
+  return !isMissingTable(error);
+}
+
+/** Every new-style design, newest first, with its colour count. */
+export async function listDesigns() {
+  const products = await must("designs", fetchAllRows("products", (q) => q
+    .select("id, sku_id, name, store_category, base_price, image_url, is_draft, is_archived, created_at")
+    .eq("is_design", true).order("created_at", { ascending: false })));
+  if (!products.length) return [];
+  const colours = await must("colours", supabase.from("design_colours").select("product_id").eq("active", true).in("product_id", products.map((p) => p.id)));
+  const count = {};
+  colours.forEach((c) => { count[c.product_id] = (count[c.product_id] || 0) + 1; });
+  return products.map((p) => ({ ...p, colourCount: count[p.id] || 0 }));
+}
+
+/** One design with everything the editor needs. */
+export async function loadDesign(productId) {
+  const { data: product, error } = await supabase.from("products").select("*").eq("id", productId).single();
+  if (error) throw new Error(`Could not open this design: ${error.message}`);
+  const [colours, variations, rules] = await Promise.all([
+    must("colours", supabase.from("design_colours").select("*").eq("product_id", productId)),
+    must("combinations", supabase.from("design_variations").select("*").eq("product_id", productId)),
+    must("price rules", supabase.from("design_price_rules").select("*").eq("product_id", productId)),
+  ]);
+  return { product, colours, variations, rules };
+}
+
+/** Pick-lists: managed values first, then values already used by old products. */
+export async function loadDesignOptions() {
+  const [values, prods, colors, designNames] = await Promise.all([
+    must("option lists", supabase.from("option_values").select("kind, value, sort_order").eq("active", true).order("sort_order").order("value")),
+    must("product options", fetchAllRows("products", (q) => q.select("top_options, bottom_options").order("id"))),
+    must("colours", supabase.from("colors").select("name, hex").order("name")),
+    must("design names", fetchAllRows("products", (q) => q.select("id, name, store_category").eq("is_design", true).order("id"))),
+  ]);
+  const lists = { fabric: [], top: [], bottom: [], dupatta: [], extra: [] };
+  const add = (k, v) => { const n = String(v || "").trim(); if (n && !lists[k].some((x) => x.toLowerCase() === n.toLowerCase())) lists[k].push(n); };
+  values.forEach((v) => add(v.kind, v.value));
+  prods.forEach((p) => {
+    (p.top_options || []).forEach((v) => add("top", v));
+    (p.bottom_options || []).forEach((v) => add("bottom", v));
+  });
+  lists.top.sort((a, b) => a.localeCompare(b));
+  lists.bottom.sort((a, b) => a.localeCompare(b));
+  return { lists, colors: colors.filter((c) => c.name), designNames };
+}
+
+async function nextSku() {
+  const rows = await must("SKUs", fetchAllRows("products", (q) => q.select("sku_id").like("sku_id", "SKU-%").order("id")));
+  let max = 0;
+  rows.forEach((r) => { const m = String(r.sku_id || "").match(/^SKU-(\d+)$/); if (m) max = Math.max(max, parseInt(m[1], 10)); });
+  return `SKU-${String(max + 1).padStart(4, "0")}`;
+}
+
+/** New option values typed in the editor become managed values (ignored if already there). */
+async function rememberOptionValues(draft, userEmail) {
+  const rows = [];
+  ["fabric", "top", "bottom", "extra"].forEach((kind) => (draft.options?.[kind] || []).forEach((value) => {
+    if (String(value || "").trim()) rows.push({ kind, value: String(value).trim(), created_by: userEmail || null });
+  }));
+  for (const row of rows) {
+    const { error } = await supabase.from("option_values").insert(row);
+    if (error && !isUnique(error)) throw new Error(`Could not save the option "${row.value}": ${error.message}`);
+  }
+}
+
+/**
+ * Save a draft design. New: a products row (draft, SKU assigned) and its
+ * colours, combinations and rules. Edit: the same rows updated; removed
+ * colours and combinations are switched off (kept for any order or stock that
+ * points at them), removed price rules are deleted (the change log keeps them).
+ *
+ * Not one transaction (Supabase from the browser): the design stays a draft,
+ * so a half-saved design is never offered for sale, and saving again completes it.
+ *
+ * @returns {Promise<{ id: string, sku: string }>}
+ */
+export async function saveDesign(draft, userEmail) {
+  const { product, colours, variations, rules } = rowsForSave(draft);
+  await rememberOptionValues(draft, userEmail);
+
+  // 1. the design row
+  let productId = draft.id;
+  let sku = draft.sku;
+  if (!productId) {
+    let inserted = null;
+    for (let attempt = 0; attempt < 2 && !inserted; attempt += 1) {
+      sku = await nextSku();
+      const { data, error } = await supabase.from("products").insert({
+        ...product, sku_id: sku, is_draft: true, sync_enabled: false, is_custom_piece: false, inventory: UNLIMITED_SENTINEL,
+      }).select("id, sku_id").single();
+      if (!error) { inserted = data; break; }
+      if (!isUnique(error) || attempt === 1) throw new Error(error.message || "The design could not be saved.");
+    }
+    productId = inserted.id;
+    sku = inserted.sku_id;
+  } else {
+    const { error } = await supabase.from("products").update(product).eq("id", productId);
+    if (error) throw new Error(`The design could not be saved: ${error.message}`);
+  }
+
+  // 2. colours
+  const { data: oldColours, error: cErr } = await supabase.from("design_colours").select("id").eq("product_id", productId);
+  if (cErr) throw new Error(cErr.message);
+  const keepColour = new Set();
+  for (const c of colours) {
+    const { id, ...fields } = c;
+    if (id) {
+      keepColour.add(id);
+      const { error } = await supabase.from("design_colours").update(fields).eq("id", id);
+      if (error) throw new Error(`Colour "${c.colour}": ${error.message}`);
+    } else {
+      const { data, error } = await supabase.from("design_colours").insert({ ...fields, product_id: productId, created_by: userEmail || null }).select("id").single();
+      if (error) throw new Error(`Colour "${c.colour}": ${isUnique(error) ? "listed twice" : error.message}`);
+      keepColour.add(data.id);
+    }
+  }
+  const dropColours = (oldColours || []).map((c) => c.id).filter((id) => !keepColour.has(id));
+  if (dropColours.length) {
+    const { error } = await supabase.from("design_colours").update({ active: false }).in("id", dropColours);
+    if (error) throw new Error(error.message);
+  }
+
+  // 3. combinations (one row per combination, all colours)
+  const { data: oldVars, error: vErr } = await supabase.from("design_variations").select("id, fabric, top, bottom, dupatta, extra, active").eq("product_id", productId).is("colour_id", null);
+  if (vErr) throw new Error(vErr.message);
+  const byKey = new Map((oldVars || []).map((v) => [comboKey(v), v]));
+  const seen = new Set();
+  for (const v of variations) {
+    const { key, ...fields } = v;
+    seen.add(key);
+    const old = byKey.get(key);
+    if (old) {
+      if (old.active !== fields.active) {
+        const { error } = await supabase.from("design_variations").update({ active: fields.active }).eq("id", old.id);
+        if (error) throw new Error(error.message);
+      }
+    } else {
+      const { error } = await supabase.from("design_variations").insert({ ...fields, product_id: productId, created_by: userEmail || null });
+      if (error) throw new Error(`Combination ${key}: ${error.message}`);
+    }
+  }
+  const dropVars = (oldVars || []).filter((v) => !seen.has(comboKey(v)) && v.active).map((v) => v.id);
+  if (dropVars.length) {
+    const { error } = await supabase.from("design_variations").update({ active: false }).in("id", dropVars);
+    if (error) throw new Error(error.message);
+  }
+
+  // 4. price rules
+  const { data: oldRules, error: rErr } = await supabase.from("design_price_rules").select("id").eq("product_id", productId);
+  if (rErr) throw new Error(rErr.message);
+  const keepRule = new Set();
+  for (const r of rules) {
+    const { id, ...fields } = r;
+    if (id) {
+      keepRule.add(id);
+      const { error } = await supabase.from("design_price_rules").update(fields).eq("id", id);
+      if (error) throw new Error(`Price rule: ${error.message}`);
+    } else {
+      const { error } = await supabase.from("design_price_rules").insert({ ...fields, product_id: productId, created_by: userEmail || null });
+      if (error) throw new Error(`Price rule: ${error.message}`);
+    }
+  }
+  const dropRules = (oldRules || []).map((r) => r.id).filter((id) => !keepRule.has(id));
+  if (dropRules.length) {
+    const { error } = await supabase.from("design_price_rules").delete().in("id", dropRules);
+    if (error) throw new Error(error.message);
+  }
+
+  return { id: productId, sku };
+}
+
+/** Price changes of a design, newest first (from the change log). */
+export async function loadPriceHistory(productId) {
+  return must("price history", supabase.from("design_price_rule_log")
+    .select("id, action, old_row, new_row, changed_by, changed_at").eq("product_id", productId).order("changed_at", { ascending: false }).limit(50));
+}
