@@ -159,4 +159,96 @@ t("chunk splits evenly", () => {
   assert.deepStrictEqual(L.chunk([1, 2, 3, 4, 5], 2), [[1, 2], [3, 4], [5]]);
 });
 
+
+// ─── 8 Dec 2026 sync repairs ─────────────────────────────────
+
+t("size option: Size, Kurta Size, Age, stray spaces", () => {
+  assert.ok(L.isSizeOption("Size"));
+  assert.ok(L.isSizeOption("Size "));
+  assert.ok(L.isSizeOption("Kurta Size"));
+  assert.ok(L.isSizeOption("kurta  size"));
+  assert.ok(L.isSizeOption("Age"));
+  assert.ok(!L.isSizeOption("Style"));
+  assert.ok(!L.isSizeOption("Colour"));
+  assert.strictEqual(L.sizeOf({ selectedOptions: [{ name: "Kurta Size", value: " M " }] }), "M");
+  assert.strictEqual(L.sizeOf({ selectedOptions: [{ name: "Age", value: "4-5 Years" }] }), "4-5 Years");
+});
+
+t("style: the non-size options, Default Title ignored", () => {
+  assert.strictEqual(L.styleOf({ selectedOptions: [{ name: "Size", value: "M" }, { name: "Style", value: "With Light Dupatta" }] }), "With Light Dupatta");
+  assert.strictEqual(L.styleOf({ selectedOptions: [{ name: "Size", value: "M" }] }), "");
+  assert.strictEqual(L.styleOf({ selectedOptions: [{ name: "Title", value: "Default Title" }] }), "");
+});
+
+t("readings carry size and style for Kurta Size designs", () => {
+  const product = { variants: { nodes: [
+    { id: "v1", price: "100", selectedOptions: [{ name: "Kurta Size", value: "M" }, { name: "Style ", value: "Without Dupatta" }], inventoryItem: { id: "i1", inventoryLevels: { nodes: [lvl("loc", 2)] } } },
+    { id: "v2", price: "120", selectedOptions: [{ name: "Kurta Size", value: "M" }, { name: "Style ", value: "With Dupatta" }], inventoryItem: { id: "i2", inventoryLevels: { nodes: [lvl("loc", 0)] } } },
+    { id: "v3", price: "120", selectedOptions: [{ name: "Kurta Size", value: "Custom" }], inventoryItem: { id: "i3" } },
+  ] } };
+  const r = L.readingsFromProduct(product, "");
+  assert.deepStrictEqual(r.map((x) => [x.variantId, x.size, x.style, x.available]), [["v1", "M", "Without Dupatta", 2], ["v2", "M", "With Dupatta", 0]]);
+});
+
+t("styleFits: with / without / light / heavy, spellings", () => {
+  assert.ok(L.styleFits("without", "Without Dupatta"));
+  assert.ok(!L.styleFits("without", "With Dupatta"));
+  assert.ok(!L.styleFits("without", "Without Pants"));
+  assert.ok(L.styleFits("with", "With Dupatta"));
+  assert.ok(L.styleFits("with", "With Dupataa"));
+  assert.ok(!L.styleFits("with", "Without Dupatta"));
+  assert.ok(L.styleFits("light", "With Light Dupatta"));
+  assert.ok(!L.styleFits("light", "With Heavy Dupatta"));
+  assert.ok(L.styleFits("heavy", "Heavy Dupatta"));
+  assert.ok(!L.styleFits("with", ""));
+});
+
+t("hintForProduct: name and has_dupatta, no guess when they disagree", () => {
+  assert.strictEqual(L.hintForProduct({ name: "RAHA - MUSTARD KURTA WITH PALAZZO AND HEAVY DUPATTA (LXRTS)", has_dupatta: true }), "heavy");
+  assert.strictEqual(L.hintForProduct({ name: "Raha - Mustard Kurta with Light Dupatta", has_dupatta: true }), "light");
+  assert.strictEqual(L.hintForProduct({ name: "ENA - IVORY KURTA WITH PALAZZO AND DUPATTA (LXRTS)", has_dupatta: true }), "with");
+  assert.strictEqual(L.hintForProduct({ name: "AABISAH - RED KURTA AND DHOTI (LXRTS)", has_dupatta: false }), "without");
+  assert.strictEqual(L.hintForProduct({ name: "SARA - KURTA WITH SALWAR AND DUPATTA", has_dupatta: false }), null);
+  assert.strictEqual(L.hintForProduct({ name: "X", has_dupatta: null }), null);
+  assert.strictEqual(L.hintForProduct(null), null);
+});
+
+const vgid = (n) => `gid://shopify/ProductVariant/${n}`;
+const twoStyles = new Map([[vgid(1), "Without Dupatta"], [vgid(2), "With Dupatta"]]);
+
+t("rowForDupatta: picks the fitting variant", () => {
+  const rows = [{ id: "a", inventory: 3, shopify_variant_id: vgid(1) }, { id: "b", inventory: 1, shopify_variant_id: vgid(2) }];
+  assert.strictEqual(L.rowForDupatta(rows, twoStyles, "with").row.id, "b"); // the old rule took "a" (more stock)
+  assert.strictEqual(L.rowForDupatta(rows, twoStyles, "without").row.id, "a");
+});
+
+t("rowForDupatta: keeps the old choice when unsure, and says why", () => {
+  const rows = [{ id: "a", inventory: 3, shopify_variant_id: vgid(1) }, { id: "b", inventory: 0, shopify_variant_id: vgid(2) }];
+  const noStock = L.rowForDupatta(rows, twoStyles, "with");
+  assert.strictEqual(noStock.row, null);
+  assert.match(noStock.note, /no stock/);
+  assert.strictEqual(L.rowForDupatta(rows, twoStyles, null).row, null);
+  assert.match(L.rowForDupatta(rows, twoStyles, "heavy").note, /No Shopify variant/);
+  const lightHeavy = new Map([[vgid(1), "With Light Dupatta"], [vgid(2), "With Heavy Dupatta"]]);
+  assert.match(L.rowForDupatta(rows, lightHeavy, "with").note, /More than one/);
+  assert.strictEqual(L.rowForDupatta([rows[0]], twoStyles, "without").row, null); // one row: nothing to choose
+});
+
+t("website sales: designs found by Shopify product id", () => {
+  const orders = [
+    { items: [{ product_id: null, shopify_product_id: "gid://shopify/Product/11", sync_enabled: true }] },
+    { items: [{ product_id: null, shopify_product_id: "12" }, { shopify_product_id: "" }] },
+    { items: null },
+  ];
+  assert.deepStrictEqual(L.soldShopifyProductGids(orders).sort(), ["gid://shopify/Product/11", "gid://shopify/Product/12"]);
+  const products = [{ id: "p1", shopify_product_id: "11" }, { id: "p2", shopify_product_id: "gid://shopify/Product/12" }, { id: "p3", shopify_product_id: "13" }];
+  assert.deepStrictEqual(L.designsForShopifyProducts(L.soldShopifyProductGids(orders), products).sort(), ["p1", "p2"]);
+  assert.deepStrictEqual(L.soldProductIds(orders), []); // the old reader found nothing: the bug
+});
+
+t("read sizes: first read plus pages keep one query small", () => {
+  assert.ok(L.PRODUCTS_PER_QUERY * L.VARIANTS_FIRST_READ <= 150);
+  assert.ok(L.VARIANTS_PER_PAGE <= 100);
+});
+
 console.log(`\n${n} passed`);
