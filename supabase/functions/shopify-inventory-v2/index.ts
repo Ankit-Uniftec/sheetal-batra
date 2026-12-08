@@ -1,8 +1,9 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import {
-  canonicalRow, chunk, deltaFor, inventoryMap, isStale, nextBatch, pickLevel, planUpdates,
-  PRODUCTS_PER_QUERY, readingsFromProduct, ROTATION_BATCH, SET_ROLES,
-  SHOPIFY_API_VERSION, soldProductIds, toGid,
+  canonicalRow, chunk, deltaFor, designsForShopifyProducts, hintForProduct, inventoryMap, isStale,
+  nextBatch, normaliseHint, pickLevel, planUpdates, PRODUCTS_PER_QUERY, readingsFromProduct,
+  ROTATION_BATCH, rowForDupatta, SET_ROLES, SHOPIFY_API_VERSION, soldProductIds,
+  soldShopifyProductGids, toGid, VARIANTS_FIRST_READ, VARIANTS_PER_PAGE,
 } from "./logic.ts";
 
 // ============================================================
@@ -18,8 +19,16 @@ import {
 //   { action: "fetch",  product_id }                           any staff
 //       Read Shopify, copy each linked size's count (and price) into
 //       product_variants, return { success, inventory: { size: qty } }.
-//   { action: "adjust", product_id, size, change, source, order_no? }   any staff
+//   { action: "adjust", product_id, size, change, source, order_no?, dupatta? }   any staff
 //       A real movement: + adds, − removes (sales, cancellations, receiving).
+//       dupatta ("with" | "without" | "light" | "heavy") picks the Shopify
+//       variant when a size has one per dupatta style; left out, it is read
+//       from the design's name and has_dupatta (8 Dec 2026).
+//
+// 8 Dec 2026 sync repairs: every variant of a design is read (was the first 30);
+// "Kurta Size" and "Age" count as the size option; a sale or cancellation goes
+// to the variant matching the dupatta; designs sold on the website are found by
+// their Shopify product id, so they refresh on the next run (about a minute).
 //   { action: "set",    product_id, size, quantity, source }  SET_ROLES only
 //       A manual correction to an exact number.
 //   { action: "retry",  log_id }                               SET_ROLES only
@@ -107,16 +116,49 @@ const VARIANT_QUERY = `query variantStock($id: ID!) {
   productVariant(id: $id) { id inventoryItem { id ${LEVEL_FIELDS} } }
 }`;
 
+const VARIANT_FIELDS = `id price selectedOptions { name value } inventoryItem { id ${LEVEL_FIELDS} }`;
+
 const PRODUCTS_QUERY = `query productsStock($ids: [ID!]!) {
   nodes(ids: $ids) {
     ... on Product {
       id
-      variants(first: 30) {
-        nodes { id price selectedOptions { name value } inventoryItem { id ${LEVEL_FIELDS} } }
+      variants(first: ${VARIANTS_FIRST_READ}) {
+        pageInfo { hasNextPage endCursor }
+        nodes { ${VARIANT_FIELDS} }
       }
     }
   }
 }`;
+
+// The rest of one design's variants, a page at a time (designs with more than
+// VARIANTS_FIRST_READ variants: e.g. 11 sizes × 3 dupatta styles + Custom).
+const MORE_VARIANTS_QUERY = `query moreVariants($id: ID!, $after: String) {
+  product(id: $id) {
+    variants(first: ${VARIANTS_PER_PAGE}, after: $after) {
+      pageInfo { hasNextPage endCursor }
+      nodes { ${VARIANT_FIELDS} }
+    }
+  }
+}`;
+
+/**
+ * Read the remaining variant pages of one product node in place, so the node
+ * holds every variant. Returns false when Shopify asked us to slow down
+ * (the node then keeps what was read, and the caller treats the run as stopped
+ * early, so nothing is reported missing).
+ */
+async function readAllVariants(node: any): Promise<boolean> {
+  let page = node?.variants?.pageInfo;
+  while (page?.hasNextPage && page.endCursor) {
+    const r = await shopify(MORE_VARIANTS_QUERY, { id: node.id, after: page.endCursor });
+    if (throttled(r)) return false;
+    if (r.errors?.length) throw new Error(r.errors[0]?.message || "Shopify read failed");
+    const more = r.data?.product?.variants;
+    node.variants.nodes.push(...(more?.nodes || []));
+    page = more?.pageInfo;
+  }
+  return true;
+}
 
 const ADJUST_MUTATION = `mutation adjustStock($input: InventoryAdjustQuantitiesInput!, $idempotencyKey: String!) {
   inventoryAdjustQuantities(input: $input) @idempotent(key: $idempotencyKey) {
@@ -144,7 +186,14 @@ async function readProducts(productGids: string[]) {
     const r = await shopify(PRODUCTS_QUERY, { ids });
     if (throttled(r)) { stoppedEarly = true; break; }
     if (r.errors?.length) throw new Error(r.errors[0]?.message || "Shopify read failed");
-    for (const node of r.data?.nodes || []) if (node?.id) byProduct.set(node.id, readingsFromProduct(node, LOCATION_ID));
+    for (const node of r.data?.nodes || []) {
+      if (!node?.id) continue;
+      // A design only half read must not be compared (its last sizes would
+      // look unlinked): leave it out and stop, it is read again next run.
+      if (!await readAllVariants(node)) { stoppedEarly = true; break; }
+      byProduct.set(node.id, readingsFromProduct(node, LOCATION_ID));
+    }
+    if (stoppedEarly) break;
     // Leave room for order sync and the store: stop when the bucket runs low.
     const left = r.extensions?.cost?.throttleStatus?.currentlyAvailable;
     if (typeof left === "number" && left < 400) { stoppedEarly = true; break; }
@@ -214,7 +263,30 @@ type WriteInput = {
   action: "adjust" | "set"; productId: string; size: string;
   change?: unknown; quantity?: unknown; source?: string; orderNo?: string;
   dryRun?: boolean; user: { email: string; role: string } | null; retryOf?: string;
+  /** Optional "with" | "without" | "light" | "heavy"; read from the design when absent. */
+  dupatta?: unknown;
 };
+
+/**
+ * Which of a size's linked rows fits the dupatta choice. Reads the design once
+ * from Shopify for each variant's style. Never throws: any problem keeps the
+ * old choice (the row with stock) and says why.
+ */
+async function rowByDupatta(productId: string, rows: any[], explicit: unknown) {
+  try {
+    const { data: product } = await supabase.from("products")
+      .select("name, has_dupatta, shopify_product_id").eq("id", productId).maybeSingle();
+    const hint = normaliseHint(explicit) || hintForProduct(product);
+    if (!hint) return { row: null, note: null };
+    const gid = toGid(product?.shopify_product_id, "Product");
+    if (!gid.startsWith("gid://shopify/Product/")) return { row: null, note: null };
+    const { byProduct } = await readProducts([gid]);
+    const styles = new Map((byProduct.get(gid) || []).map((r) => [r.variantId, r.style]));
+    return rowForDupatta(rows, styles, hint);
+  } catch (e) {
+    return { row: null, note: `Dupatta check skipped: ${(e as Error).message}` };
+  }
+}
 
 /**
  * Change one size on Shopify, then copy Shopify's new number into the app.
@@ -224,10 +296,19 @@ async function write(input: WriteInput) {
   const { action, productId, size, dryRun } = input;
   if (!productId || !size) return { success: false, error: "product_id and size are required." };
 
-  // A size can have two Shopify variants (two rows): change the one holding stock.
+  // A size can have two Shopify variants (two rows), usually one per dupatta
+  // style. Change the one that fits the order line's dupatta when it can be
+  // told apart (8 Dec 2026); otherwise, as before, the one holding stock.
   const { data: sameSize } = await supabase.from("product_variants")
     .select("id, inventory, shopify_variant_id").eq("product_id", productId).eq("size", size);
-  const variant = canonicalRow(sameSize || []);
+  let variant = canonicalRow(sameSize || []);
+  let dupattaNote: string | null = null;
+  const linkedSameSize = (sameSize || []).filter((r: any) => toGid(r.shopify_variant_id, "ProductVariant"));
+  if (linkedSameSize.length > 1) {
+    const picked = await rowByDupatta(productId, linkedSameSize, input.dupatta);
+    if (picked.row) variant = picked.row;
+    dupattaNote = picked.note;
+  }
   let variantGid = toGid(variant?.shopify_variant_id, "ProductVariant");
   if (variant && !variantGid) {
     // Not linked yet (a new design entered with only its product id): read the
@@ -269,12 +350,12 @@ async function write(input: WriteInput) {
     }
     const after = read.available + d.delta;
     if (dryRun) {
-      return { success: true, dry_run: true, before: read.available, delta: d.delta, after, location_id: read.locationId };
+      return { success: true, dry_run: true, before: read.available, delta: d.delta, after, location_id: read.locationId, variant_id: variantGid, dupatta_note: dupattaNote };
     }
     if (d.delta === 0) {
       await supabase.from("product_variants").update({ inventory: read.available, shopify_inventory_item_id: read.inventoryItemId, last_synced_at: new Date().toISOString() }).eq("id", variant.id);
       await logUpdate(logId, { status: "sent", before_qty: read.available, delta: 0, after_qty: read.available, location_id: read.locationId });
-      return { success: true, before: read.available, delta: 0, after: read.available, log_id: logId };
+      return { success: true, before: read.available, delta: 0, after: read.available, log_id: logId, dupatta_note: dupattaNote };
     }
 
     let r: GqlResult;
@@ -306,7 +387,7 @@ async function write(input: WriteInput) {
     if (!r.errors?.length && !userErrors.length && r.data?.inventoryAdjustQuantities) {
       await supabase.from("product_variants").update({ inventory: after, shopify_inventory_item_id: read.inventoryItemId, last_synced_at: new Date().toISOString() }).eq("id", variant.id);
       await logUpdate(logId, { status: "sent", before_qty: read.available, delta: d.delta, after_qty: after, location_id: read.locationId, error: null });
-      return { success: true, before: read.available, delta: d.delta, after, log_id: logId };
+      return { success: true, before: read.available, delta: d.delta, after, log_id: logId, dupatta_note: dupattaNote };
     }
     if (isStale(userErrors) && attempt < 3) continue; // stock moved since we read it: read again
     lastError = userErrors.map((e: any) => e.message).join("; ") || r.errors?.[0]?.message || "Shopify rejected the change.";
@@ -320,19 +401,23 @@ async function write(input: WriteInput) {
 // ─── Catalogue read (Release 36, read only) ─────────────────
 
 const CATALOGUE_QUERY = `query catalogue($after: String) {
-  products(first: 25, after: $after, sortKey: TITLE) {
+  products(first: 10, after: $after, sortKey: TITLE) {
     pageInfo { hasNextPage endCursor }
     nodes {
       id title handle status productType tags totalInventory
-      variants(first: 30) {
-        nodes { id title price sku selectedOptions { name value } inventoryItem { id ${LEVEL_FIELDS} } }
+      variants(first: ${VARIANTS_FIRST_READ}) {
+        pageInfo { hasNextPage endCursor }
+        nodes { ${VARIANT_FIELDS} }
       }
     }
   }
 }`;
 
-/** Up to `pages` pages of 25 products from `cursor`. Writes nothing. */
-async function readCatalogue(cursor: string | null, pages = 8) {
+/**
+ * Up to `pages` pages of 10 products from `cursor`, each with ALL its variants
+ * (before 8 Dec 2026: 25 products with only their first 30 variants). Writes nothing.
+ */
+async function readCatalogue(cursor: string | null, pages = 15) {
   const products: unknown[] = [];
   let after = cursor;
   for (let i = 0; i < pages; i++) {
@@ -340,13 +425,18 @@ async function readCatalogue(cursor: string | null, pages = 8) {
     if (throttled(r)) return { products, next_cursor: after, throttled: true };
     if (r.errors?.length) throw new Error(r.errors[0]?.message || "Shopify read failed");
     const page = r.data?.products;
+    const pageProducts: unknown[] = [];
     for (const p of page?.nodes || []) {
-      products.push({
+      // Throttled half way through a page: return the page start, so the next
+      // call reads this page again whole.
+      if (!await readAllVariants(p)) return { products, next_cursor: after, throttled: true };
+      pageProducts.push({
         id: p.id, title: p.title, handle: p.handle, status: p.status, type: p.productType,
         tags: p.tags, total: p.totalInventory,
-        sizes: readingsFromProduct(p, LOCATION_ID).map((x) => ({ size: x.size, variant_id: x.variantId, price: x.price, available: x.available, error: x.error })),
+        sizes: readingsFromProduct(p, LOCATION_ID).map((x) => ({ size: x.size, style: x.style, variant_id: x.variantId, price: x.price, available: x.available, error: x.error })),
       });
     }
+    products.push(...pageProducts);
     if (!page?.pageInfo?.hasNextPage) return { products, next_cursor: null };
     after = page.pageInfo.endCursor;
     const left = r.extensions?.cost?.throttleStatus?.currentlyAvailable;
@@ -460,12 +550,16 @@ async function runSync() {
     const { data: orders } = await supabase.from("orders").select("items")
       .like("order_no", "SB-SHOP%")
       .or(`created_at.gte."${since.toISOString()}",updated_at.gte."${since.toISOString()}"`).limit(500);
-    const sold = soldProductIds(orders || []);
-
     // Only designs linked to Shopify (Release 36: LXRTS rows without a Shopify
     // LXRTS product yet exist with 0 stock and are skipped, not reported).
-    const { data: synced } = await supabase.from("products").select("id").eq("sync_enabled", true).not("shopify_product_id", "is", null);
+    const { data: synced } = await supabase.from("products").select("id, shopify_product_id").eq("sync_enabled", true).not("shopify_product_id", "is", null);
     const allIds = (synced || []).map((p: any) => p.id);
+    // Designs sold on the website: lines carry product_id only when the app
+    // filled it in, but always shopify_product_id (8 Dec 2026: read that too).
+    const sold = [...new Set([
+      ...soldProductIds(orders || []),
+      ...designsForShopifyProducts(soldShopifyProductGids(orders || []), synced || []),
+    ])];
     const { batch, cursor } = nextBatch(allIds.filter((id: string) => !sold.includes(id)), lock.cursor, ROTATION_BATCH);
     const targets = [...new Set([...sold.filter((id) => allIds.includes(id)), ...batch])];
 
@@ -574,7 +668,7 @@ Deno.serve(async (req) => {
       if (action === "set" && !SET_ROLES.includes(user.role)) return json({ error: "You are not allowed to set LXRTS stock." }, 403);
       const result = await write({
         action, productId: body.product_id, size: body.size, change: body.change, quantity: body.quantity,
-        source: body.source, orderNo: body.order_no, dryRun, user,
+        source: body.source, orderNo: body.order_no, dupatta: body.dupatta, dryRun, user,
       });
       return json(result, result.success ? 200 : 400);
     }

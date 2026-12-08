@@ -13,8 +13,16 @@ export const SET_ROLES = [
 /** Shopify API version. 2026-10 is supported until 16 Oct 2027. */
 export const SHOPIFY_API_VERSION = "2026-10";
 
-/** How many designs one Shopify read asks for (keeps each query's cost low). */
-export const PRODUCTS_PER_QUERY = 6;
+/**
+ * How many designs one Shopify read asks for, and how many variants per design
+ * on that first read. Kept small so one query stays well under Shopify's cost
+ * limit. A design with more variants is read to the end page by page
+ * (VARIANTS_PER_PAGE each); before 8 Dec 2026 only the first 30 were read, so
+ * the last sizes of large designs were never synced.
+ */
+export const PRODUCTS_PER_QUERY = 3;
+export const VARIANTS_FIRST_READ = 40;
+export const VARIANTS_PER_PAGE = 60;
 
 /** Designs re-checked each sync run besides the ones just sold on the website. */
 export const ROTATION_BATCH = 20;
@@ -71,10 +79,33 @@ export function pickLevel(
   return { locationId: list[0].location?.id || "", available };
 }
 
+/**
+ * Whether a Shopify option name is the size option. Shopify designs call it
+ * "Size", "Kurta Size" or, for kids, "Age", sometimes with a stray space
+ * ("Size "). Before 8 Dec 2026 only "Size" was read, so the others were skipped.
+ */
+export function isSizeOption(name: unknown): boolean {
+  const n = String(name ?? "").trim().toLowerCase().replace(/\s+/g, " ");
+  return n === "size" || n === "age" || n.endsWith(" size") || n === "sizes";
+}
+
 /** The size option of a Shopify variant ("" when there is none). */
 export function sizeOf(variant: any): string {
-  const opt = (variant?.selectedOptions || []).find((o: any) => String(o?.name || "").toLowerCase() === "size");
+  const opt = (variant?.selectedOptions || []).find((o: any) => isSizeOption(o?.name));
   return String(opt?.value || "").trim();
+}
+
+/**
+ * The other options of a variant, joined: "With Light Dupatta", "Without Dupatta",
+ * "With Pants". "" when the design has only a size. "Title / Default Title"
+ * (Shopify's placeholder for a design with no options) is ignored.
+ */
+export function styleOf(variant: any): string {
+  return (variant?.selectedOptions || [])
+    .filter((o: any) => !isSizeOption(o?.name) && String(o?.name || "").trim().toLowerCase() !== "title")
+    .map((o: any) => String(o?.value || "").trim())
+    .filter(Boolean)
+    .join(" / ");
 }
 
 /**
@@ -83,7 +114,7 @@ export function sizeOf(variant: any): string {
  */
 export function readingsFromProduct(product: any, configuredLocation: string) {
   const out: Array<{
-    variantId: string; size: string; price: number | null; inventoryItemId: string;
+    variantId: string; size: string; style: string; price: number | null; inventoryItemId: string;
     available: number | null; error: string | null;
   }> = [];
   for (const v of product?.variants?.nodes || []) {
@@ -95,6 +126,7 @@ export function readingsFromProduct(product: any, configuredLocation: string) {
     out.push({
       variantId: v.id,
       size,
+      style: styleOf(v),
       price: Number.isFinite(price) ? price : null,
       inventoryItemId: item.id || "",
       available: "error" in picked ? null : picked.available,
@@ -102,6 +134,81 @@ export function readingsFromProduct(product: any, configuredLocation: string) {
     });
   }
   return out;
+}
+
+// ─── Dupatta choice (8 Dec 2026) ─────────────────────────────
+// Many Shopify designs sell each size in two or more styles (With / Without
+// Dupatta, Light / Heavy Dupatta), and the app keeps one row per Shopify
+// variant, so a size such as M has two rows. A sale used to come off the row
+// with the most stock, which can be the other style. The caller now says which
+// dupatta the order line has, and the matching variant is used when it can be
+// told apart.
+
+/** The dupatta choice an order line asks for. */
+export type DupattaHint = "with" | "without" | "light" | "heavy";
+
+export function normaliseHint(value: unknown): DupattaHint | null {
+  const v = String(value ?? "").trim().toLowerCase();
+  return v === "with" || v === "without" || v === "light" || v === "heavy" ? v : null;
+}
+
+const DUPATTA_WORD = /dup+at+a+|dupata|odhni|stole/; // spellings seen on Shopify: Dupatta, Dupata, Dupataa
+
+/** Whether a variant's style text fits the dupatta choice. */
+export function styleFits(hint: DupattaHint, style: string): boolean {
+  const s = String(style || "").toLowerCase();
+  const hasDupatta = DUPATTA_WORD.test(s);
+  const without = /\bwithout\b|\bno\b/.test(s);
+  if (hint === "without") return hasDupatta && without;
+  if (!hasDupatta || without) return false;
+  if (hint === "light") return /\blight\b/.test(s);
+  if (hint === "heavy") return /\bheavy\b/.test(s);
+  return true; // "with": any dupatta style (refused below if Light and Heavy both fit)
+}
+
+/**
+ * The dupatta choice of an app design, from its name and has_dupatta flag (an
+ * order line's includes_dupatta is copied from has_dupatta). Name and flag that
+ * disagree (18 rows say "dupatta" but are marked without) give null: no guess.
+ */
+export function hintForProduct(product: { name?: unknown; has_dupatta?: unknown } | null): DupattaHint | null {
+  if (!product) return null;
+  const name = String(product.name ?? "").toLowerCase();
+  const nameHasDupatta = DUPATTA_WORD.test(name) && !/\bwithout\b/.test(name);
+  if (/\bheavy\s+dup/.test(name)) return "heavy";
+  if (/\blight\s+dup/.test(name)) return "light";
+  const flag = product.has_dupatta === true ? true : product.has_dupatta === false ? false : null;
+  if (flag === true) return "with";
+  if (flag === false) return nameHasDupatta ? null : "without";
+  return nameHasDupatta ? "with" : null;
+}
+
+/**
+ * Of the rows holding one size, the row whose Shopify variant fits the dupatta
+ * choice. Returns null (caller keeps the old choice) when there is no hint, when
+ * no row or more than one row fits, or when the fitting row has no stock while
+ * another row does: never worse than before, and the reason is returned.
+ *
+ * @param rows   the size's rows, each with its linked shopify_variant_id
+ * @param styles Shopify variant GID → style text, read from Shopify
+ */
+export function rowForDupatta<T extends { id: string; inventory?: unknown; shopify_variant_id?: unknown }>(
+  rows: T[], styles: Map<string, string>, hint: DupattaHint | null,
+): { row: T | null; note: string | null } {
+  if (!hint || (rows || []).length < 2) return { row: null, note: null };
+  const fits = rows.filter((r) => {
+    const style = styles.get(toGid(r.shopify_variant_id, "ProductVariant"));
+    return style !== undefined && styleFits(hint, style);
+  });
+  if (fits.length !== 1) {
+    return { row: null, note: fits.length ? `More than one Shopify variant fits "${hint}" dupatta; used the size with stock.` : `No Shopify variant of this size is marked "${hint}" dupatta; used the size with stock.` };
+  }
+  const hit = fits[0];
+  const othersHaveStock = rows.some((r) => r.id !== hit.id && (Number(r.inventory) || 0) > 0);
+  if ((Number(hit.inventory) || 0) <= 0 && othersHaveStock) {
+    return { row: null, note: `The "${hint}" dupatta variant shows no stock; used the size with stock.` };
+  }
+  return { row: hit, note: null };
 }
 
 /**
@@ -235,6 +342,35 @@ export function soldProductIds(orders: Array<{ items: any }>): string[] {
     }
   }
   return [...ids];
+}
+
+/**
+ * Shopify product GIDs of the lines in website orders. Website lines are saved
+ * with product_id null (the app design is not known when the order arrives) but
+ * with shopify_product_id, so the sync finds the design through that. Before
+ * 8 Dec 2026 only product_id was read, so the quick refresh after a website
+ * sale never ran and stock waited for the rotation (30 minutes or more).
+ */
+export function soldShopifyProductGids(orders: Array<{ items: any }>): string[] {
+  const ids = new Set<string>();
+  for (const o of orders || []) {
+    for (const it of Array.isArray(o.items) ? o.items : []) {
+      const gid = toGid(it?.shopify_product_id, "Product");
+      if (gid.startsWith("gid://shopify/Product/")) ids.add(gid);
+    }
+  }
+  return [...ids];
+}
+
+/**
+ * App design ids for a list of Shopify product GIDs.
+ * @param products app designs with their stored shopify_product_id (GID or number)
+ */
+export function designsForShopifyProducts(gids: string[], products: Array<{ id: string; shopify_product_id: unknown }>): string[] {
+  const wanted = new Set(gids || []);
+  return (products || [])
+    .filter((p) => wanted.has(toGid(p.shopify_product_id, "Product")))
+    .map((p) => p.id);
 }
 
 /**
