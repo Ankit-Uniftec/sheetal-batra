@@ -351,3 +351,18 @@ function samplePieces(productId) {
     measurements: { Bust: 38, Waist: 31 }, photo_url: null, price: 48000, status: "available", location_id: null,
   }];
 }
+
+/**
+ * Release 40: the custom piece a scanned label (RAH-CP-M-001) belongs to, or
+ * null. Read only: holding it is a separate step.
+ */
+export async function findCustomPieceByCode(code) {
+  const c = String(code || "").trim().toUpperCase();
+  if (process.env.REACT_APP_CATALOGUE_SAMPLE_DESIGN === "on") {
+    const hit = samplePieces("sample-raha").find((p) => p.code === c);
+    if (hit) return hit;
+  }
+  const { data, error } = await supabase.from("design_custom_pieces").select("*").eq("code", c).maybeSingle();
+  if (error) throw new Error(/does not exist|schema cache|42P01/i.test(error.message) ? "Custom pieces are not set up yet." : error.message);
+  return data || null;
+}

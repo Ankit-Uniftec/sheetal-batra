@@ -467,8 +467,8 @@ async function holdPiece(rawCode: unknown, user: { email: string; role: string }
     if (error) return { success: false, error: missingPieces(error) ? "Piece labels are not set up yet (run the Release 35 SQL)." : error.message };
     if (!piece) result = { result: "not_found" };
     else {
-      const { data: kp } = await supabase.from("products").select("sync_enabled, is_custom_piece").eq("id", piece.product_id).maybeSingle();
-      const kind = kp?.sync_enabled ? "lxrts" : kp?.is_custom_piece ? "custom" : "mto";
+      const { data: kp } = await supabase.from("products").select("*").eq("id", piece.product_id).maybeSingle();
+      const kind = kp?.is_design ? "design" : kp?.sync_enabled ? "lxrts" : kp?.is_custom_piece ? "custom" : "mto";
       const busy = piece.status === "held" && new Date(piece.held_until) > new Date() && piece.held_by !== user.email;
       result = {
         piece, kind, need_shopify: false,

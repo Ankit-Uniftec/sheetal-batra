@@ -22,7 +22,9 @@ export const KEEP_ALIVE_MS = 5 * 60 * 1000;
 
 // Same shape the database makes: 3 letters - 3 letters - ST|CT - size - serial.
 // NAS-ST-L-001 (Release 37); older labels also carry the colour: NAS-RED-ST-L-001.
-const PIECE_CODE_RE = /^[A-Z]{3}-(?:[A-Z]{3}-)?(ST|CT)-[A-Z0-9]+-\d{3,}$/;
+// Release 40: CP = a custom piece of a design (design_custom_pieces, RAH-CP-M-001).
+const PIECE_CODE_RE = /^[A-Z]{3}-(?:[A-Z]{3}-)?(ST|CT|CP)-[A-Z0-9]+-\d{3,}$/;
+export const isCustomPieceCode = (code) => /^[A-Z]{3}-CP-[A-Z0-9]+-\d{3,}$/.test(String(code || "").trim().toUpperCase());
 export const looksLikePieceCode = (code) => PIECE_CODE_RE.test(String(code || "").trim().toUpperCase());
 
 /** First 3 letters A–Z of a word, upper case (mirrors stock_piece_letters in SQL). */
@@ -81,12 +83,13 @@ export async function releaseAllHeld() {
 }
 
 /** All pieces of some designs (for the SA inventory / Stock Room). */
-export async function loadPieces(productIds) {
+export async function loadPieces(productIds, { variationId = null } = {}) {
   let q = supabase.from("stock_pieces")
-    .select("code, product_id, colour, colour_type, size, serial, mrp, status, held_by, held_by_name, held_store, held_until, sold_order_no, sold_at, created_at")
+    .select(`code, product_id, colour, colour_type, size, serial, mrp, status, held_by, held_by_name, held_store, held_until, sold_order_no, sold_at, created_at${variationId ? ", variation_id" : ""}`)
     .order("created_at", { ascending: false })
     .limit(1000);
   if (productIds?.length) q = q.in("product_id", productIds);
+  if (variationId) q = q.eq("variation_id", variationId); // Release 40: one design combination
   const { data, error } = await q;
   if (error) return { pieces: [], installed: !/does not exist|schema cache|PGRST205|42P01/i.test(`${error.code} ${error.message}`) };
   return { pieces: data || [], installed: true };

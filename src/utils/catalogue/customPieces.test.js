@@ -26,3 +26,13 @@ test("texts", () => {
   expect(measurementsText({ Kurta: { Bust: 38 } })).toBe("Kurta Bust 38");
   expect(pieceChoiceText({ colour: "Red", top: "Kurta" })).toBe("Red, Kurta");
 });
+
+describe("custom piece label codes (Release 40)", () => {
+  const { isCustomPieceCode } = require("../stockPieces");
+  test("CP codes are custom pieces; ST/CT are not", () => {
+    expect(isCustomPieceCode("RAH-CP-M-001")).toBe(true);
+    expect(isCustomPieceCode(" rah-cp-xl-012 ")).toBe(true);
+    expect(isCustomPieceCode("RAH-ST-M-001")).toBe(false);
+    expect(isCustomPieceCode("RAH-CP-M-1")).toBe(false);
+  });
+});

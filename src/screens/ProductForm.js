@@ -20,14 +20,14 @@ import { chartValueSet, measurementsForSize } from "../utils/b2bSizeChart";
 import { useBarcodeScanner } from "../hooks/useBarcodeScanner";
 import useStockHoldKeepAlive from "../hooks/useStockHoldKeepAlive";
 import { holdStockPiece, releaseStockPiece } from "../utils/shopifyInventory";
-import { scanProblem, writeHeldCodes } from "../utils/stockPieces";
+import { scanProblem, writeHeldCodes, isCustomPieceCode } from "../utils/stockPieces";
 import { canonicalSize } from "./StockRoom/stockRoomModel";
 import CameraScanner, { prefersCamera } from "../components/CameraScanner";
 import { GARMENT_GROUP, GROUP_DISPLAY_NAMES, ALL_GROUP_DISPLAY_NAMES, MEASUREMENT_FIELDS, CLIENT_TOPS, CLIENT_BOTTOMS, mergeOptions } from "../utils/measurementChart";
 import { DELIVERY_CHOICES, storeByName } from "../utils/stores";
 import { DesignPicker, DesignLineEditor } from "../components/DesignPicker";
 import DesignStockPopup from "../components/DesignStockPopup";
-import { loadDesignStockNow } from "../utils/catalogue/designData";
+import { loadDesignStockNow, findCustomPieceByCode } from "../utils/catalogue/designData";
 import { advancePctFor } from "../utils/catalogue/designPrice";
 import {
   customPieceLineFields, holdCustomPiece, releaseCustomPiece, readCustomHolds, writeCustomHolds, pieceChoiceText, measurementsText,
@@ -563,6 +563,9 @@ export default function ProductForm() {
   // Release 40 (plan 14.4): what the picked design has in stock right now, and
   // the custom piece chosen from it (held for this order; sold as-is).
   const [stockPopup, setStockPopup] = useState(null); // { productId, stock, pieces }
+  // Release 40: a scanned label chooses the stock itself (no popup):
+  // { productId, variationId, size } for a design piece, { productId, piece } for a custom piece.
+  const pendingStockScanRef = useRef(null);
   const [customPiece, setCustomPiece] = useState(null);
   const [stockBusy, setStockBusy] = useState(false);
   const [stockLocations, setStockLocations] = useState([]);
@@ -2005,6 +2008,7 @@ export default function ProductForm() {
       showPopup({ title: "Already scanned", message: `${code} is already in this order.`, type: "warning" });
       return;
     }
+    if (isCustomPieceCode(code)) { await scanCustomPiece(code); return; }
     setScanBusy(true);
     try {
       const r = await holdStockPiece(code);
@@ -2037,9 +2041,19 @@ export default function ProductForm() {
         heldUntil: piece.held_until, dryRun: !!r.dry_run,
         shopifyError: r.shopify && !r.shopify.ok ? r.shopify.error : null,
       };
-      pendingScanRef.current = next;
+      // Release 40: a design's label fills its combination and size as a ready piece.
+      if (r.kind === "design" || product.is_design) {
+        pendingStockScanRef.current = { productId: product.id, variationId: piece.variation_id || null, size: piece.size };
+      } else {
+        pendingScanRef.current = next;
+      }
       setScannedPiece(next);
       setIsCustomPieceMode(product.is_custom_piece === true);
+      if (pendingStockScanRef.current && selectedProduct?.id === product.id && selectedDesign) {
+        applyScanIfSameDesign(product.id);
+        setScanBoxOpen(false); setCameraOn(false); setScanText("");
+        return;
+      }
       if (product.sync_enabled || product.is_custom_piece) { setIsKidsProduct(false); setIsMenProduct(false); }
       // Same design scanned again: a fresh object still re-runs the fill below.
       setSelectedProduct(selectedProduct?.id === product.id ? { ...product } : product);
@@ -2060,6 +2074,38 @@ export default function ProductForm() {
 
   pieceScanRef.current = handlePieceScan;
   useBarcodeScanner({ onScan: handlePieceScan, enabled: scanAllowed && !scanBusy });
+  /** Release 40: a custom piece's own label (RAH-CP-M-001) picks that piece. */
+  const scanCustomPiece = async (code) => {
+    if (orderItems.some((it) => String(it.custom_piece_code || "").toUpperCase() === code) || customPiece?.code === code) {
+      showPopup({ title: "Already scanned", message: `${code} is already in this order.`, type: "warning" });
+      return;
+    }
+    setScanBusy(true);
+    try {
+      const piece = await findCustomPieceByCode(code);
+      if (!piece) { showPopup({ title: "Label not recognised", message: `No piece has the code ${code}. Check the label or scan again.`, type: "warning" }); return; }
+      if (piece.status === "sold") { showPopup({ title: "Already sold", message: `${code} was sold on order ${piece.sold_order_no || "—"}.`, type: "warning" }); return; }
+      if (piece.status === "void") { showPopup({ title: "Label cancelled", message: `${code} was removed by the Stock Room${piece.void_reason ? ` (${piece.void_reason})` : ""}.`, type: "warning" }); return; }
+      let product = products.find((pr) => pr.id === piece.product_id);
+      if (!product) {
+        const { data } = await supabase.from("products_live").select("*, product_extra_prices (*)").eq("id", piece.product_id).maybeSingle();
+        product = data;
+      }
+      if (!product) { showPopup({ title: "Design not on the order form", message: `${code} belongs to a design that is not live on the order form.`, type: "warning" }); return; }
+      if (scannedPiece) dropScannedPiece(scannedPiece);
+      pendingStockScanRef.current = { productId: product.id, piece };
+      if (selectedProduct?.id === product.id && selectedDesign) applyScanIfSameDesign(product.id);
+      else setSelectedProduct(product);
+      setScanBoxOpen(false);
+      setCameraOn(false);
+      setScanText("");
+    } catch (e) {
+      showPopup({ title: "Scan failed", message: e.message || "The label could not be checked. Try again.", type: "error" });
+    } finally {
+      setScanBusy(false);
+    }
+  };
+
   const openScanBox = () => { setScanText(""); setCameraOn(prefersCamera()); setScanBoxOpen(true); };
   const closeScanBox = () => { setCameraOn(false); setScanBoxOpen(false); };
 
@@ -2171,6 +2217,14 @@ export default function ProductForm() {
   useEffect(() => {
     if (!selectedDesign || isRestoredRef.current) return;
     const pid = selectedProduct.id;
+    const scanned = pendingStockScanRef.current;
+    if (scanned && scanned.productId === pid) {
+      pendingStockScanRef.current = null;
+      setStockPopup(null);
+      // After the design's own setup for the new product has run.
+      const t = setTimeout(() => applyScannedStock(scanned), 0);
+      return () => clearTimeout(t);
+    }
     let alive = true;
     loadDesignStockNow(pid).then(({ stock, pieces }) => {
       if (!alive) return;
@@ -2195,6 +2249,23 @@ export default function ProductForm() {
   useEffect(() => {
     supabase.from("stock_room_location").select("id, name").then(({ data }) => setStockLocations(data || []));
   }, []);
+
+  /** Release 40: what a scanned label chose (see pendingStockScanRef). */
+  const applyScannedStock = (scanned) => {
+    if (scanned.piece) { pickCustomPiece(scanned.piece); return; }
+    const v = (selectedDesign?.variations || []).find((x) => x.id === scanned.variationId);
+    const colour = (selectedDesign?.colours || []).find((c) => c.id === v?.colour_id)?.colour || "";
+    const size = (selectedDesign?.product?.available_size || []).find((sz) => sameSize(sz, scanned.size)) || scanned.size;
+    if (v) pickStandardStock({ variation: v, colour }, size);
+    else setSelectedSize(size); // a label printed before combinations: only the size is known
+  };
+  /** The same design scanned again: its effect does not re-run, so apply now. */
+  const applyScanIfSameDesign = (productId) => {
+    const scanned = pendingStockScanRef.current;
+    if (!scanned || !selectedDesign || selectedProduct?.id !== productId) return;
+    pendingStockScanRef.current = null;
+    applyScannedStock(scanned);
+  };
 
   /** Fill the form with a combination and size from the popup. */
   const applyStockChoice = (choice, size) => {
