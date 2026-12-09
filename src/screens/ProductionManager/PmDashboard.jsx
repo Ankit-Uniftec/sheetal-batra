@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
+import { measurementsText } from "../../utils/catalogue/customPieces";
 import { supabase } from "../../lib/supabaseClient";
 import { fmtDate as formatDate } from "./pmModel";
 import { usePopup } from "../../components/Popup";
@@ -819,6 +820,7 @@ function OrderDrawer({ order: o, ctx, onClose, onBack }) {
               <div className="pm-product-body">
                 <b>{it.product_name || "–"}</b>
                 <small>{[it.size && `Size ${it.size}`, `Qty ${Number(it.quantity) || 1}`].filter(Boolean).join(" · ")}</small>
+                {it.custom_piece_id && <small>Custom piece {it.custom_piece_code} (from stock, as-is): {it.customised}{measurementsText(it.piece_measurements) ? ` · ${measurementsText(it.piece_measurements)}` : ""}</small>}
                 {it.notes && <small>Note: {it.notes}</small>}
                 {mine.length
                   ? <div className="pmc-plist">{mine.map((c) => <PieceRow key={c.id} c={c} item={it} hexOf={hexOf} onOpen={() => ctx.openJourney(o, c.id)} />)}</div>

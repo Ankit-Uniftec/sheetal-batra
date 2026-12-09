@@ -22,6 +22,7 @@ import ProductDetail from "./ProductDetail";
 import PieceLabels from "./PieceLabels";
 import StockActionForm from "./StockActionForm";
 import ProductEditor from "./ProductEditor";
+import { comboParts } from "./designStockRows";
 import DesignEditor from "./DesignEditor";
 import DesignsScreen from "./DesignsScreen";
 import ProductImport from "./ProductImport";
@@ -240,7 +241,12 @@ export default function StockRoom() {
     }
     setDialog({ kind: "action", mode, initial });
   }, []);
-  const openEditor = useCallback((id) => { setProductId(null); setDialog({ kind: "product", productId: id }); }, []);
+  // Release 40: a design combination row opens its design.
+  const openEditor = useCallback((id) => {
+    setProductId(null);
+    const { productId: pid, variationId } = comboParts(id);
+    setDialog(variationId ? { kind: "design", productId: pid } : { kind: "product", productId: id });
+  }, []);
   const openDesign = useCallback((id) => { setProductId(null); setDialog({ kind: "design", productId: id }); }, []);
   const [designsKey, setDesignsKey] = useState(0);
   const openImport = useCallback((mode = "products") => setDialog({ kind: "import", mode }), []);

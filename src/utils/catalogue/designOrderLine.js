@@ -73,18 +73,48 @@ export function readyBySize(design, choice = {}, sizes = []) {
   return out;
 }
 
+export const CUSTOM_SIZE_LABEL = "Custom";
+const CHART_FIELDS = ["Bust", "Waist", "Hip", "Length"];
+
+/**
+ * True when a size-chart measurement (Bust, Waist, Hip, Length) of a standard
+ * size was changed from the chart. Other fields (sleeve, shoulder...) are notes
+ * on the client and do not count. Empty values do not count.
+ */
+export function measurementsOffChart(measurements, sizeChart) {
+  if (!sizeChart) return false;
+  return Object.values(measurements || {}).some((fields) => Object.entries(fields || {}).some(([k, v]) =>
+    CHART_FIELDS.includes(k) && v !== "" && v != null && sizeChart[k] != null && Number(v) !== Number(sizeChart[k])));
+}
+
+/**
+ * Why a choice is not Standard (empty = Standard). Client rule, 9 Dec 2026:
+ * anything other than a standard option of the design is Custom.
+ */
+export function standardBreaks({ listed, additionals = [], colourListed = true, size, sizeChart, measurements }) {
+  const why = [];
+  if (!listed) why.push("Not a listed combination");
+  if (additionals.length) why.push("Additional customisation");
+  if (!colourListed) why.push("Colour not in the design's list");
+  if (size === CUSTOM_SIZE_LABEL) why.push("Custom size");
+  else if (measurementsOffChart(measurements, sizeChart)) why.push("Measurements changed from the size chart");
+  return why;
+}
+
 /**
  * Everything a design line needs, worked out from the choice.
  *
  * @param design   from loadSellableDesigns()
  * @param choice   { colour, fabric, top, bottom, dupatta, extra, size }
  * @param settings catalogue_settings row (advance defaults)
- * @param opts     { kidsPct, additionals, ready }
+ * @param opts     { kidsPct, additionals, ready, sizeChart, measurements }
  *   kidsPct      % taken off the final price of the choice (kids sizes)
  *   additionals  [{ name, price }] customisations, added after the kids %
  *   ready        true = a ready piece from stock
+ *   sizeChart    the size chart row of choice.size ({ Bust, Waist, Hip, Length })
+ *   measurements the line's measurements ({ category: { field: value } })
  */
-export function designLineFields(design, choice = {}, settings = null, { kidsPct = 0, additionals = [], ready = false } = {}) {
+export function designLineFields(design, choice = {}, settings = null, { kidsPct = 0, additionals = [], ready = false, sizeChart = null, measurements = null } = {}) {
   const p = design.product || {};
   const priced = priceOf({ basePrice: p.base_price, baseExempt: p.discount_exempt_amount, rules: rulesFromRows(design.rules) }, choice);
   let price = priced.price;
@@ -93,10 +123,11 @@ export function designLineFields(design, choice = {}, settings = null, { kidsPct
   validAdds.forEach((a) => { price += Number(a.price || 0); });
 
   const listed = isListedCombination(design.variations, choice);
-  // Same rule as today: any customisation makes the line Custom.
-  const custom = !listed || validAdds.length > 0;
   const variation = variationFor(design, choice);
   const colour = designColour(design, choice.colour);
+  // Client rule (9 Dec 2026): anything other than a standard option is Custom.
+  const customWhy = standardBreaks({ listed, additionals: validAdds, colourListed: !!colour, size: choice.size, sizeChart, measurements });
+  const custom = customWhy.length > 0;
 
   return {
     is_design: true,
@@ -114,6 +145,7 @@ export function designLineFields(design, choice = {}, settings = null, { kidsPct
     listed_combination: listed,
     fulfilment: ready && listed ? "ready" : "make",
     payment_order_type: custom ? "Custom" : "Standard",
+    custom_why: customWhy,
     advance_pct: advancePctFor(p, settings, !custom),
   };
 }
@@ -136,14 +168,18 @@ export const choiceOfLine = (line) => ({
  *
  * @param kidsPctFor (size) => % for kids sizes, 0 otherwise
  */
-export function repriceDesignLine(line, design, settings, kidsPctFor = () => 0) {
+export function repriceDesignLine(line, design, settings, kidsPctFor = () => 0, sizeChartFor = () => null) {
   if (!isDesignLine(line) || !design) return line;
+  // A custom piece from stock is sold as-is at its own price: never repriced.
+  if (line.custom_piece_id) return line;
   const choice = choiceOfLine(line);
   const wasReady = line.fulfilment === "ready";
   const fields = designLineFields(design, choice, settings, {
     kidsPct: line.isKids ? kidsPctFor(line.size) : 0,
     additionals: line.additionals,
     ready: wasReady && readyCount(design, choice) > 0,
+    sizeChart: sizeChartFor(line.size, line.isKids),
+    measurements: line.measurements,
   });
   return { ...line, ...fields };
 }
@@ -164,6 +200,7 @@ export function repriceDesignLine(line, design, settings, kidsPctFor = () => 0) 
  */
 export function dupattaChangeLine(oldLine, newDupatta, design, settings) {
   if (!isDesignLine(oldLine) || !design) return { error: "This design could not be read, so its dupatta can't be changed here." };
+  if (oldLine.custom_piece_id) return { error: "A custom piece is sold as-is: its dupatta can't be changed." };
   if (oldLine.fulfilment === "ready") return { error: "A ready piece left stock with its dupatta. Cancel and order it again instead." };
   if (oldLine.isKids) return { error: "A kids piece's dupatta can't be changed here (the kids % is worked out in the order form)." };
   const before = choiceOfLine(oldLine);
@@ -174,6 +211,13 @@ export function dupattaChangeLine(oldLine, newDupatta, design, settings) {
   const pNew = at(after);
   const unitDelta = Math.round(pNew.price - pOld.price);
   const fields = designLineFields(design, after, settings, { additionals: oldLine.additionals });
+  // The size chart is not known here: a measurement reason already on the line stays.
+  const kept = (oldLine.custom_why || []).filter((w) => /^Measurements/.test(w) && !fields.custom_why.includes(w));
+  if (kept.length) {
+    fields.custom_why = [...fields.custom_why, ...kept];
+    fields.payment_order_type = "Custom";
+    fields.advance_pct = Math.max(Number(fields.advance_pct) || 0, Number(oldLine.advance_pct) || 0);
+  }
   return {
     unitDelta,
     line: {

@@ -2,6 +2,7 @@ import { supabase } from "../../lib/supabaseClient";
 import { fetchAllRows } from "../fetchAllRows";
 import { UNLIMITED_SENTINEL } from "../../screens/StockRoom/stockRoomModel";
 import { comboKey, rowsForSave } from "./designModel";
+import { loadCustomPieces, isFreePiece } from "./customPieces";
 
 // ============================================================
 // Catalogue upgrade (Release 40), step 3: reading and saving new-style designs.
@@ -320,4 +321,33 @@ function sampleDesigns() {
       stock: [{ id: "ss1", product_id: id, variation_id: "sv2", size: "M", inventory: 2 }],
     },
   };
+}
+
+/**
+ * Release 40 (plan 14.4): what one design has in stock RIGHT NOW, read fresh
+ * each time a design is picked in the order form, so stock recorded in the
+ * Stock Room a minute ago shows up.
+ * @returns {{ stock: Object[], pieces: Object[] }} standard rows with stock > 0, free custom pieces
+ */
+export async function loadDesignStockNow(productId) {
+  if (!productId) return { stock: [], pieces: [] };
+  if (process.env.REACT_APP_CATALOGUE_SAMPLE_DESIGN === "on" && String(productId).startsWith("sample-")) {
+    const d = sampleDesigns()[productId];
+    return { stock: (d?.stock || []).filter((r) => r.inventory > 0), pieces: samplePieces(productId) };
+  }
+  const [stock, pieces] = await Promise.all([
+    supabase.from("product_variants").select("id, product_id, variation_id, size, inventory, price")
+      .eq("product_id", productId).not("variation_id", "is", null).gt("inventory", 0).lt("inventory", UNLIMITED_SENTINEL),
+    loadCustomPieces([productId]),
+  ]);
+  if (stock.error) console.warn("Design stock not loaded:", stock.error.message);
+  return { stock: stock.data || [], pieces: (pieces.pieces || []).filter((p) => isFreePiece(p)) };
+}
+
+function samplePieces(productId) {
+  return [{
+    id: "sample-cp1", product_id: productId, code: "RAH-CP-M-001", colour: "Emerald Green", fabric: "Velvet", top: "Long Kurta",
+    bottom: "Palazzo", dupatta: "Light Dupatta", extra: "", size: "M", customised: "Sleeves 2 inches longer, no lining",
+    measurements: { Bust: 38, Waist: 31 }, photo_url: null, price: 48000, status: "available", location_id: null,
+  }];
 }

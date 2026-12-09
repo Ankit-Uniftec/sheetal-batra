@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { loadProductChanges } from "./stockRoomData";
+import { comboParts } from "./designStockRows";
 import { Modal, StockBadge, Badge, Icon, Seg } from "./StockRoomUi";
 import {
   formatUnits, formatInr, formatDay, sizeLabel, sortSizes, canonicalSize, productFacts, SIZE_SCALE,
@@ -69,7 +70,7 @@ export default function ProductDetail({ row, view, warehousesById, salesDays = 9
   const [changes, setChanges] = useState([]);
   useEffect(() => {
     let off = false;
-    loadProductChanges(row.id).then((c) => { if (!off) setChanges(c); });
+    loadProductChanges(comboParts(row.id).productId).then((c) => { if (!off) setChanges(c); });
     return () => { off = true; };
   }, [row.id]);
   const salesBySize = useMemo(() => (view.sales && view.sales.byProduct[row.id] ? view.sales.byProduct[row.id].bySize : {}), [view.sales, row.id]);

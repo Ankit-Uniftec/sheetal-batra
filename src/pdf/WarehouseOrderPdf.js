@@ -4,6 +4,7 @@ import { getItemCategory } from "../utils/itemCategory";
 import { getWarehouseDateObj } from "../utils/warehouseDate";
 import { standardSizeMeasurementsByCategory } from "../utils/b2bSizeChart";
 import { mergeOrderNotes } from "../utils/orderNotes";
+import { measurementsText } from "../utils/catalogue/customPieces";
 import {
   Document,
   Page,
@@ -963,6 +964,11 @@ const WarehouseOrderPdf = ({ order, item, itemIndex = 0, totalItems = 1, logoUrl
   const clientNameForHeader = resolvedClientName || order.delivery_name;
   const notes = mergeOrderNotes(order, item);
   const hasNotes = notes && notes.trim() !== "";
+  const customPieceText = item?.custom_piece_id
+    ? [`${item.custom_piece_code || ""}: ${item.customised || ""}`.trim(),
+       measurementsText(item.piece_measurements) ? `Piece measurements: ${measurementsText(item.piece_measurements)}` : ""]
+      .filter(Boolean).join(" / ")
+    : "";
 
   return (
     <Document>
@@ -1031,6 +1037,16 @@ const WarehouseOrderPdf = ({ order, item, itemIndex = 0, totalItems = 1, logoUrl
             {/* Product Details Section */}
             <SectionBar title="Product Details" isAlteration={isAlteration} />
             <ProductItem item={item} />
+
+            {/* Release 40: a custom piece from stock (sold as-is) */}
+            {customPieceText && (
+              <View style={warehouseStyles.commentsSection}>
+                <Text style={warehouseStyles.commentsLabel}>Custom piece from stock (sold as-is):</Text>
+                <View style={warehouseStyles.commentsBox}>
+                  <Text style={warehouseStyles.commentsText}>{customPieceText}</Text>
+                </View>
+              </View>
+            )}
 
             {/* Notes Section */}
             {hasNotes && (
@@ -1127,6 +1143,15 @@ const WarehouseOrderPdf = ({ order, item, itemIndex = 0, totalItems = 1, logoUrl
           {/* Product Details */}
           <SectionBar title="Product Details" isAlteration={isAlteration} />
           <ProductItem item={item} />
+
+          {customPieceText && (
+            <View style={warehouseStyles.commentsSection}>
+              <Text style={warehouseStyles.commentsLabel}>Custom piece from stock (sold as-is):</Text>
+              <View style={warehouseStyles.commentsBox}>
+                <Text style={warehouseStyles.commentsText}>{customPieceText}</Text>
+              </View>
+            </View>
+          )}
 
           {/* Notes */}
           {hasNotes && (

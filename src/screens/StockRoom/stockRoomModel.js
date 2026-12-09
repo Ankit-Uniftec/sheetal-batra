@@ -48,6 +48,8 @@ const SHOPIFY_PRODUCT_GID = /^gid:\/\/shopify\/Product\/\d+$/;
 export function productType(product) {
   if (!product) return TYPE_MTO;
   if (product.sync_enabled === true) return TYPE_LXRTS;
+  // Release 40: a design combination's ready stock is counted per size, like LXRTS.
+  if (product.design_combo === true) return TYPE_LXRTS;
   if (product.is_custom_piece === true) return TYPE_CUSTOM;
   return TYPE_MTO;
 }
