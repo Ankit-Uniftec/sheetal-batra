@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from "react";
+import { itemGroupName } from "../../utils/itemGroupName";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "../../lib/supabaseClient";
 import { fetchAllRows } from "../../utils/fetchAllRows";
@@ -268,7 +269,7 @@ export default function AssistantCmoDashboard() {
       const store = getOrderStore(o);
       if (!productByStoreMap[store]) productByStoreMap[store] = {};
       (o.items || []).forEach((item) => {
-        const name = item.product_name;
+        const name = itemGroupName(item, "");
         if (!name) return;
         const qty = Number(item.quantity || 1);
         const rev = Number(item.price || 0) * qty;
@@ -358,7 +359,7 @@ export default function AssistantCmoDashboard() {
     _orders.forEach((o) => {
       if (!isRevenueOrder(o)) return;
       (o.items || []).forEach((item) => {
-        const name = item.product_name;
+        const name = itemGroupName(item, "");
         const color = getItemColor(item);
         const qty = Number(item.quantity || 1);
         if (name) {
@@ -478,7 +479,7 @@ export default function AssistantCmoDashboard() {
     orders.forEach((o) => {
       const store = getOrderStore(o);
       (o.items || []).forEach((item) => {
-        const name = item.product_name;
+        const name = itemGroupName(item, "");
         const color = getItemColor(item);
         const qty = Number(item.quantity || 1);
 

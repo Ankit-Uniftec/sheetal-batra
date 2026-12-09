@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
+import { itemGroupName } from "../../utils/itemGroupName";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "../../lib/supabaseClient";
 import { fetchAllRows } from "../../utils/fetchAllRows";
@@ -406,7 +407,7 @@ export default function COODashboard() {
         const prodMap = {};
         current.forEach(o => {
             (o.items || []).forEach(it => {
-                const name = it.product_name || "Unknown";
+                const name = itemGroupName(it);
                 if (!prodMap[name]) prodMap[name] = { name, sales: 0, count: 0 };
                 prodMap[name].sales += Number(it.price || 0) * Number(it.quantity || 1);
                 prodMap[name].count += Number(it.quantity || 1);

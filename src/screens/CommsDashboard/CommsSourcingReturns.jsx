@@ -1,6 +1,8 @@
 import React, { useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { supabase } from "../../lib/supabaseClient";
+import { moveDesignReadyStock, stockActionFor } from "../../utils/orderStock";
+import { returnCustomPieces } from "../../utils/catalogue/customPieces";
 import formatDate from "../../utils/formatDate";
 import { usePeriodFilter } from "../../components/PeriodFilter";
 
@@ -272,9 +274,20 @@ export function MarkReturnedModal({ order, onClose, onDone, showPopup }) {
       const isReusable = finalCondition === "Perfect" || finalCondition === "Minor damage";
       if (isReusable) {
         try {
+          // Release 40: custom pieces from stock go back on sale.
+          const customIds = (order.items || []).map((it) => it.custom_piece_id).filter(Boolean);
+          if (customIds.length) await returnCustomPieces(customIds, order.order_no);
           for (const item of (order.items || [])) {
             if (!item.product_id) continue;
             const quantityReturned = item.quantity || 1;
+            // Release 40: a ready design piece goes back to its combination and
+            // size. A made-to-order design piece was never stock: to keep it,
+            // the Stock Room receives it (Receive on its combination row).
+            if (item.is_design === true) {
+              if (stockActionFor(item).kind !== "design-ready") continue;
+              await moveDesignReadyStock(item, +1, { source: "comms-return", orderNo: order.order_no });
+              continue;
+            }
             if (item.sync_enabled) {
               // LXRTS / Shopify-synced — variant-level inventory
               const { data: variants } = await supabase

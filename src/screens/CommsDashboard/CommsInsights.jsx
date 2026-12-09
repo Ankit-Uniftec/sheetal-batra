@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { itemGroupName } from "../../utils/itemGroupName";
 import { Bar, BarChart, CartesianGrid, LabelList, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import formatDate from "../../utils/formatDate";
 import { isOrderStillRunning } from "../../utils/productionMetrics";
@@ -55,9 +56,10 @@ function repeatDesigns(orders) {
     const who = recipientKey(o);
     if (!who) return;
     (o.items || []).forEach((it) => {
-      if (!it.product_name) return;
-      const k = `${who}|${it.product_name.toLowerCase()}`;
-      const g = m[k] || (m[k] = { who: tidy(o.delivery_name), design: it.product_name, list: [] });
+      const design = itemGroupName(it, "");
+      if (!design) return;
+      const k = `${who}|${design.toLowerCase()}`;
+      const g = m[k] || (m[k] = { who: tidy(o.delivery_name), design, list: [] });
       if (!g.list.includes(o)) g.list.push(o);
     });
   });

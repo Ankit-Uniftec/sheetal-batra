@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
+import { itemGroupName } from "../../utils/itemGroupName";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "../../lib/supabaseClient";
@@ -422,7 +423,7 @@ export default function RetailManagerDashboard() {
         const productSales = {};
         cur.forEach(order => {
             (order.items || []).forEach(item => {
-                const name = item.product_name || "Unknown";
+                const name = itemGroupName(item);
                 if (!productSales[name]) productSales[name] = { name, sales: 0, count: 0 };
                 productSales[name].sales += itemFinalAmount(order, item);
                 productSales[name].count += Number(item.quantity || 1);
@@ -538,7 +539,7 @@ export default function RetailManagerDashboard() {
         const productSales = {};
         valid.forEach(order => {
             (order.items || []).forEach(item => {
-                const name = item.product_name || "Unknown";
+                const name = itemGroupName(item);
                 if (!productSales[name]) productSales[name] = { name, sales: 0, count: 0 };
                 productSales[name].sales += itemFinalAmount(order, item);
                 productSales[name].count += Number(item.quantity || 1);

@@ -10,6 +10,8 @@ import { generateAllPdfs } from "../../utils/pdfLazy";
 import { NOTIFICATION_TYPES, sendNotification } from "../../utils/notificationService";
 import config from "../../config/config";
 import { changeShopifyStock } from "../../utils/shopifyInventory";
+import { stockActionFor, moveDesignReadyStock } from "../../utils/orderStock";
+import { holdCustomPiece, sellCustomPieces, writeCustomHolds } from "../../utils/catalogue/customPieces";
 import { STORES } from "../../utils/stores";
 
 /**
@@ -251,6 +253,18 @@ export default function CommsReviewOrder() {
       };
 
       // 1) Order number — COMMS prefix → SB-COM-MMYY-NNNNNN
+      // Release 40: every custom piece from stock must still be held for this
+      // order (holding again extends it). If one has gone, stop before an
+      // order number is made.
+      const customItems = (orderRow.items || []).filter((it) => it.custom_piece_id);
+      for (const it of customItems) {
+        try {
+          await holdCustomPiece(it.custom_piece_id, JSON.parse(sessionStorage.getItem("currentSalesperson") || "{}").name);
+        } catch (e) {
+          throw new Error(`Custom piece ${it.custom_piece_code || ""} is no longer available (${e.message}). Go back and remove it. This order was not saved.`);
+        }
+      }
+
       const { data: orderNo, error: rpcError } = await supabase.rpc("generate_order_no", { p_store: "COMMS" });
       if (rpcError) throw rpcError;
       if (!orderNo) throw new Error("Failed to generate order number.");
@@ -263,6 +277,20 @@ export default function CommsReviewOrder() {
         .select()
         .single();
       if (insertError) throw insertError;
+
+      // Release 40: custom pieces are sold to this order straight away, even
+      // when it waits for approval (each piece is one of a kind). A rejected
+      // order gives them back (Admin > Comms approvals).
+      if (customItems.length) {
+        try {
+          const sold = await sellCustomPieces(customItems.map((it) => it.custom_piece_id), insertedOrder.order_no);
+          const notSold = (sold || []).filter((r) => r.result !== "sold");
+          if (notSold.length) console.warn("Custom pieces not marked sold:", notSold);
+        } catch (e) {
+          console.warn("Custom pieces not marked sold:", e.message);
+        }
+        writeCustomHolds([]);
+      }
 
       // 2.5) Decrement inventory for each item — mirrors the B2C logic in
       // ReviewDetail.js:719-800. Wrapped in try/catch so inventory failures
@@ -281,6 +309,14 @@ export default function CommsReviewOrder() {
           for (const item of (insertedOrder.items || [])) {
             if (!item.product_id) continue;
             const quantityOrdered = item.quantity || 1;
+            // Release 40: a design line lowers only a ready piece (its exact
+            // combination and size); made to order and custom pieces lower nothing here.
+            const action = stockActionFor(item);
+            if (action.kind === "none") continue;
+            if (action.kind === "design-ready") {
+              await moveDesignReadyStock(item, -1, { source: "order-placed", orderNo: orderRow.order_no });
+              continue;
+            }
             if (item.sync_enabled) {
               // LXRTS / Shopify-synced product — per-variant inventory by size.
               const { data: variants } = await supabase

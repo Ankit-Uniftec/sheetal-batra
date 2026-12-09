@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { itemGroupName } from "../../utils/itemGroupName";
 import formatDate from "../../utils/formatDate";
 import { totalNetSbRevenue } from "../../utils/exhibitionService";
 import { itemFinalAmount } from "../../utils/itemNetAmount";
@@ -370,7 +371,7 @@ export function B2bPage({ ctx }) {
     const byType = (t) => { const l = current.filter((o) => o.b2b_order_type === t); return { count: l.length, value: sumOf(l), list: l }; };
     const products = {};
     current.forEach((o) => (o.items || []).forEach((it) => {
-      const name = it.product_name || "Unknown";
+      const name = itemGroupName(it);
       const p = products[name] || (products[name] = { name, value: 0, qty: 0 });
       p.value += itemFinalAmount(o, it); p.qty += Number(it.quantity) || 1;
     }));
@@ -450,7 +451,7 @@ export function B2bPage({ ctx }) {
           <Pager page={page} pages={Math.ceil(partners.length / PAGE)} onChange={setPage} />
         </Card>
         <Card span={6} title="Top B2B Products" sub="Revenue after each order's discount">
-          <RankBars rows={stats.products} limit={10} sub={(r) => pieces(r.qty)} onRow={(r) => openOrders({ title: r.name, sub: `B2B orders with this design, ${ctx.periodName}`, orders: stats.current.filter((o) => (o.items || []).some((it) => (it.product_name || "Unknown") === r.name)), b2b: true })} />
+          <RankBars rows={stats.products} limit={10} sub={(r) => pieces(r.qty)} onRow={(r) => openOrders({ title: r.name, sub: `B2B orders with this design, ${ctx.periodName}`, orders: stats.current.filter((o) => (o.items || []).some((it) => itemGroupName(it) === r.name)), b2b: true })} />
         </Card>
         <Card span={6} title="Partners With Balance Due" sub="Largest balance first">
           <RankBars rows={owing.map((p) => ({ ...p, value: p.balance }))} limit={10} colorOf={() => "#c9785a"} sub={(r) => `${fullInr(r.sales)} sales · ${fullInr(r.received)} received`} onRow={openPartner} />

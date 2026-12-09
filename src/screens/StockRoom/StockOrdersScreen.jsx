@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from "react";
+import { itemGroupName } from "../../utils/itemGroupName";
 import { getItemCategory, isKidsItem } from "../../utils/itemCategory";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "../../lib/supabaseClient";
@@ -227,7 +228,7 @@ export default function StockOrdersScreen({ orders, ready = true, view, openActi
   const filtered = useMemo(() => orders.filter((o) => {
     if (location && (o.mode_of_delivery || "").trim() !== location) return false;
     if (category && !itemsOf(o).some((i) => (category === "kids") === isKidsItem(i))) return false;
-    if (design && !itemsOf(o).some((i) => i.product_name === design)) return false;
+    if (design && !itemsOf(o).some((i) => i.product_name === design || itemGroupName(i) === design)) return false;
     if (size && !itemsOf(o).some((i) => i.size && sizeLabel(i.size) === size)) return false;
     if (age) {
       const editable = isOpenStockOrder(o) && hoursSince(o.created_at, now) <= STOCK_WINDOW_HOURS;

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { itemGroupName } from "../../utils/itemGroupName";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { supabase } from "../../lib/supabaseClient";
 import Logo from "../../images/logo.png";
@@ -350,7 +351,7 @@ export default function CEODashboard() {
         const productSales = {};
         validOrders.forEach(order => {
             (order.items || []).forEach(item => {
-                const name = item.product_name || "Unknown";
+                const name = itemGroupName(item);
                 if (!productSales[name]) productSales[name] = { name, sales: 0, count: 0 };
                 productSales[name].sales += itemShare(order, item);
                 productSales[name].count += Number(item.quantity || 1);
@@ -478,7 +479,7 @@ export default function CEODashboard() {
         const productSales = {};
         validOrders.forEach(order => {
             (order.items || []).forEach(item => {
-                const name = item.product_name || "Unknown";
+                const name = itemGroupName(item);
                 if (!productSales[name]) productSales[name] = { name, sales: 0, count: 0 };
                 productSales[name].sales += itemShare(order, item);
                 productSales[name].count += Number(item.quantity || 1);
@@ -515,7 +516,7 @@ export default function CEODashboard() {
         const outfitAlterations = {};
         alterationOrders.forEach(order => {
             (order.items || []).forEach(item => {
-                const outfit = item.product_name || "Unknown";
+                const outfit = itemGroupName(item);
                 if (!outfitAlterations[outfit]) outfitAlterations[outfit] = { name: outfit, count: 0 };
                 outfitAlterations[outfit].count += 1;
             });
@@ -702,7 +703,7 @@ export default function CEODashboard() {
         const productSales = {};
         currentB2b.forEach(o => {
             (o.items || []).forEach(item => {
-                const name = item.product_name || "Unknown";
+                const name = itemGroupName(item);
                 if (!productSales[name]) productSales[name] = { name, qty: 0, revenue: 0 };
                 productSales[name].qty += Number(item.quantity || 1);
                 productSales[name].revenue += itemShare(o, item);
