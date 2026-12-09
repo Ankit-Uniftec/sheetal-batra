@@ -123,3 +123,10 @@ test("cart change: a ready piece moved to a size with no stock becomes made to o
   expect(repriceDesignLine({ ...line, size: "L" }, raha, settings).fulfilment).toBe("make");
   expect(choiceOfLine({ ...line, size: "L" })).toMatchObject({ dupatta: "Light Dupatta", size: "L", colour: "Emerald" });
 });
+
+test("a Custom piece's customisation price is added last (after the kids %) and kept in the cart", () => {
+  const f = designLineFields(raha, { ...base, bottom: "Sharara", dupatta: "Light Dupatta" }, settings, { kidsPct: 10, extraPrice: 2000 });
+  expect(f.price).toBe(Math.round(43000 * 0.9 + 2000));
+  const line = { ...designLineFields(raha, { ...base, dupatta: "Light Dupatta" }, settings), top: "Long Kurta", bottom: "Palazzo", size: "M", includes_dupatta: true, customisation_price: "1500" };
+  expect(repriceDesignLine(line, raha, settings).price).toBe(44500);
+});

@@ -629,6 +629,14 @@ export default function OrderDetailPage() {
                         </div>
                       )}
 
+                      {/* Custom piece: what is customised (9 Dec 2026) */}
+                      {item.custom_details && (
+                        <div className="odp-product-notes">
+                          <label>Customisation{item.customisation_price ? ` (₹${Number(item.customisation_price).toLocaleString("en-IN")})` : ""}:</label>
+                          <p>{item.custom_details}</p>
+                        </div>
+                      )}
+
                       {/* Notes */}
                       {item.notes && (
                         <div className="odp-product-notes">

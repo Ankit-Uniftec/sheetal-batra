@@ -1140,6 +1140,12 @@ export default function ReviewDetail() {
                     <span>{item.product_name}</span>
                   </div>
                 </div>
+                {item.custom_details && (
+                  <div className="field field-wide" style={{ marginTop: "12px" }}>
+                    <label>Customisation{item.customisation_price ? ` (₹${Number(item.customisation_price).toLocaleString("en-IN")} included)` : ""}:</label>
+                    <span>{item.custom_details}</span>
+                  </div>
+                )}
                 {item.notes && (
                   <div className="field field-wide" style={{ marginTop: "12px" }}>
                     <label>Product Notes:</label>

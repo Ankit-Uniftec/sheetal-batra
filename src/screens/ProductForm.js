@@ -31,6 +31,8 @@ import { loadCatalogueSettings } from "../utils/catalogue/catalogueSettings";
 import { designLineFields, isDesignLine, repriceDesignLine, readyCount, designColour } from "../utils/catalogue/designOrderLine";
 import { hasDupatta } from "../utils/catalogue/designPrice";
 import { NO_DUPATTA } from "../utils/catalogue/designModel";
+import CustomDetailsBox from "../components/CustomDetailsBox";
+import { customReasons, lineCustomReasons, customDetailsProblems, customisationAmount } from "../utils/customisation";
 
 /**
  * Generic Searchable Select (no external libs)
@@ -552,6 +554,10 @@ export default function ProductForm() {
   const [catalogueSettings, setCatalogueSettings] = useState(null);
   const [designChoice, setDesignChoice] = useState({ productId: null, colour: "", fabric: "", dupatta: "", extra: "" });
   const [designReady, setDesignReady] = useState(false);
+  // Custom pieces (9 Dec 2026): what is customised and its price, asked for
+  // every Custom line before it can be added (utils/customisation.js).
+  const [customDetails, setCustomDetails] = useState("");
+  const [customPrice, setCustomPrice] = useState("");
   const selectedDesign = selectedProduct ? designs[selectedProduct.id] || null : null;
 
   const [modeOfDelivery, setModeOfDelivery] = useState(isStockOrder ? "WH Delhi" : defaultPickupForSa());
@@ -878,7 +884,7 @@ export default function ProductForm() {
         updated.payment_order_type = getItemPaymentOrderType(updated);
 
         // Recalculate price when additionals change
-        if (patch.additionals !== undefined) {
+        if (patch.additionals !== undefined || patch.customisation_price !== undefined) {
           const product = products.find((p) => p.id === updated.product_id);
           if (product) {
             let basePrice = isPrivateSA ? 0
@@ -896,6 +902,8 @@ export default function ProductForm() {
                 basePrice += Number(add.price || 0);
               }
             });
+            // Custom piece: its customisation price
+            basePrice += customisationAmount(updated.customisation_price);
 
             updated.price = Math.round(basePrice);
           }
@@ -1127,6 +1135,8 @@ export default function ProductForm() {
         if (draftData.selectedDupattaColor !== undefined) setSelectedDupattaColor(draftData.selectedDupattaColor);
         if (draftData.designChoice) setDesignChoice(draftData.designChoice);
         if (draftData.designReady !== undefined) setDesignReady(!!draftData.designReady);
+        if (draftData.customDetails !== undefined) setCustomDetails(draftData.customDetails);
+        if (draftData.customPrice !== undefined) setCustomPrice(draftData.customPrice);
 
         // Size & Quantity
         if (draftData.selectedSize) setSelectedSize(draftData.selectedSize);
@@ -1221,6 +1231,8 @@ export default function ProductForm() {
         if (data.selectedDupattaColor !== undefined) setSelectedDupattaColor(data.selectedDupattaColor);
         if (data.designChoice) setDesignChoice(data.designChoice);
         if (data.designReady !== undefined) setDesignReady(!!data.designReady);
+        if (data.customDetails !== undefined) setCustomDetails(data.customDetails);
+        if (data.customPrice !== undefined) setCustomPrice(data.customPrice);
 
         // Size & Quantity
         if (data.selectedSize) setSelectedSize(data.selectedSize);
@@ -1293,6 +1305,8 @@ export default function ProductForm() {
       selectedDupattaColor,
       designChoice,
       designReady,
+      customDetails,
+      customPrice,
       selectedSize,
       quantity,
       measurements,
@@ -1339,6 +1353,8 @@ export default function ProductForm() {
     selectedDupattaColor,
     designChoice,
     designReady,
+    customDetails,
+    customPrice,
     selectedSize,
     quantity,
     measurements,
@@ -2148,8 +2164,52 @@ export default function ProductForm() {
     const dl = currentDesignLine();
     if (!dl) return null;
     const colour = currentDesignChoice().colour;
-    return { ...dl, design_extra: designChoice.extra || null, color: designChoice.colour ? selectedColor : findNamedColour(colour) };
+    return { ...dl, price: dl.price + activeCustomPrice(), design_extra: designChoice.extra || null, color: designChoice.colour ? selectedColor : findNamedColour(colour) };
   };
+
+  // ─── custom pieces (9 Dec 2026) ─────────────────────────────
+  const measurementFieldsFor = (kids) => (kids ? KIDS_MEASUREMENT_FIELDS : measurementFields);
+  const garmentKeys = (top, bottom) => [top, bottom].map((g) => g && CATEGORY_KEY_MAP[g]).filter(Boolean);
+
+  /** Why the line being added is Custom ([] = it is not). */
+  const currentCustomReasons = () => {
+    if (!selectedProduct) return [];
+    const dl = currentDesignLine();
+    const defTop = selectedProduct.default_top || selectedProduct.top_options?.[0] || "";
+    const defBottom = selectedProduct.default_bottom || selectedProduct.bottom_options?.[0] || "";
+    return customReasons({
+      customPiece: isCustomPieceMode || selectedProduct.is_custom_piece === true,
+      design: !!dl,
+      listed: dl ? dl.listed_combination : undefined,
+      designColourMissing: !!dl && !dl.design_colour_listed,
+      garmentsChanged: !dl && ((!!selectedTop && selectedTop !== defTop) || (!!selectedBottom && selectedBottom !== defBottom)),
+      additionals: selectedAdditionals,
+      size: selectedSize,
+      measurementsCustom: selectedSize !== CUSTOM_SIZE && getPaymentOrderType() !== "Custom" && getOrderType() === "Custom",
+    });
+  };
+  /** Customisation price of the line being added (0 when it is not Custom). */
+  const activeCustomPrice = () => (currentCustomReasons().length ? customisationAmount(customPrice) : 0);
+  /** What is still missing on the line being added. */
+  const currentCustomProblems = () => (currentCustomReasons().length
+    ? customDetailsProblems(
+      { custom_details: customDetails, customisation_price: customPrice, size: selectedSize, measurements },
+      { categoryKeys: garmentKeys(selectedTop, selectedBottom), fieldsByCategory: measurementFieldsFor(isKidsProduct) })
+    : []);
+  /** Custom piece fields for a new cart line. */
+  const customFieldsForNewLine = () => {
+    const reasons = currentCustomReasons();
+    if (!reasons.length) return {};
+    return { custom_details: customDetails.trim(), customisation_price: customisationAmount(customPrice), custom_reasons: reasons };
+  };
+  /** Cart lines still missing custom details: [{ index, item, problems }]. */
+  const cartCustomProblems = (items) => (items || []).map((item, index) => ({
+    index,
+    item,
+    problems: lineCustomReasons(item).length
+      ? customDetailsProblems(item, { categoryKeys: garmentKeys(item.top, item.bottom), fieldsByCategory: measurementFieldsFor(item.isKids) })
+      : [],
+  })).filter((x) => x.problems.length);
 
   const handleAddProduct = async () => {
     if (!selectedProduct) {
@@ -2328,6 +2388,16 @@ export default function ProductForm() {
       return;
     }
 
+    const customProblems = currentCustomProblems();
+    if (customProblems.length) {
+      showPopup({
+        title: "Custom piece details needed",
+        message: `This piece is Custom (${currentCustomReasons().join(", ")}). Please fill in: ${customProblems.join("; ")}.`,
+        type: "warning",
+      });
+      return;
+    }
+
     if (designReadyOn && quantity > designReadyHere) {
       showPopup({ title: "Not enough ready pieces", message: `Only ${designReadyHere} ready piece(s) in size ${selectedSize}. Lower the quantity or choose Make to order.`, type: "warning" });
       return;
@@ -2376,6 +2446,8 @@ export default function ProductForm() {
       shopify_product_id: selectedProduct.shopify_product_id || null,
       // New-style design: built name, rule price, design fields (catalogue step 4).
       ...(designFieldsForNewLine() || {}),
+      // Custom piece: what is customised and its price (9 Dec 2026).
+      ...customFieldsForNewLine(),
     };
 
     setOrderItems((prev) => [...prev, newProduct]);
@@ -2406,6 +2478,8 @@ export default function ProductForm() {
     setSelectedDupattaColor("");
     setDesignChoice({ productId: null, colour: "", fabric: "", dupatta: "", extra: "" });
     setDesignReady(false);
+    setCustomDetails("");
+    setCustomPrice("");
     setSelectedSize("S");
     setQuantity(1);
     setMeasurements({});
@@ -2477,7 +2551,7 @@ export default function ProductForm() {
           price += Number(additional.price || 0);
         }
       });
-      return Math.round(price);
+      return Math.round(price + activeCustomPrice());
     }
 
     if (isPrivateSA) {
@@ -2491,7 +2565,7 @@ export default function ProductForm() {
     }
 
     // A new-style design: price rules, kids % and customisations (designOrderLine).
-    if (selectedDesign) return currentDesignLine().price;
+    if (selectedDesign) return currentDesignLine().price + activeCustomPrice();
 
     // For LXRTS: use variant price based on selected size
     let price = 0;
@@ -2517,6 +2591,9 @@ export default function ProductForm() {
         price += Number(additional.price || 0);
       }
     });
+
+    // Custom piece: its customisation price (9 Dec 2026)
+    price += activeCustomPrice();
 
     return Math.round(price);
   };
@@ -2987,6 +3064,7 @@ export default function ProductForm() {
         sync_enabled: isSyncProduct,
         shopify_product_id: selectedProduct.shopify_product_id || null,
         ...(designFieldsForNewLine() || {}),
+        ...customFieldsForNewLine(),
       });
     }
 
@@ -3004,6 +3082,20 @@ export default function ProductForm() {
     // hidden and each item is auto-stamped from the CommsOrderForm date, so a
     // gap means that upstream date is missing — point the SA there instead of
     // to a hidden field.
+    // Custom pieces: every Custom line needs what is customised, its price and,
+    // for a Custom size, the measurements (9 Dec 2026). Lines added earlier,
+    // or changed in the cart, are checked here.
+    const customGaps = cartCustomProblems(finalItems);
+    if (customGaps.length) {
+      showPopup({
+        title: "Custom piece details needed",
+        message: customGaps.map(({ index, item, problems }) => `${index + 1}. ${item.product_name}: ${problems.join("; ")}`).join("\n")
+          + "\n\nExpand each product in the cart and fill in the Custom piece box.",
+        type: "warning",
+      });
+      return;
+    }
+
     const itemsWithoutDeliveryDate = finalItems.filter(item => !item.delivery_date);
     if (itemsWithoutDeliveryDate.length > 0) {
       showPopup({
@@ -3401,6 +3493,20 @@ export default function ProductForm() {
                           {isDesignLine(item) && (
                             <DesignLineEditor design={designs[item.design_id]} item={item} onChange={(patch) => onDesignLineChange(item, patch)} />
                           )}
+
+                          {/* Custom piece: what is customised + price (9 Dec 2026) */}
+                          <CustomDetailsBox
+                            reasons={lineCustomReasons(item)}
+                            details={item.custom_details}
+                            price={item.customisation_price}
+                            onChange={({ details, price }) => updateItem(item._id, {
+                              ...(details !== undefined ? { custom_details: details } : {}),
+                              ...(price !== undefined ? { customisation_price: price } : {}),
+                              custom_reasons: lineCustomReasons(item),
+                            })}
+                            missing={cartCustomProblems([item]).flatMap((x) => x.problems)}
+                            idPrefix={`custom-${item._id}`}
+                          />
 
                           {/* ROW 1: Top, Top Color, Bottom, Bottom Color */}
                           <div className="row">
@@ -4365,6 +4471,21 @@ export default function ProductForm() {
                 </div>
               )}
             </>
+
+            {/* CUSTOM PIECE: what is customised + price (9 Dec 2026) */}
+            {selectedProduct && (
+              <CustomDetailsBox
+                reasons={currentCustomReasons()}
+                details={customDetails}
+                price={customPrice}
+                onChange={({ details, price }) => {
+                  if (details !== undefined) setCustomDetails(details);
+                  if (price !== undefined) setCustomPrice(price);
+                }}
+                missing={currentCustomProblems()}
+                idPrefix="new-custom"
+              />
+            )}
 
             {/* ORDER DETAILS */}
             {/* Every field carries a label and a .field-control wrapper so the

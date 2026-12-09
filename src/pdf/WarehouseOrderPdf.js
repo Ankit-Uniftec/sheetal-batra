@@ -963,6 +963,9 @@ const WarehouseOrderPdf = ({ order, item, itemIndex = 0, totalItems = 1, logoUrl
   const clientNameForHeader = resolvedClientName || order.delivery_name;
   const notes = mergeOrderNotes(order, item);
   const hasNotes = notes && notes.trim() !== "";
+  // Custom piece (9 Dec 2026): what is customised, for the tailor.
+  const hasCustomDetails = !!String(item?.custom_details || "").trim();
+  const customReasonText = (item?.custom_reasons || []).join(", ");
 
   return (
     <Document>
@@ -1031,6 +1034,16 @@ const WarehouseOrderPdf = ({ order, item, itemIndex = 0, totalItems = 1, logoUrl
             {/* Product Details Section */}
             <SectionBar title="Product Details" isAlteration={isAlteration} />
             <ProductItem item={item} />
+
+            {/* Custom piece: what is customised (9 Dec 2026) */}
+            {hasCustomDetails && (
+              <View style={warehouseStyles.commentsSection}>
+                <Text style={warehouseStyles.commentsLabel}>Customisation{customReasonText ? ` (${customReasonText})` : ""}:</Text>
+                <View style={warehouseStyles.commentsBox}>
+                  <Text style={warehouseStyles.commentsText}>{item.custom_details}</Text>
+                </View>
+              </View>
+            )}
 
             {/* Notes Section */}
             {hasNotes && (
@@ -1127,6 +1140,16 @@ const WarehouseOrderPdf = ({ order, item, itemIndex = 0, totalItems = 1, logoUrl
           {/* Product Details */}
           <SectionBar title="Product Details" isAlteration={isAlteration} />
           <ProductItem item={item} />
+
+          {/* Custom piece: what is customised (9 Dec 2026) */}
+          {hasCustomDetails && (
+            <View style={warehouseStyles.commentsSection}>
+              <Text style={warehouseStyles.commentsLabel}>Customisation{customReasonText ? ` (${customReasonText})` : ""}:</Text>
+              <View style={warehouseStyles.commentsBox}>
+                <Text style={warehouseStyles.commentsText}>{item.custom_details}</Text>
+              </View>
+            </View>
+          )}
 
           {/* Notes */}
           {hasNotes && (

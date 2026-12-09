@@ -819,6 +819,7 @@ function OrderDrawer({ order: o, ctx, onClose, onBack }) {
               <div className="pm-product-body">
                 <b>{it.product_name || "–"}</b>
                 <small>{[it.size && `Size ${it.size}`, `Qty ${Number(it.quantity) || 1}`].filter(Boolean).join(" · ")}</small>
+                {it.custom_details && <small>Customisation: {it.custom_details}</small>}
                 {it.notes && <small>Note: {it.notes}</small>}
                 {mine.length
                   ? <div className="pmc-plist">{mine.map((c) => <PieceRow key={c.id} c={c} item={it} hexOf={hexOf} onOpen={() => ctx.openJourney(o, c.id)} />)}</div>

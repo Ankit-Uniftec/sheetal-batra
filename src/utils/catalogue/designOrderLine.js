@@ -83,14 +83,16 @@ export function readyBySize(design, choice = {}, sizes = []) {
  *   kidsPct      % taken off the final price of the choice (kids sizes)
  *   additionals  [{ name, price }] customisations, added after the kids %
  *   ready        true = a ready piece from stock
+ *   extraPrice   customisation price of a Custom piece, added last
  */
-export function designLineFields(design, choice = {}, settings = null, { kidsPct = 0, additionals = [], ready = false } = {}) {
+export function designLineFields(design, choice = {}, settings = null, { kidsPct = 0, additionals = [], ready = false, extraPrice = 0 } = {}) {
   const p = design.product || {};
   const priced = priceOf({ basePrice: p.base_price, baseExempt: p.discount_exempt_amount, rules: rulesFromRows(design.rules) }, choice);
   let price = priced.price;
   if (kidsPct) price -= (price * Number(kidsPct)) / 100;
   const validAdds = (additionals || []).filter((a) => a && norm(a.name));
   validAdds.forEach((a) => { price += Number(a.price || 0); });
+  price += Math.max(0, Number(extraPrice) || 0);
 
   const listed = isListedCombination(design.variations, choice);
   // Same rule as today: any customisation makes the line Custom.
@@ -144,6 +146,7 @@ export function repriceDesignLine(line, design, settings, kidsPctFor = () => 0) 
     kidsPct: line.isKids ? kidsPctFor(line.size) : 0,
     additionals: line.additionals,
     ready: wasReady && readyCount(design, choice) > 0,
+    extraPrice: line.customisation_price,
   });
   return { ...line, ...fields };
 }
