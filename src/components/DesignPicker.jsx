@@ -42,7 +42,7 @@ function dupattaDiffs(design, choice, dupattas) {
  * @param line        designLineFields() for the current choice (price parts, listed)
  * @param lockReason  text when ready is not possible, or null
  */
-export function DesignPicker({ design, choice, colourHex, onChange, ready, readyHere, line, lockReason }) {
+export function DesignPicker({ design, choice, colourHex, onChange, ready, readyHere, line, lockReason, showPiece = true }) {
   const { fabrics, dupattas } = designChoiceLists(design);
   const colours = design.colours || [];
   const diffs = dupattaDiffs(design, choice, dupattas);
@@ -92,15 +92,17 @@ export function DesignPicker({ design, choice, colourHex, onChange, ready, ready
       )}
 
       <div style={rowS}>
-        <span style={lbl}>Piece</span>
-        <button type="button" style={chip(ready)} disabled={!readyHere || !!lockReason} onClick={() => onChange({ ready: true })}
-          title={lockReason || (readyHere ? "" : "No ready piece in this size")}>
-          Ready piece ({readyHere} in stock)
-        </button>
-        <button type="button" style={chip(!ready)} onClick={() => onChange({ ready: false })}>Make to order</button>
+        {showPiece && <>
+          <span style={lbl}>Piece</span>
+          <button type="button" style={chip(ready)} disabled={!readyHere || !!lockReason} onClick={() => onChange({ ready: true })}
+            title={lockReason || (readyHere ? "" : "No ready piece in this size")}>
+            Ready piece ({readyHere} in stock)
+          </button>
+          <button type="button" style={chip(!ready)} onClick={() => onChange({ ready: false })}>Make to order</button>
+        </>}
         {line.payment_order_type === "Custom" && (
           <span style={{ fontSize: 12, color: "#e65100" }} data-testid="design-custom-why">
-            Custom ({line.advance_pct}% advance, not returnable): {(line.custom_why || []).join(", ") || "not a standard option"}
+            {showPiece ? `Custom (${line.advance_pct}% advance, not returnable)` : "Custom"}: {(line.custom_why || []).join(", ") || "not a standard option"}
           </span>
         )}
       </div>

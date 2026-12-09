@@ -26,7 +26,10 @@ export default function PieceLabels({ row, onClose, notify, canCancel = true }) 
   const p = row.product;
   const sizes = useMemo(() => sortSizes(row.stock.sizes || p.available_size || []).filter((sz) => /^[A-Za-z0-9]+$/.test(sizeLabel(sz))), [row, p]);
   const [colours, setColours] = useState([]);
-  const [colour, setColour] = useState(p.default_color || "");
+  // Release 40: a design combination row prints for its design, in its own colour.
+  const combo = p.design_combo === true;
+  const mintProductId = combo ? p.design_product_id : p.id;
+  const [colour, setColour] = useState(combo ? (p.design_colour || "") : (p.default_color || ""));
   const [type, setType] = useState("ST");
   const [typeTouched, setTypeTouched] = useState(false);
   const [size, setSize] = useState(sizes[0] || "");
@@ -42,7 +45,7 @@ export default function PieceLabels({ row, onClose, notify, canCancel = true }) 
   }, []);
 
   const reload = async () => {
-    const r = await loadPieces([p.id]);
+    const r = await loadPieces([mintProductId], { variationId: combo ? p.variation_id : null });
     setPieces(r.pieces);
     setInstalled(r.installed);
   };
@@ -51,6 +54,7 @@ export default function PieceLabels({ row, onClose, notify, canCancel = true }) 
   // ST when it is the design's own colour, CT otherwise (can be changed).
   useEffect(() => {
     if (typeTouched) return;
+    if (combo) { setType("ST"); return; }
     const own = String(p.default_color || "").trim().toLowerCase();
     setType(!own || String(colour).trim().toLowerCase() === own ? "ST" : "CT");
   }, [colour, p.default_color, typeTouched]);
@@ -62,13 +66,13 @@ export default function PieceLabels({ row, onClose, notify, canCancel = true }) 
   const n = Math.floor(Number(qty));
 
   const problem = !installed ? "Piece labels are not set up yet: run the Release 35 SQL first."
-    : p.design_combo ? "Labels for design combinations come with the new label step. Not available yet."
+    : combo && !colour.trim() ? "This combination has no colour: give the design colour a name first."
     : !colour.trim() ? "Pick the colour."
         : pieceLetters(p.name).length < 3 ? "The product name needs at least 3 letters."
           : !size ? "Pick the size."
             : !(n >= 1 && n <= 200) ? "Print 1 to 200 labels at a time." : null;
 
-  const productsById = { [p.id]: p };
+  const productsById = { [mintProductId]: p, [p.id]: p };
 
   const print = async () => {
     if (problem) { setError(problem); return; }
@@ -76,7 +80,8 @@ export default function PieceLabels({ row, onClose, notify, canCancel = true }) 
     setError(null);
     try {
       const { data, error: e } = await supabase.rpc("stock_pieces_mint", {
-        p_product_id: p.id, p_colour: colour.trim(), p_colour_type: type, p_size: sizeLabel(size).toUpperCase(), p_qty: n,
+        p_product_id: mintProductId, p_colour: colour.trim(), p_colour_type: type, p_size: sizeLabel(size).toUpperCase(), p_qty: n,
+        ...(combo ? { p_variation: p.variation_id } : {}),
       });
       if (e) throw new Error(e.message);
       await openPieceLabels(data || [], productsById);
@@ -115,11 +120,11 @@ export default function PieceLabels({ row, onClose, notify, canCancel = true }) 
   const toggle = (code) => setPicked((s) => { const x = new Set(s); if (x.has(code)) x.delete(code); else x.add(code); return x; });
 
   return (
-    <FormModal title={`Print labels · ${p.name}`} sub={<span>50 × 50 mm, one label per garment · {row.type === TYPE_LXRTS ? "LXRTS: scanning holds the piece and lowers Shopify" : row.type === TYPE_CUSTOM ? "Custom piece: scanning holds the piece" : "Made to order: a scan only fills the order form"}</span>}
+    <FormModal title={`Print labels · ${p.name}`} sub={<span>50 × 50 mm, one label per garment · {combo ? "Design ready piece: scanning holds it and fills this combination and size; the order lowers its stock" : row.type === TYPE_LXRTS ? "LXRTS: scanning holds the piece and lowers Shopify" : row.type === TYPE_CUSTOM ? "Custom piece: scanning holds the piece" : "Made to order: a scan only fills the order form"}</span>}
       onClose={onClose} onSubmit={print} submitLabel={busy ? "Printing…" : `Print ${n > 0 ? n : ""} label${n === 1 ? "" : "s"}`} submitting={busy} error={error} width={760}>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 16 }}>
         <Field label="Colour" hint={p.default_color ? `Design colour: ${p.default_color}` : undefined}>
-          <input className="sr-input" list="sr-piece-colours" value={colour} onChange={(e) => setColour(e.target.value)} placeholder="e.g. Red" />
+          <input className="sr-input" list="sr-piece-colours" value={colour} onChange={(e) => setColour(e.target.value)} placeholder="e.g. Red" disabled={combo} />
           <datalist id="sr-piece-colours">{colours.map((c) => <option key={c} value={c} />)}</datalist>
         </Field>
         <Field label="Size">
@@ -132,7 +137,7 @@ export default function PieceLabels({ row, onClose, notify, canCancel = true }) 
         </Field>
       </div>
       <div style={{ marginTop: 14 }}>
-        <Seg options={TYPES} value={type} onChange={(v) => { setType(v); setTypeTouched(true); }} label="Colour type" />
+        {!combo && <Seg options={TYPES} value={type} onChange={(v) => { setType(v); setTypeTouched(true); }} label="Colour type" />}
       </div>
       <p className="sr-card-sub" style={{ marginTop: 12 }}>
         Codes will look like <b className="sr-mono">{preview}</b> (the number continues from the last label of this group).{" "}

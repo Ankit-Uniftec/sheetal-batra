@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { supabase } from "../../lib/supabaseClient";
+import { openPieceLabels } from "../../utils/pdfLazy";
 import { formatIndianNumber } from "../../utils/formatIndianNumber";
 import { buildCombos, comboLabel, rulesForPricing } from "../../utils/catalogue/designModel";
 import { priceOf } from "../../utils/catalogue/designPrice";
@@ -92,6 +93,17 @@ export default function CustomPiecesPanel({ productId, draft, sizes, canSave }) 
     try { await voidCustomPiece(p.id, reason.trim()); await reload(); } catch (e) { setError(e.message); } finally { setBusy(false); }
   };
 
+  // Its label: same 50 × 50 mm label as other pieces, code RAH-CP-M-001, MRP = its price.
+  const printLabel = async (p) => {
+    setError("");
+    try {
+      await openPieceLabels(
+        [{ code: p.code, product_id: p.product_id, colour: p.colour || "", size: p.size, mrp: p.price }],
+        { [p.product_id]: { name: `${draft.name} - ${[pieceChoiceText({ ...p, colour: "" }), "custom piece"].filter(Boolean).join(", ")}` } },
+      );
+    } catch (e) { setError(e.message || "The label could not be printed."); }
+  };
+
   const locName = (id) => locations.find((l) => l.id === id)?.name || "";
   const shown = state.pieces.filter((p) => showGone || p.status === "available" || p.status === "held");
 
@@ -119,6 +131,9 @@ export default function CustomPiecesPanel({ productId, draft, sizes, canSave }) 
                 <td>{locName(p.location_id) || "—"}</td>
                 <td>{STATUS[p.status] || p.status}{p.sold_order_no ? ` (${p.sold_order_no})` : ""}</td>
                 <td style={{ whiteSpace: "nowrap" }}>
+                  {(p.status === "available" || p.status === "held") && <>
+                    <button type="button" className="sr-btn" disabled={busy} onClick={() => printLabel(p)}>Label</button>{" "}
+                  </>}
                   {p.status === "available" && <>
                     <button type="button" className="sr-btn" disabled={busy} onClick={() => edit(p)}>Edit</button>{" "}
                     <button type="button" className="sr-btn" disabled={busy} onClick={() => remove(p)}>Remove</button>

@@ -14,6 +14,12 @@ import { checkB2bRole } from "../../utils/b2bRoleGuard";
 import ExtrasPopup from "../../components/ExtrasPopup";
 import { B2B_SIZE_OPTIONS, SIZE_CHART_US, resolveSizeChart, chartValueSet, measurementsForSize } from "../../utils/b2bSizeChart";
 import { isB2bStockOrder, clearB2bStockOrder, isB2bGifting } from "../../utils/b2bStockOrder";
+import { DesignPicker } from "../../components/DesignPicker";
+import { loadSellableDesigns } from "../../utils/catalogue/designData";
+import { loadCatalogueSettings } from "../../utils/catalogue/catalogueSettings";
+import { designLineFields, repriceDesignLine, designColour, isDesignLine } from "../../utils/catalogue/designOrderLine";
+import { hasDupatta } from "../../utils/catalogue/designPrice";
+import { NO_DUPATTA } from "../../utils/catalogue/designModel";
 
 /**
  * Session Storage Keys
@@ -164,6 +170,13 @@ export default function B2bProductForm() {
     // Products & Options
     const [products, setProducts] = useState([]);
     const [selectedProduct, setSelectedProduct] = useState(null);
+    // Release 40 (catalogue): new-style designs use the same option picker as
+    // the store form. B2B is made to order: no ready pieces or custom pieces
+    // here. The line price is the design's rule price (MRP); the vendor's
+    // markdown and collector code still apply on the next page, as before.
+    const [designs, setDesigns] = useState({});
+    const [catalogueSettings, setCatalogueSettings] = useState(null);
+    const [designChoice, setDesignChoice] = useState({ productId: null, colour: "", fabric: "", dupatta: "", extra: "" });
     const [colors, setColors] = useState([]);
     const [dupattaColors, setDupattaColors] = useState([]); // own list, names only
     const [tops, setTops] = useState([]);
@@ -337,7 +350,61 @@ export default function B2bProductForm() {
             setDupattaColors(data || []);
         });
         supabase.from("extras").select("name, price, sort_order").order("sort_order").then(({ data }) => setGlobalExtras(data || []));
+        Promise.all([loadSellableDesigns(), loadCatalogueSettings()]).then(([d, settings]) => {
+            setDesigns(d);
+            setCatalogueSettings(settings);
+            const extra = Object.values(d).map((x) => x.product);
+            if (extra.length) setProducts((prev) => {
+                const ids = new Set(prev.map((x) => String(x.id)));
+                const add = extra.filter((x) => !ids.has(String(x.id)));
+                return add.length ? [...prev, ...add].sort((a, b) => String(a.name || "").localeCompare(String(b.name || ""))) : prev;
+            });
+        }).catch((e) => console.warn("Designs not loaded:", e.message));
     }, []);
+
+    // ── Release 40: design option picker ──
+    const selectedDesign = selectedProduct ? designs[selectedProduct.id] || null : null;
+    const findNamedColour = (n) => colors.find((c) => String(c.name).toLowerCase() === String(n || "").toLowerCase()) || { name: n || "", hex: "" };
+    const applyDesignColour = (d, name) => {
+        const row = designColour(d, name);
+        const named = findNamedColour(name);
+        setSelectedTopColor(row?.top_color?.name ? row.top_color : named);
+        setSelectedBottomColor(row?.bottom_color?.name ? row.bottom_color : named);
+        setSelectedDupattaColor(row?.dupatta_color?.name || name || "");
+    };
+    const b2bSizeChart = (size, kids) => (kids ? KIDS_SIZE_CHART : activeAdultSizeChart)[size] || null;
+    const kidsPctFor = (size) => KIDS_DISCOUNT_PERCENT[size] || 0;
+    const currentDesignChoice = () => ({
+        colour: designChoice.colour || selectedTopColor?.name || "",
+        fabric: designChoice.fabric,
+        top: selectedTop,
+        bottom: selectedBottom,
+        dupatta: includesDupatta ? (designChoice.dupatta || "") : NO_DUPATTA,
+        extra: designChoice.extra,
+        size: selectedSize,
+    });
+    const currentDesignLine = () => (selectedDesign
+        ? designLineFields(selectedDesign, currentDesignChoice(), catalogueSettings, {
+            kidsPct: isKidsProduct ? kidsPctFor(selectedSize) : 0,
+            additionals: selectedAdditionals,
+            sizeChart: b2bSizeChart(selectedSize, isKidsProduct),
+            measurements,
+        })
+        : null);
+    const onDesignChange = (patch) => {
+        if (!selectedDesign || "ready" in patch) return;
+        if (patch.otherColour) { setDesignChoice((c) => ({ ...c, colour: "" })); return; }
+        setDesignChoice((c) => ({ ...c, ...patch }));
+        if (patch.colour !== undefined) applyDesignColour(selectedDesign, patch.colour);
+        if (patch.dupatta !== undefined) setIncludesDupatta(hasDupatta(patch.dupatta));
+    };
+    /** Design fields for a new line (none for an old product). */
+    const designFieldsForNewLine = () => {
+        const dl = currentDesignLine();
+        if (!dl) return {};
+        const colour = currentDesignChoice().colour;
+        return { ...dl, design_extra: designChoice.extra || null, color: findNamedColour(colour), ...(isStockOrder ? { price: 0 } : {}) };
+    };
 
     // Product change
     useEffect(() => {
@@ -391,6 +458,21 @@ export default function B2bProductForm() {
     };
 
     // Auto-fill size chart
+    // First open of a design: its first colour and first listed combination.
+    useEffect(() => {
+        if (!selectedDesign || isRestoredRef.current) return;
+        if (designChoice.productId === selectedProduct.id) return;
+        const d = selectedDesign;
+        const first = d.variations.find((v) => v.top === selectedProduct.default_top && v.bottom === selectedProduct.default_bottom) || d.variations[0] || {};
+        const colour = d.colours[0]?.colour || "";
+        setDesignChoice({ productId: selectedProduct.id, colour, fabric: first.fabric || "", dupatta: first.dupatta || "", extra: first.extra || "" });
+        if (first.top) setSelectedTop(first.top);
+        if (first.bottom) setSelectedBottom(first.bottom);
+        setIncludesDupatta(hasDupatta(first.dupatta));
+        if (colour) applyDesignColour(d, colour);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [selectedDesign, selectedProduct?.id, colors]);
+
     useEffect(() => {
         if (isRestoredRef.current || !selectedSize || !selectedProduct) return;
         // CUSTOM never auto-fills — the user enters every measurement.
@@ -461,6 +543,7 @@ export default function B2bProductForm() {
         // preview and every total consistent (the retail flow zeroes the same way
         // in ProductForm.js).
         if (isStockOrder) return 0;
+        if (selectedDesign) return currentDesignLine().price; // rules, kids % and customisations included
         let price = Number(selectedProduct.base_price || 0);
         // Kids discount
         if (isKidsProduct && selectedSize && KIDS_DISCOUNT_PERCENT[selectedSize]) {
@@ -472,7 +555,14 @@ export default function B2bProductForm() {
     };
     const toggleExpand = (id) => setExpandedRowIds(e => ({ ...e, [id]: !e[id] }));
     const handleDelete = (id) => setOrderItems(prev => prev.filter(it => it._id !== id));
-    const updateItem = (id, patch) => setOrderItems(prev => prev.map(it => it._id !== id ? it : { ...it, ...patch }));
+    // Release 40: a design line follows its rules when its garments, size or customisations change.
+    const updateItem = (id, patch) => setOrderItems(prev => prev.map((it) => {
+        if (it._id !== id) return it;
+        const next = { ...it, ...patch };
+        if (!isDesignLine(next) || !designs[next.design_id]) return next;
+        const repriced = repriceDesignLine(next, designs[next.design_id], catalogueSettings, kidsPctFor, b2bSizeChart);
+        return isStockOrder ? { ...repriced, price: 0 } : repriced;
+    }));
 
     // Edit-mode CUSTOM size: set the item's size to Custom and clear only its
     // chart-derived measurement values (keep anything entered manually).
@@ -551,6 +641,7 @@ export default function B2bProductForm() {
             extras: finalExtras, additionals: selectedAdditionals.filter(a => a.name?.trim()), size: selectedSize, quantity,
             price: getBasePrice(), measurements: getRelevantMeasurements(), image_url: selectedProduct.image_url, notes: comments, delivery_date: deliveryDate,
             isKids: isKidsProduct, category: isKidsProduct ? "Kids" : "Women",
+            ...designFieldsForNewLine(),
         }]);
         setSelectedProduct(null); setSelectedTop(""); setSelectedBottom(""); setSelectedTopColor({ name: "", hex: "" }); setSelectedBottomColor({ name: "", hex: "" }); setIncludesDupatta(false); setSelectedDupattaColor("");
         setSelectedExtra(""); setSelectedExtraColor({ name: "", hex: "" }); setSelectedExtrasWithColors([]); setSelectedAdditionals([{ name: "", price: "" }]);
@@ -601,6 +692,7 @@ export default function B2bProductForm() {
                 extras: finalExtras, additionals: selectedAdditionals.filter(a => a.name?.trim()), size: selectedSize, quantity,
                 price: getBasePrice(), measurements: getRelevantMeasurements(), image_url: selectedProduct.image_url, notes: comments, delivery_date: deliveryDate,
                 isKids: isKidsProduct, category: isKidsProduct ? "Kids" : "Women",
+                ...designFieldsForNewLine(),
             });
         }
         if (finalItems.length === 0) { showPopup({ title: "No Products", message: "Please add at least one product.", type: "warning" }); return; }
@@ -800,6 +892,18 @@ export default function B2bProductForm() {
                             </div>
                             <div className="qty-field"><label>Qty</label><div className="qty-controls"><button onClick={() => setQuantity(q => Math.max(1, q - 1))}>−</button><span>{quantity}</span><button onClick={() => setQuantity(q => q + 1)}>+</button></div></div>
                         </div>
+                        {selectedDesign && (
+                            <DesignPicker
+                                design={selectedDesign}
+                                choice={currentDesignChoice()}
+                                colourHex={(n) => findNamedColour(n).hex}
+                                onChange={onDesignChange}
+                                ready={false}
+                                readyHere={0}
+                                line={currentDesignLine()}
+                                showPiece={false}
+                            />
+                        )}
 
                         <div className="row">
                             <div className="field"><SearchableSelect options={toOptions(tops)} value={selectedTop} onChange={setSelectedTop} placeholder="Select Top" /></div>

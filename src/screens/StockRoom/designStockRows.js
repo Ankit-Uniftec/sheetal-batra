@@ -71,6 +71,7 @@ export function expandDesignCatalogue({ products = [], variants = [], designIds 
         sku_id: clean(v.sku) || p.sku_id,
         design_combo: true,
         design_product_id: p.id,
+        design_colour: colourName[String(v.colour_id)] || "",
         variation_id: v.id,
         sync_enabled: false,          // never pulled from / pushed to Shopify from the Stock Room
         is_custom_piece: false,
