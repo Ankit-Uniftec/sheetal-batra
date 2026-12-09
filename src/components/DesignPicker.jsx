@@ -98,7 +98,11 @@ export function DesignPicker({ design, choice, colourHex, onChange, ready, ready
           Ready piece ({readyHere} in stock)
         </button>
         <button type="button" style={chip(!ready)} onClick={() => onChange({ ready: false })}>Make to order</button>
-        {!line.listed_combination && <span style={{ fontSize: 12, color: "#e65100" }}>Not a listed combination: made to order, Custom ({line.advance_pct}% advance)</span>}
+        {line.payment_order_type === "Custom" && (
+          <span style={{ fontSize: 12, color: "#e65100" }} data-testid="design-custom-why">
+            Custom ({line.advance_pct}% advance, not returnable): {(line.custom_why || []).join(", ") || "not a standard option"}
+          </span>
+        )}
       </div>
 
       <div style={{ fontSize: 12, color: "#555", marginTop: 6 }}>

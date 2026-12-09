@@ -404,6 +404,8 @@ const defaultPickupForSa = () => {
 };
 
 const CUSTOM_SIZE = "Custom";
+/** The size chart row of a standard size (null for Custom or unknown sizes). */
+const sizeChartRow = (size, kids) => (kids ? KIDS_SIZE_CHART : SIZE_CHART_US)[size] || null;
 
 // Set of every numeric value that appears anywhere in the adult size chart —
 // used to recognise (and clear) chart-derived measurement values when the user
@@ -869,7 +871,7 @@ export default function ProductForm() {
         // A design line: name, price, advance and Standard/Custom follow the
         // new choice (catalogue step 4). Old lines keep the code below.
         if (isDesignLine(updated)) {
-          const repriced = repriceDesignLine(updated, designs[updated.design_id], catalogueSettings, kidsPctFor);
+          const repriced = repriceDesignLine(updated, designs[updated.design_id], catalogueSettings, kidsPctFor, sizeChartRow);
           repriced.order_type = getItemOrderType(repriced);
           return repriced;
         }
@@ -937,7 +939,7 @@ export default function ProductForm() {
       prev.map((it) => {
         if (it._id !== itemId) return it;
         const currentMeasurements = it.measurements || {};
-        return {
+        const next = {
           ...it,
           measurements: {
             ...currentMeasurements,
@@ -947,6 +949,13 @@ export default function ProductForm() {
             },
           },
         };
+        // A design line: a chart measurement changed from its size makes it Custom (9 Dec 2026).
+        if (isDesignLine(next)) {
+          const repriced = repriceDesignLine(next, designs[next.design_id], catalogueSettings, kidsPctFor, sizeChartRow);
+          repriced.order_type = getItemOrderType(repriced);
+          return repriced;
+        }
+        return next;
       })
     );
   };
@@ -2122,6 +2131,8 @@ export default function ProductForm() {
       kidsPct: isKidsProduct ? kidsPctFor(selectedSize) : 0,
       additionals: selectedAdditionals,
       ready: designReadyOn,
+      sizeChart: sizeChartRow(selectedSize, isKidsProduct),
+      measurements,
     })
     : null);
 

@@ -74,9 +74,25 @@ test("a combination that is switched off or not listed is Custom at 50%", () => 
   expect(other.price).toBe(43000); // starting price plus the dupatta rule
 });
 
-test("a colour the design does not have stays Standard (colour never counts)", () => {
+test("client rule 9 Dec: a colour the design does not have is Custom (price unchanged)", () => {
   const f = designLineFields(raha, { ...base, colour: "Old Rose", dupatta: "Light Dupatta" }, settings);
-  expect(f).toMatchObject({ payment_order_type: "Standard", design_colour_listed: false, price: 43000 });
+  expect(f).toMatchObject({ payment_order_type: "Custom", advance_pct: 50, design_colour_listed: false, price: 43000 });
+  expect(f.custom_why).toEqual(["Colour not in the design's list"]);
+});
+
+test("client rule 9 Dec: Custom size, or a chart measurement changed, is Custom", () => {
+  const { measurementsOffChart } = require("./designOrderLine");
+  const chartM = { Bust: 36, Waist: 30, Hip: 40 };
+  const std = designLineFields(raha, { ...base, dupatta: "Light Dupatta", size: "M" }, settings,
+    { sizeChart: chartM, measurements: { KurtaChogaKaftan: { Bust: 36, Waist: 30, Sleeve: 22 } } });
+  expect(std).toMatchObject({ payment_order_type: "Standard", custom_why: [] });
+  const changed = designLineFields(raha, { ...base, dupatta: "Light Dupatta", size: "M" }, settings,
+    { sizeChart: chartM, measurements: { KurtaChogaKaftan: { Bust: 37 } } });
+  expect(changed.custom_why).toEqual(["Measurements changed from the size chart"]);
+  const custom = designLineFields(raha, { ...base, dupatta: "Light Dupatta", size: "Custom" }, settings);
+  expect(custom).toMatchObject({ payment_order_type: "Custom", custom_why: ["Custom size"] });
+  expect(measurementsOffChart({ a: { Bust: "" } }, chartM)).toBe(false);
+  expect(measurementsOffChart({ a: { Bust: 40 } }, null)).toBe(false);
 });
 
 test("a customisation makes it Custom, kids % comes off the choice price, then customisations add", () => {
