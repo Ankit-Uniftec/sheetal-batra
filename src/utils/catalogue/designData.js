@@ -225,25 +225,50 @@ export async function loadSellableDesigns() {
     if (!showDraftDesigns()) q = q.not("is_draft", "is", true);
     const { data: products, error } = await q;
     if (error) { if (!isMissingTable(error) && !/is_design/.test(error.message || "")) console.warn("Designs not loaded:", error.message); return {}; }
-    if (!products?.length) return {};
-    const ids = products.map((p) => p.id);
-    const [colours, variations, rules, stock] = await Promise.all([
-      must("colours", supabase.from("design_colours").select("*").in("product_id", ids).eq("active", true).order("sort_order")),
-      must("combinations", supabase.from("design_variations").select("*").in("product_id", ids).eq("active", true)),
-      must("price rules", supabase.from("design_price_rules").select("*").in("product_id", ids).eq("active", true)),
-      must("stock", supabase.from("product_variants").select("id, product_id, variation_id, size, inventory, price").in("product_id", ids).not("variation_id", "is", null)),
-    ]);
-    const out = {};
-    products.forEach((p) => { out[p.id] = { product: p, colours: [], variations: [], rules: [], stock: [] }; });
-    colours.forEach((r) => out[r.product_id]?.colours.push(r));
-    variations.forEach((r) => out[r.product_id]?.variations.push(r));
-    rules.forEach((r) => out[r.product_id]?.rules.push(r));
-    stock.forEach((r) => out[r.product_id]?.stock.push(r));
-    return out;
+    return await assembleDesigns(products);
   } catch (e) {
     console.warn("Designs not loaded:", e.message);
     return {};
   }
+}
+
+/**
+ * Designs by product id, drafts and archived included (an order already
+ * placed must still open its design). Same shape as loadSellableDesigns().
+ */
+export async function loadDesignsByIds(ids) {
+  const want = [...new Set((ids || []).filter(Boolean).map(String))];
+  if (!want.length) return {};
+  if (process.env.REACT_APP_CATALOGUE_SAMPLE_DESIGN === "on") {
+    const sample = sampleDesigns();
+    return Object.fromEntries(Object.entries(sample).filter(([id]) => want.includes(id)));
+  }
+  try {
+    const { data: products, error } = await supabase.from("products").select("*").in("id", want).eq("is_design", true);
+    if (error) { console.warn("Designs not loaded:", error.message); return {}; }
+    return await assembleDesigns(products || []);
+  } catch (e) {
+    console.warn("Designs not loaded:", e.message);
+    return {};
+  }
+}
+
+async function assembleDesigns(products) {
+  if (!products?.length) return {};
+  const ids = products.map((p) => p.id);
+  const [colours, variations, rules, stock] = await Promise.all([
+    must("colours", supabase.from("design_colours").select("*").in("product_id", ids).eq("active", true).order("sort_order")),
+    must("combinations", supabase.from("design_variations").select("*").in("product_id", ids).eq("active", true)),
+    must("price rules", supabase.from("design_price_rules").select("*").in("product_id", ids).eq("active", true)),
+    must("stock", supabase.from("product_variants").select("id, product_id, variation_id, size, inventory, price").in("product_id", ids).not("variation_id", "is", null)),
+  ]);
+  const out = {};
+  products.forEach((p) => { out[p.id] = { product: p, colours: [], variations: [], rules: [], stock: [] }; });
+  colours.forEach((r) => out[r.product_id]?.colours.push(r));
+  variations.forEach((r) => out[r.product_id]?.variations.push(r));
+  rules.forEach((r) => out[r.product_id]?.rules.push(r));
+  stock.forEach((r) => out[r.product_id]?.stock.push(r));
+  return out;
 }
 
 /**

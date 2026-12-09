@@ -8,6 +8,11 @@ import { planPieceSync, previewMoney, pieceLock, planToRpcArgs } from "../utils/
 import "../screens/OrderHistory.css";
 import { MEASUREMENT_FIELDS, GROUP_DISPLAY_NAMES, TOP_GROUPS, BOTTOM_GROUPS } from "../utils/measurementChart";
 import { DELIVERY_CHOICES } from "../utils/stores";
+import { loadDesignsByIds } from "../utils/catalogue/designData";
+import { loadCatalogueSettings } from "../utils/catalogue/catalogueSettings";
+import { designChoiceLists, dupattaChangeLine, isDesignLine } from "../utils/catalogue/designOrderLine";
+import { hasDupatta } from "../utils/catalogue/designPrice";
+import { NO_DUPATTA } from "../utils/catalogue/designModel";
 
 // ============================================================
 // The order edit modal — lifted out of OrderHistory so every dashboard that
@@ -97,8 +102,22 @@ export default function EditOrderModal({
   const [pieceItems, setPieceItems] = useState(() => (order.items || []).map((it) => ({
     includes_dupatta: it.includes_dupatta === true,
     dupatta_color: colorName(it.dupatta_color),
+    // Release 40: a design line's dupatta is a choice (Without / Light / Heavy).
+    dupatta_type: it.includes_dupatta === true ? (it.dupatta_type || "") : NO_DUPATTA,
     extras: Array.isArray(it.extras) ? it.extras : [],
   })));
+  // Release 40 (catalogue step 5b): designs of the order's design lines.
+  const [designs, setDesigns] = useState({});
+  const [catalogueSettings, setCatalogueSettings] = useState(null);
+  useEffect(() => {
+    const ids = (order.items || []).filter(isDesignLine).map((it) => it.product_id);
+    if (!ids.length) return;
+    let alive = true;
+    Promise.all([loadDesignsByIds(ids), loadCatalogueSettings()]).then(([d, s]) => {
+      if (alive) { setDesigns(d); setCatalogueSettings(s); }
+    });
+    return () => { alive = false; };
+  }, [order.items]);
   const [pieceIdx, setPieceIdx] = useState(0);
   const [pieces, setPieces] = useState({ components: [], packedIds: new Set(), loaded: false, failed: false });
   const [extrasList, setExtrasList] = useState([]);
@@ -142,9 +161,26 @@ export default function EditOrderModal({
 
   // The items with the dupatta and extras edits applied. A dupatta colour left
   // alone keeps exactly what was stored.
-  const pieceDraftItems = useMemo(() => (order.items || []).map((it, i) => {
+  const { items: pieceDraftItems, errors: designErrors } = useMemo(() => {
+    const errors = {};
+    const items = (order.items || []).map((it, i) => {
     const p = pieceItems[i];
     if (!p) return it;
+    // A design line whose dupatta changed: name and price follow the rules
+    // (the database works the price out again when saving).
+    if (isDesignLine(it)) {
+      const before = it.includes_dupatta === true ? (it.dupatta_type || "") : NO_DUPATTA;
+      if (p.dupatta_type !== before) {
+        const r = dupattaChangeLine(it, p.dupatta_type, designs[it.product_id], catalogueSettings);
+        if (r.error) { errors[i] = r.error; return { ...it, extras: p.extras }; }
+        return {
+          ...r.line,
+          dupatta_color: !r.line.includes_dupatta ? null
+            : p.dupatta_color === colorName(it.dupatta_color) ? it.dupatta_color : (p.dupatta_color || null),
+          extras: p.extras,
+        };
+      }
+    }
     return {
       ...it,
       includes_dupatta: p.includes_dupatta,
@@ -153,7 +189,14 @@ export default function EditOrderModal({
         : p.dupatta_color === colorName(it.dupatta_color) ? it.dupatta_color : (p.dupatta_color || null),
       extras: p.extras,
     };
-  }), [order.items, pieceItems]);
+    });
+    return { items, errors };
+  }, [order.items, pieceItems, designs, catalogueSettings]);
+  const designErrorText = Object.values(designErrors)[0] || null;
+  // Design lines whose dupatta (and so price) changed: saved through
+  // edit_order_pieces even when no piece is added or removed (Light ↔ Heavy).
+  const designChanged = pieceDraftItems.some((it, i) => isDesignLine(it)
+    && (it.price !== order.items[i]?.price || it.dupatta_type !== order.items[i]?.dupatta_type));
 
   const piecePlan = useMemo(
     () => (pieceEditable && pieces.loaded
@@ -161,9 +204,10 @@ export default function EditOrderModal({
       : null),
     [pieceEditable, pieces, order, pieceDraftItems]
   );
-  const pieceChanged = !!piecePlan?.changed;
+  const pieceChanged = !!piecePlan?.changed || (designChanged && !!piecePlan);
   const pieceMoney = previewMoney(order, pieceDraftItems);
-  const pieceProblem = !pieceChanged && !piecePlan?.blocked.length ? null
+  const pieceProblem = designErrorText ? designErrorText
+    : !pieceChanged && !piecePlan?.blocked.length ? null
     : piecePlan.blocked.length ? piecePlan.blocked.map((b) => `${b.barcode} ${b.why}`).join(". ")
     : pieceMoney.belowPaid ? `The new total would be below the ₹${Number(order.total_paid || 0).toLocaleString("en-IN")} already paid.`
     : null;
@@ -176,10 +220,27 @@ export default function EditOrderModal({
     }));
   };
 
-  const handleSave = async () => {
+  const handleSave = async (confirmed = false) => {
     const trimmedReason = reason.trim();
     if (needReason && !trimmedReason) return;
     if (pieceProblem) return;
+    // Release 40: a dupatta change on a design line changes the price. Ask
+    // first (client decision, 8 Dec 2026).
+    if (designChanged && pieceMoney.delta !== 0 && !confirmed) {
+      const inr = (n) => `₹${Number(n || 0).toLocaleString("en-IN")}`;
+      showPopup({
+        type: "confirm",
+        title: "Change the price?",
+        message: `The dupatta change ${pieceMoney.delta > 0 ? "adds" : "takes off"} ${inr(Math.abs(pieceMoney.delta))}. `
+          + `Order total ${inr(pieceMoney.oldTotal)} → ${inr(pieceMoney.newTotal)}, balance to pay ${inr(pieceMoney.newDue)}. `
+          + "The difference is charged in full (no discount).",
+        confirmText: "Yes, change the price",
+        cancelText: "No, go back",
+        showCancel: true,
+        onConfirm: () => handleSave(true),
+      });
+      return;
+    }
     const blocked = recheck?.(order);
     if (blocked) {
       showPopup({ type: "error", title: "Can't edit this order", message: blocked, confirmText: "OK" });
@@ -456,6 +517,37 @@ export default function EditOrderModal({
                     </div>
                   )}
 
+                  {isDesignLine(order.items?.[pieceIdx]) ? (
+                  <div className="oh-modal-row">
+                    <div className="oh-modal-field">
+                      <label>Dupatta {dupattaLock ? `(locked: ${dupattaLock})` : ""}</label>
+                      <select
+                        value={activePiece.dupatta_type}
+                        disabled={!!dupattaLock || !designs[order.items[pieceIdx].product_id]}
+                        onChange={(e) => changePieceItem({ dupatta_type: e.target.value, includes_dupatta: hasDupatta(e.target.value) })}
+                      >
+                        {(designs[order.items[pieceIdx].product_id]
+                          ? designChoiceLists(designs[order.items[pieceIdx].product_id]).dupattas
+                          : [activePiece.dupatta_type || NO_DUPATTA]
+                        ).map((d) => <option key={d} value={d}>{d}</option>)}
+                      </select>
+                    </div>
+                    <div className="oh-modal-field">
+                      <label>Dupatta Color</label>
+                      <select
+                        value={activePiece.dupatta_color}
+                        disabled={!activePiece.includes_dupatta}
+                        onChange={(e) => changePieceItem({ dupatta_color: e.target.value })}
+                      >
+                        <option value="">Select Color</option>
+                        {activePiece.dupatta_color && !dupattaColors.includes(activePiece.dupatta_color) && (
+                          <option value={activePiece.dupatta_color}>{activePiece.dupatta_color}</option>
+                        )}
+                        {dupattaColors.map((c) => <option key={c} value={c}>{c}</option>)}
+                      </select>
+                    </div>
+                  </div>
+                  ) : (
                   <div className="oh-modal-row">
                     <div className="oh-modal-field">
                       <label style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -484,6 +576,7 @@ export default function EditOrderModal({
                       </select>
                     </div>
                   </div>
+                  )}
 
                   <div className="oh-modal-field full" style={{ marginTop: '10px' }}>
                     <label>Extras</label>
@@ -539,6 +632,7 @@ export default function EditOrderModal({
                       {piecePlan.add.length > 0 && <div>Adds: {piecePlan.add.map((a) => a.barcode).join(", ")}</div>}
                       {piecePlan.remove.length > 0 && <div>Removes: {piecePlan.remove.map((c) => c.barcode).join(", ")}</div>}
                       {piecePlan.relabel.length > 0 && <div>Renames: {piecePlan.relabel.map((r) => r.label).join(", ")}</div>}
+                      {designChanged && <div>Dupatta changed: the price follows the design's price rules.</div>}
                       {pieceMoney.delta !== 0 && (
                         <div>Total: ₹{pieceMoney.oldTotal.toLocaleString("en-IN")} → ₹{pieceMoney.newTotal.toLocaleString("en-IN")} (balance ₹{pieceMoney.newDue.toLocaleString("en-IN")})</div>
                       )}
@@ -582,7 +676,7 @@ export default function EditOrderModal({
           <button className="oh-modal-btn cancel" onClick={onClose}>Cancel</button>
           <button
             className="oh-modal-btn save"
-            onClick={handleSave}
+            onClick={() => handleSave()}
             disabled={saving || !!pieceProblem || (needReason && !reason.trim())}
             title={needReason && !reason.trim() ? "Enter a reason for the edit first" : undefined}
           >

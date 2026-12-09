@@ -147,3 +147,45 @@ export function repriceDesignLine(line, design, settings, kidsPctFor = () => 0) 
   });
   return { ...line, ...fields };
 }
+
+/**
+ * Step 5b: the dupatta of a design line changed on a PLACED order (client
+ * decision, 8 Dec 2026: the price follows the rules, after the user confirms).
+ *
+ * The line's saved price moves by the rule difference only (new choice minus
+ * old choice, today's rules), so anything else in it (customisations, a
+ * customisation price) stays as sold. The database does the same sum again
+ * (edit_order_pieces, r40_04) and its result is what is saved.
+ *
+ * Refused (error text) for a ready piece (it left stock with its dupatta) and
+ * for a kids line (the kids % is applied in the order form only).
+ *
+ * @returns {{ line?: Object, unitDelta?: number, error?: string }}
+ */
+export function dupattaChangeLine(oldLine, newDupatta, design, settings) {
+  if (!isDesignLine(oldLine) || !design) return { error: "This design could not be read, so its dupatta can't be changed here." };
+  if (oldLine.fulfilment === "ready") return { error: "A ready piece left stock with its dupatta. Cancel and order it again instead." };
+  if (oldLine.isKids) return { error: "A kids piece's dupatta can't be changed here (the kids % is worked out in the order form)." };
+  const before = choiceOfLine(oldLine);
+  const after = { ...before, dupatta: hasDupatta(newDupatta) ? newDupatta : NO_DUPATTA };
+  const p = design.product || {};
+  const at = (choice) => priceOf({ basePrice: p.base_price, baseExempt: p.discount_exempt_amount, rules: rulesFromRows(design.rules) }, choice);
+  const pOld = at(before);
+  const pNew = at(after);
+  const unitDelta = Math.round(pNew.price - pOld.price);
+  const fields = designLineFields(design, after, settings, { additionals: oldLine.additionals });
+  return {
+    unitDelta,
+    line: {
+      ...oldLine,
+      ...fields,
+      fulfilment: oldLine.fulfilment || "make",
+      includes_dupatta: hasDupatta(newDupatta),
+      dupatta_type: hasDupatta(newDupatta) ? norm(newDupatta) : null,
+      dupatta_color: hasDupatta(newDupatta) ? oldLine.dupatta_color : null,
+      price: Math.round((Number(oldLine.price) || 0) + unitDelta),
+      discount_exempt: Math.round(pNew.discountExempt || 0),
+      price_parts: pNew.parts,
+    },
+  };
+}
