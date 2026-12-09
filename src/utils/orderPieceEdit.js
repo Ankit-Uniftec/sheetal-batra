@@ -105,10 +105,24 @@ export function planPieceSync(order, newItems, components, packedIds) {
  * full price moves. A 0-total order (free, stock, gift) stays at 0.
  * @returns {{ delta: number, oldTotal: number, newTotal: number, newDue: number, belowPaid: boolean }}
  */
+/**
+ * Release 40: price moves of new-style design lines (a dupatta change reprices
+ * the line by the rules; see dupattaChangeLine). Old lines never count here.
+ */
+export const designLinesDelta = (oldItems, newItems) =>
+  (newItems || []).reduce((sum, it, i) => {
+    const old = (oldItems || [])[i];
+    if (it?.is_design !== true || !old || String(old.product_id) !== String(it.product_id)) return sum;
+    const qty = Math.max(1, Number(it.quantity) || 1);
+    return sum + ((Number(it.price) || 0) - (Number(old.price) || 0)) * qty;
+  }, 0);
+
 export function previewMoney(order, newItems) {
   const oldTotal = Number(order?.net_total ?? order?.grand_total_after_discount ?? order?.grand_total ?? 0);
   const paid = Number(order?.total_paid) || 0;
-  const delta = Number(order?.grand_total) > 0 ? extrasTotal(newItems) - extrasTotal(order?.items) : 0;
+  const delta = Number(order?.grand_total) > 0
+    ? extrasTotal(newItems) - extrasTotal(order?.items) + designLinesDelta(order?.items, newItems)
+    : 0;
   const newTotal = oldTotal + delta;
   return {
     delta,

@@ -21,6 +21,7 @@ import { changeShopifyStock } from "../utils/shopifyInventory";
 import useStockHoldKeepAlive from "../hooks/useStockHoldKeepAlive";
 import { sellStockPieces, writeHeldCodes } from "../utils/stockPieces";
 import { shortReadyLines } from "../utils/catalogue/designData";
+import { stockActionFor, moveDesignReadyStock } from "../utils/orderStock";
 
 // Auto Signature Logo URL
 const AUTO_SIGNATURE_URL = "https://qlqvchcvuwjnfranqcmx.supabase.co/storage/v1/object/public/signature/logo.png";
@@ -878,6 +879,15 @@ export default function ReviewDetail() {
         }
 
         const quantityOrdered = item.quantity || 1;
+
+        // Release 40: a new-style design line lowers only a ready piece (its
+        // exact combination and size); made to order lowers nothing.
+        const action = stockActionFor(item);
+        if (action.kind === "none") continue;
+        if (action.kind === "design-ready") {
+          await moveDesignReadyStock(item, -1, { source: "order-placed", orderNo: insertedOrder?.order_no });
+          continue;
+        }
 
         if (item.sync_enabled) {
           // Sync product logic

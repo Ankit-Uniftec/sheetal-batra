@@ -1,6 +1,7 @@
 import { supabase } from "../lib/supabaseClient";
 import { getOrderChannelKey } from "./barcodeService";
 import { changeShopifyStock } from "./shopifyInventory";
+import { stockActionFor, moveDesignReadyStock } from "./orderStock";
 
 // ============================================================
 // Restore the inventory an order reserved at placement, when it is
@@ -32,6 +33,15 @@ export async function restoreOrderInventory(order) {
         for (const item of order.items) {
             if (!item?.product_id) continue;
             const qty = item.quantity || 1;
+
+            // Release 40: a design line gives back only a ready piece (its
+            // exact combination and size); made to order took nothing.
+            const action = stockActionFor(item);
+            if (action.kind === "none") continue;
+            if (action.kind === "design-ready") {
+                await moveDesignReadyStock(item, +1, { source: "order-cancelled", orderNo: order.order_no });
+                continue;
+            }
 
             if (item.sync_enabled) {
                 // LXRTS / Shopify-synced — variant-level inventory.

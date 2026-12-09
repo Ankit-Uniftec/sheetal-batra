@@ -31,3 +31,13 @@ test("only ALL-LXRTS orders are hidden; mixed orders stay (their other products 
   expect(isLxrtsLine({ product_name: "Zaniab - Daisy Ivory Kurta Set (LXRTS)" })).toBe(true);
   expect(isLxrtsLine({ product_name: "Light Silk Organza Dupatta" })).toBe(false);
 });
+
+test("Release 40: a design line's own ready / make mark wins over the name", () => {
+  const { isLxrtsLine, isAllLxrtsOrder, hasLxrtsProduct } = require("./lxrtsProduct.mjs");
+  expect(isLxrtsLine({ product_name: "Raha - Emerald Velvet Long Kurta", fulfilment: "ready" })).toBe(true);
+  expect(isLxrtsLine({ product_name: "Raha - Emerald Velvet Long Kurta", fulfilment: "make" })).toBe(false);
+  expect(isLxrtsLine({ product_name: "Odd name (LXRTS)", fulfilment: "make" })).toBe(false);
+  expect(isAllLxrtsOrder({ items: [{ product_name: "Raha", fulfilment: "ready" }, { product_name: "Mohsina (LXRTS)" }] })).toBe(true);
+  expect(isAllLxrtsOrder({ items: [{ product_name: "Raha", fulfilment: "ready" }, { product_name: "Raha", fulfilment: "make" }] })).toBe(false);
+  expect(hasLxrtsProduct({ items: [{ product_name: "Raha", fulfilment: "ready" }] })).toBe(true);
+});

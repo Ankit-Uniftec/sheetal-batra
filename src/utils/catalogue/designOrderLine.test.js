@@ -123,3 +123,31 @@ test("cart change: a ready piece moved to a size with no stock becomes made to o
   expect(repriceDesignLine({ ...line, size: "L" }, raha, settings).fulfilment).toBe("make");
   expect(choiceOfLine({ ...line, size: "L" })).toMatchObject({ dupatta: "Light Dupatta", size: "L", colour: "Emerald" });
 });
+
+describe("dupatta changed on a placed order (step 5b)", () => {
+  const { dupattaChangeLine } = require("./designOrderLine");
+  const placed = (dupatta, extra = {}) => ({
+    ...designLineFields(raha, { ...base, dupatta }, settings), top: "Long Kurta", bottom: "Palazzo", size: "M",
+    includes_dupatta: dupatta !== "Without Dupatta", dupatta_color: "Emerald Green", color: { name: "Emerald Green" }, quantity: 1, ...extra,
+  });
+  test("Light to Heavy moves the saved price by the rule difference", () => {
+    const r = dupattaChangeLine(placed("Light Dupatta"), "Heavy Dupatta", raha, settings);
+    expect(r.unitDelta).toBe(10000);
+    expect(r.line).toMatchObject({ price: 53000, dupatta_type: "Heavy Dupatta", includes_dupatta: true, discount_exempt: 2000 });
+    expect(r.line.product_name).toBe("Raha - Emerald Velvet Long Kurta with Palazzo and Heavy Dupatta");
+  });
+  test("removing the dupatta lowers the price and clears its colour", () => {
+    const r = dupattaChangeLine(placed("Heavy Dupatta"), "Without Dupatta", raha, settings);
+    expect(r.unitDelta).toBe(-15500);
+    expect(r.line).toMatchObject({ price: 37500, dupatta_type: null, includes_dupatta: false, dupatta_color: null });
+  });
+  test("whatever else was sold in the price stays (customisation price)", () => {
+    const r = dupattaChangeLine(placed("Light Dupatta", { price: 45000, customisation_price: 2000 }), "Heavy Dupatta", raha, settings);
+    expect(r.line.price).toBe(55000);
+  });
+  test("ready pieces and kids lines are refused", () => {
+    expect(dupattaChangeLine(placed("Light Dupatta", { fulfilment: "ready" }), "Heavy Dupatta", raha, settings).error).toMatch(/ready piece/);
+    expect(dupattaChangeLine(placed("Light Dupatta", { isKids: true }), "Heavy Dupatta", raha, settings).error).toMatch(/kids/);
+    expect(dupattaChangeLine({ product_id: 5 }, "Heavy Dupatta", raha, settings).error).toBeTruthy();
+  });
+});

@@ -146,3 +146,13 @@ test("the database arguments carry ids and new pieces", () => {
   expect(args.p_remove).toEqual([dup.id]);
   expect(args.p_add[0]).toMatchObject({ barcode: `${ROOT}-EX1`, component_type: "extra", item_index: 0, extra_index: 0 });
 });
+
+test("Release 40: a design line's new price moves the order total (old lines never do)", () => {
+  const { previewMoney, designLinesDelta } = require("./orderPieceEdit");
+  const order = { grand_total: 43000, net_total: 43000, total_paid: 10750,
+    items: [{ product_id: "d", is_design: true, price: 43000, quantity: 1 }, { product_id: 7, price: 5000 }] };
+  const items = [{ ...order.items[0], price: 53000 }, { ...order.items[1], price: 9000 }];
+  expect(designLinesDelta(order.items, items)).toBe(10000);
+  expect(previewMoney(order, items)).toMatchObject({ delta: 10000, newTotal: 53000, newDue: 42250 });
+  expect(previewMoney({ ...order, grand_total: 0 }, items).delta).toBe(0); // free orders stay free
+});

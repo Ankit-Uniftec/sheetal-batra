@@ -13,9 +13,10 @@ import { isAllLxrtsOrder } from "./lxrtsProduct.mjs";
 const MAX = 8;
 const idx = [...Array(MAX).keys()];
 const SELECT = ["id", `extra:items->${MAX}->>product_name`]
-  .concat(idx.flatMap((i) => [`n${i}:items->${i}->>product_name`, `c${i}:items->${i}->>is_charge`]))
+  .concat(idx.flatMap((i) => [`n${i}:items->${i}->>product_name`, `c${i}:items->${i}->>is_charge`, `f${i}:items->${i}->>fulfilment`]))
   .join(",");
-const ANY_LXRTS = idx.map((i) => `items->${i}->>product_name.ilike.*lxrts*`).join(",");
+// Release 40: a design line marked fulfilment "ready" counts too (isLxrtsLine).
+const ANY_LXRTS = idx.flatMap((i) => [`items->${i}->>product_name.ilike.*lxrts*`, `items->${i}->>fulfilment.eq.ready`]).join(",");
 
 export async function fetchAllLxrtsOrderIds() {
   const { data, error } = await fetchAllRows("orders", (q) => q.select(SELECT).or(ANY_LXRTS));
@@ -25,7 +26,7 @@ export async function fetchAllLxrtsOrderIds() {
     if (r.extra != null) continue; // more lines than we read — keep it visible
     const items = idx
       .filter((i) => r[`n${i}`] != null)
-      .map((i) => ({ product_name: r[`n${i}`], is_charge: r[`c${i}`] === "true" }));
+      .map((i) => ({ product_name: r[`n${i}`], is_charge: r[`c${i}`] === "true", fulfilment: r[`f${i}`] || undefined }));
     if (isAllLxrtsOrder({ items })) ids.add(r.id);
   }
   return ids;
