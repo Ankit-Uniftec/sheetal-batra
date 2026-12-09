@@ -13,7 +13,7 @@ import ComponentStageBadge from "../../components/ComponentStageBadge";
 import EditOrderModal from "../../components/EditOrderModal";
 import CancelOrderModal from "../../components/CancelOrderModal";
 import { enrichComponentsWithMovements } from "../../utils/barcodeService";
-import { downloadCustomerPdf, downloadWarehousePdf } from "../../utils/pdfLazy";
+import { downloadCustomerPdf, downloadWarehousePdf, PDF_STALE_MESSAGE } from "../../utils/pdfLazy";
 import { usePeriodFilter, periodLabel, PERIOD_OPTIONS } from "../../components/PeriodFilter";
 import { loadLedger, loadSales, loadStockOrders, loadStockRoomCatalogue } from "../StockRoom/stockRoomData";
 import Logo from "../../images/logo.png";
@@ -200,7 +200,7 @@ export default function CommsDashboard() {
       } else await downloadCustomerPdf(order);
     } catch (err) {
       console.error("PDF failed:", err);
-      showPopup({ title: "PDF Not Opened", message: "The PDF could not be opened. Please try again.", type: "error", confirmText: "Ok" });
+      showPopup({ title: "PDF Not Opened", message: err?.message === PDF_STALE_MESSAGE ? PDF_STALE_MESSAGE : "The PDF could not be opened. Please try again.", type: "error", confirmText: "Ok" });
     } finally { setPdfBusy(null); }
   };
   const openJourney = (order) => {

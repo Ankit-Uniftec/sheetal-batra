@@ -255,7 +255,7 @@ export default function GMDashboard() {
       else await downloadCustomerPdf(order);
     } catch (err) {
       console.error("PDF generation failed:", err);
-      showPopup({ title: "PDF Not Created", message: "The PDF could not be made. Please try again.", type: "error", confirmText: "Ok" });
+      showPopup({ title: "PDF Not Created", message: err?.message || "The PDF could not be made. Please try again.", type: "error", confirmText: "Ok" });
     } finally { setPdfBusy(null); }
   };
 
