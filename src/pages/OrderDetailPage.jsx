@@ -14,6 +14,7 @@ import { NOTIFICATION_TYPES, sendNotification } from "../utils/notificationServi
 import { sendWhatsApp, WA_TEMPLATES } from "../utils/whatsappService";
 import AlterationModal from "../components/AlterationModal";
 import PaymentProofsPanel from "../components/PaymentProofsPanel";
+import { measurementsText } from "../utils/catalogue/customPieces";
 
 // Time calculation helpers
 const getHoursSinceDelivery = (deliveredAt) => {
@@ -626,6 +627,14 @@ export default function OrderDetailPage() {
                               </span>
                             ))}
                           </div>
+                        </div>
+                      )}
+
+                      {/* Release 40: a custom piece from stock */}
+                      {item.custom_piece_id && (
+                        <div className="odp-product-notes">
+                          <label>Custom piece {item.custom_piece_code} (from stock, sold as-is):</label>
+                          <p>{item.customised}{measurementsText(item.piece_measurements) ? ` · ${measurementsText(item.piece_measurements)}` : ""}</p>
                         </div>
                       )}
 

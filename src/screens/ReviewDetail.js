@@ -21,6 +21,7 @@ import { changeShopifyStock } from "../utils/shopifyInventory";
 import useStockHoldKeepAlive from "../hooks/useStockHoldKeepAlive";
 import { sellStockPieces, writeHeldCodes } from "../utils/stockPieces";
 import { shortReadyLines } from "../utils/catalogue/designData";
+import { holdCustomPiece, sellCustomPieces, writeCustomHolds } from "../utils/catalogue/customPieces";
 import { stockActionFor, moveDesignReadyStock } from "../utils/orderStock";
 
 // Auto Signature Logo URL
@@ -544,6 +545,20 @@ export default function ReviewDetail() {
       ), { userFacing: true });
     }
 
+    // Release 40 (plan 14.4): every custom piece on the order must still be
+    // held for this SA (holding again extends it). If one has been taken, stop
+    // before an order number is made.
+    const customIds = (normalizedOrder.items || order.items || []).map((it) => it.custom_piece_id).filter(Boolean);
+    for (const it of (normalizedOrder.items || order.items || []).filter((x) => x.custom_piece_id)) {
+      try {
+        await holdCustomPiece(it.custom_piece_id, JSON.parse(sessionStorage.getItem("currentSalesperson") || "{}").name);
+      } catch (e) {
+        throw Object.assign(new Error(
+          `Custom piece ${it.custom_piece_code || ""} is no longer available (${e.message}). Please go back and remove it. This order was not saved.`
+        ), { userFacing: true });
+      }
+    }
+
     setLoadingMessage("Generating invoice PDFs...");
 
     // 3️⃣ GENERATE ORDER NUMBER
@@ -861,6 +876,18 @@ export default function ReviewDetail() {
       // The credit happens once, on completion, via the stock_receipts ledger in
       // db/barcode_system/v2/71_stock_order_receipts.sql.
       const items = (isStockOrder ? [] : normalizedOrder.items || order.items || []);
+
+      // Release 40: custom pieces from stock are sold (they were held above).
+      if (customIds.length) {
+        try {
+          const sold = await sellCustomPieces(customIds, insertedOrder?.order_no);
+          const notSold = (sold || []).filter((r) => r.result !== "sold");
+          if (notSold.length) console.warn("Custom pieces not marked sold:", notSold);
+        } catch (e) {
+          console.warn("Custom pieces not marked sold:", e.message);
+        }
+        writeCustomHolds([]);
+      }
 
       // Release 35: scanned pieces become sold. A piece whose hold already
       // lowered the stock (Shopify for LXRTS, products.inventory for a custom

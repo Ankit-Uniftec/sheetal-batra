@@ -170,6 +170,8 @@ export const choiceOfLine = (line) => ({
  */
 export function repriceDesignLine(line, design, settings, kidsPctFor = () => 0, sizeChartFor = () => null) {
   if (!isDesignLine(line) || !design) return line;
+  // A custom piece from stock is sold as-is at its own price: never repriced.
+  if (line.custom_piece_id) return line;
   const choice = choiceOfLine(line);
   const wasReady = line.fulfilment === "ready";
   const fields = designLineFields(design, choice, settings, {
@@ -198,6 +200,7 @@ export function repriceDesignLine(line, design, settings, kidsPctFor = () => 0, 
  */
 export function dupattaChangeLine(oldLine, newDupatta, design, settings) {
   if (!isDesignLine(oldLine) || !design) return { error: "This design could not be read, so its dupatta can't be changed here." };
+  if (oldLine.custom_piece_id) return { error: "A custom piece is sold as-is: its dupatta can't be changed." };
   if (oldLine.fulfilment === "ready") return { error: "A ready piece left stock with its dupatta. Cancel and order it again instead." };
   if (oldLine.isKids) return { error: "A kids piece's dupatta can't be changed here (the kids % is worked out in the order form)." };
   const before = choiceOfLine(oldLine);

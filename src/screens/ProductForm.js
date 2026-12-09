@@ -26,6 +26,12 @@ import CameraScanner, { prefersCamera } from "../components/CameraScanner";
 import { GARMENT_GROUP, GROUP_DISPLAY_NAMES, ALL_GROUP_DISPLAY_NAMES, MEASUREMENT_FIELDS, CLIENT_TOPS, CLIENT_BOTTOMS, mergeOptions } from "../utils/measurementChart";
 import { DELIVERY_CHOICES, storeByName } from "../utils/stores";
 import { DesignPicker, DesignLineEditor } from "../components/DesignPicker";
+import DesignStockPopup from "../components/DesignStockPopup";
+import { loadDesignStockNow } from "../utils/catalogue/designData";
+import { advancePctFor } from "../utils/catalogue/designPrice";
+import {
+  customPieceLineFields, holdCustomPiece, releaseCustomPiece, readCustomHolds, writeCustomHolds, pieceChoiceText, measurementsText,
+} from "../utils/catalogue/customPieces";
 import { loadSellableDesigns } from "../utils/catalogue/designData";
 import { loadCatalogueSettings } from "../utils/catalogue/catalogueSettings";
 import { designLineFields, isDesignLine, repriceDesignLine, readyCount, designColour } from "../utils/catalogue/designOrderLine";
@@ -554,6 +560,12 @@ export default function ProductForm() {
   const [catalogueSettings, setCatalogueSettings] = useState(null);
   const [designChoice, setDesignChoice] = useState({ productId: null, colour: "", fabric: "", dupatta: "", extra: "" });
   const [designReady, setDesignReady] = useState(false);
+  // Release 40 (plan 14.4): what the picked design has in stock right now, and
+  // the custom piece chosen from it (held for this order; sold as-is).
+  const [stockPopup, setStockPopup] = useState(null); // { productId, stock, pieces }
+  const [customPiece, setCustomPiece] = useState(null);
+  const [stockBusy, setStockBusy] = useState(false);
+  const [stockLocations, setStockLocations] = useState([]);
   const selectedDesign = selectedProduct ? designs[selectedProduct.id] || null : null;
 
   const [modeOfDelivery, setModeOfDelivery] = useState(isStockOrder ? "WH Delhi" : defaultPickupForSa());
@@ -670,6 +682,11 @@ export default function ProductForm() {
     // Release 35: removing a scanned line puts the piece back on sale.
     const gone = orderItems.find((it) => it._id === id);
     if (gone?.stock_piece_code && gone.stock_piece_kind !== "mto") releaseStockPiece(gone.stock_piece_code).catch(() => null);
+    // Release 40: a custom piece from stock goes back on sale.
+    if (gone?.custom_piece_id) {
+      releaseCustomPiece(gone.custom_piece_id);
+      writeCustomHolds(readCustomHolds().filter((x) => x !== gone.custom_piece_id));
+    }
     setOrderItems((prev) => prev.filter((it) => it._id !== id));
   };
 
@@ -1136,6 +1153,7 @@ export default function ProductForm() {
         if (draftData.selectedDupattaColor !== undefined) setSelectedDupattaColor(draftData.selectedDupattaColor);
         if (draftData.designChoice) setDesignChoice(draftData.designChoice);
         if (draftData.designReady !== undefined) setDesignReady(!!draftData.designReady);
+        if (draftData.customPiece !== undefined) setCustomPiece(draftData.customPiece || null);
 
         // Size & Quantity
         if (draftData.selectedSize) setSelectedSize(draftData.selectedSize);
@@ -1230,6 +1248,7 @@ export default function ProductForm() {
         if (data.selectedDupattaColor !== undefined) setSelectedDupattaColor(data.selectedDupattaColor);
         if (data.designChoice) setDesignChoice(data.designChoice);
         if (data.designReady !== undefined) setDesignReady(!!data.designReady);
+        if (data.customPiece !== undefined) setCustomPiece(data.customPiece || null);
 
         // Size & Quantity
         if (data.selectedSize) setSelectedSize(data.selectedSize);
@@ -1302,6 +1321,7 @@ export default function ProductForm() {
       selectedDupattaColor,
       designChoice,
       designReady,
+      customPiece,
       selectedSize,
       quantity,
       measurements,
@@ -1348,6 +1368,7 @@ export default function ProductForm() {
     selectedDupattaColor,
     designChoice,
     designReady,
+    customPiece,
     selectedSize,
     quantity,
     measurements,
@@ -2126,7 +2147,10 @@ export default function ProductForm() {
   const designReadyOn = !!selectedDesign && designReady && designReadyHere > 0 && !designReadyLock && selectedSize !== CUSTOM_SIZE;
 
   /** designLineFields() for the current choice, or null for an old product. */
-  const currentDesignLine = () => (selectedDesign
+  const activeCustomPiece = customPiece && selectedProduct && customPiece.product_id === selectedProduct.id ? customPiece : null;
+  const currentDesignLine = () => (selectedDesign && activeCustomPiece
+    ? customPieceLineFields(activeCustomPiece, selectedDesign, advancePctFor(selectedDesign.product, catalogueSettings, false))
+    : selectedDesign
     ? designLineFields(selectedDesign, currentDesignChoice(), catalogueSettings, {
       kidsPct: isKidsProduct ? kidsPctFor(selectedSize) : 0,
       additionals: selectedAdditionals,
@@ -2140,6 +2164,88 @@ export default function ProductForm() {
   useEffect(() => {
     if (designReady && !designReadyOn) setDesignReady(false);
   }, [designReady, designReadyOn]);
+
+  // ── Release 40 (plan 14.4): "<design> in stock" ──
+  // Read fresh each time a design is picked, so stock recorded in the Stock
+  // Room shows up straight away. Not on a restored draft (Back / reload).
+  useEffect(() => {
+    if (!selectedDesign || isRestoredRef.current) return;
+    const pid = selectedProduct.id;
+    let alive = true;
+    loadDesignStockNow(pid).then(({ stock, pieces }) => {
+      if (!alive) return;
+      setDesigns((prev) => (prev[pid] ? { ...prev, [pid]: { ...prev[pid], stock } } : prev));
+      const mine = new Set(readCustomHolds());
+      const free = pieces.filter((x) => !mine.has(x.id) && !orderItems.some((it) => it.custom_piece_id === x.id));
+      if (stock.length || free.length) setStockPopup({ productId: pid, stock, pieces: free });
+    });
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedProduct?.id, !!selectedDesign]);
+
+  // A custom piece chosen but not added goes back on sale when the design changes.
+  useEffect(() => {
+    if (customPiece && customPiece.product_id !== selectedProduct?.id) {
+      releaseCustomPiece(customPiece.id);
+      writeCustomHolds(readCustomHolds().filter((x) => x !== customPiece.id));
+      setCustomPiece(null);
+    }
+  }, [customPiece, selectedProduct?.id]);
+
+  useEffect(() => {
+    supabase.from("stock_room_location").select("id, name").then(({ data }) => setStockLocations(data || []));
+  }, []);
+
+  /** Fill the form with a combination and size from the popup. */
+  const applyStockChoice = (choice, size) => {
+    const d = selectedDesign;
+    const colour = choice.colour || designChoice.colour || d.colours[0]?.colour || "";
+    setDesignChoice({ productId: selectedProduct.id, colour, fabric: choice.fabric || "", dupatta: choice.dupatta || "", extra: choice.extra || "" });
+    if (choice.top) setSelectedTop(choice.top);
+    if (choice.bottom) setSelectedBottom(choice.bottom);
+    setIncludesDupatta(hasDupatta(choice.dupatta));
+    if (colour) applyDesignColour(d, colour);
+    setSelectedSize(size);
+  };
+  const pickStandardStock = (group, size) => {
+    applyStockChoice({ ...group.variation, colour: group.colour }, size);
+    setDesignReady(true);
+    setStockPopup(null);
+  };
+  const pickCustomPiece = async (piece) => {
+    setStockBusy(true);
+    try {
+      const sp = JSON.parse(sessionStorage.getItem("currentSalesperson") || "{}");
+      const held = await holdCustomPiece(piece.id, sp.name, piece);
+      writeCustomHolds([...readCustomHolds(), piece.id]);
+      setCustomPiece({ ...piece, ...held });
+      applyStockChoice(piece, piece.size);
+      setDesignReady(false);
+      setSelectedAdditionals([{ name: "", price: "" }]);
+      setSelectedExtrasWithColors([]);
+      setSelectedExtra("");
+      setQuantity(1);
+      setStockPopup(null);
+    } catch (e) {
+      showPopup({ title: "Piece not available", message: e.message, type: "warning" });
+    } finally {
+      setStockBusy(false);
+    }
+  };
+  const dropCustomPiece = () => {
+    if (!customPiece) return;
+    releaseCustomPiece(customPiece.id);
+    writeCustomHolds(readCustomHolds().filter((x) => x !== customPiece.id));
+    setCustomPiece(null);
+  };
+  /** A custom piece is sold as-is: nothing may be added or changed. */
+  const customPieceProblem = () => {
+    if (!activeCustomPiece) return null;
+    if (selectedAdditionals.some((a) => a.name && a.name.trim())) return "A custom piece is sold as-is: remove the additional customisation.";
+    if (selectedExtrasWithColors.length || selectedExtra) return "A custom piece is sold as-is: remove the extras.";
+    if (Number(quantity) !== 1) return "A custom piece is one piece: set the quantity to 1.";
+    return null;
+  };
 
   const onDesignChange = (patch) => {
     if (!selectedDesign) return;
@@ -2158,6 +2264,7 @@ export default function ProductForm() {
   const designFieldsForNewLine = () => {
     const dl = currentDesignLine();
     if (!dl) return null;
+    if (activeCustomPiece) return { ...dl, color: findNamedColour(activeCustomPiece.colour) };
     const colour = currentDesignChoice().colour;
     return { ...dl, design_extra: designChoice.extra || null, color: designChoice.colour ? selectedColor : findNamedColour(colour) };
   };
@@ -2339,6 +2446,11 @@ export default function ProductForm() {
       return;
     }
 
+    if (customPieceProblem()) {
+      showPopup({ title: "Custom piece", message: customPieceProblem(), type: "warning" });
+      return;
+    }
+
     if (designReadyOn && quantity > designReadyHere) {
       showPopup({ title: "Not enough ready pieces", message: `Only ${designReadyHere} ready piece(s) in size ${selectedSize}. Lower the quantity or choose Make to order.`, type: "warning" });
       return;
@@ -2417,6 +2529,7 @@ export default function ProductForm() {
     setSelectedDupattaColor("");
     setDesignChoice({ productId: null, colour: "", fabric: "", dupatta: "", extra: "" });
     setDesignReady(false);
+    setCustomPiece(null); // the line now carries it; the hold stays until the order is placed
     setSelectedSize("S");
     setQuantity(1);
     setMeasurements({});
@@ -2899,6 +3012,11 @@ export default function ProductForm() {
           message: "Please select a size for this product before continuing.",
           type: "warning",
         });
+        return;
+      }
+
+      if (customPieceProblem()) {
+        showPopup({ title: "Custom piece", message: customPieceProblem(), type: "warning" });
         return;
       }
 
@@ -3410,7 +3528,9 @@ export default function ProductForm() {
                         <div className="expand-panel full-edit">
                           {/* New-style design: colour, fabric, dupatta (catalogue step 4) */}
                           {isDesignLine(item) && (
-                            <DesignLineEditor design={designs[item.design_id]} item={item} onChange={(patch) => onDesignLineChange(item, patch)} />
+                            item.custom_piece_id
+                              ? <div style={{ fontSize: 12, color: "#e65100" }}>Custom piece {item.custom_piece_code}: sold as-is. {item.customised}</div>
+                              : <DesignLineEditor design={designs[item.design_id]} item={item} onChange={(patch) => onDesignLineChange(item, patch)} />
                           )}
 
                           {/* ROW 1: Top, Top Color, Bottom, Bottom Color */}
@@ -3968,7 +4088,21 @@ export default function ProductForm() {
             </div>
 
             {/* NEW-STYLE DESIGN: colour, fabric, dupatta, ready or make (catalogue step 4) */}
-            {selectedDesign && (
+            {selectedDesign && activeCustomPiece && (
+              <div data-testid="custom-piece-banner" style={{ border: "1px solid #e65100", background: "#fff8f0", borderRadius: 8, padding: "10px 12px", margin: "10px 0" }}>
+                <div style={{ fontWeight: 600 }}>
+                  Custom piece {activeCustomPiece.code} · Size {activeCustomPiece.size} · ₹{Math.round(Number(activeCustomPiece.price) || 0).toLocaleString("en-IN")}
+                </div>
+                <div style={{ fontSize: 13 }}>{pieceChoiceText(activeCustomPiece)}</div>
+                <div style={{ fontSize: 13 }}><b>Customised:</b> {activeCustomPiece.customised}</div>
+                {measurementsText(activeCustomPiece.measurements) && <div style={{ fontSize: 13 }}>Measurements: {measurementsText(activeCustomPiece.measurements)}</div>}
+                <div style={{ fontSize: 12, color: "#e65100", marginTop: 4 }}>
+                  Held for this order. Sold as-is: Custom ({currentDesignLine()?.advance_pct}% advance, not returnable). Nothing can be changed.
+                </div>
+                <button type="button" className="oh-modal-btn cancel" style={{ marginTop: 6 }} onClick={dropCustomPiece}>Release this piece</button>
+              </div>
+            )}
+            {selectedDesign && !activeCustomPiece && (
               <DesignPicker
                 design={selectedDesign}
                 choice={currentDesignChoice()}
@@ -3978,6 +4112,19 @@ export default function ProductForm() {
                 readyHere={designReadyLock ? 0 : designReadyHere}
                 line={currentDesignLine()}
                 lockReason={designReadyLock || (selectedSize === CUSTOM_SIZE ? "A ready piece has a standard size" : null)}
+              />
+            )}
+            {stockPopup && selectedDesign && stockPopup.productId === selectedProduct?.id && (
+              <DesignStockPopup
+                design={selectedDesign}
+                stock={stockPopup.stock}
+                pieces={stockPopup.pieces}
+                busy={stockBusy}
+                advanceCustom={advancePctFor(selectedDesign.product, catalogueSettings, false)}
+                locationName={(id) => stockLocations.find((l) => l.id === id)?.name || ""}
+                onPickStandard={pickStandardStock}
+                onPickCustom={pickCustomPiece}
+                onMakeToOrder={() => { setStockPopup(null); setDesignReady(false); }}
               />
             )}
 
@@ -3999,7 +4146,7 @@ export default function ProductForm() {
                   value={selectedTop}
                   onChange={setSelectedTop}
                   placeholder="Select Top"
-                  disabled={isSyncProduct || designReadyOn}
+                  disabled={isSyncProduct || designReadyOn || !!activeCustomPiece}
                 />
                 )}
               </div>
@@ -4015,7 +4162,7 @@ export default function ProductForm() {
                       setSelectedTopColor(colorObj);
                     }}
                     placeholder="Select Top Color"
-                    disabled={isSyncProduct || designReadyOn}
+                    disabled={isSyncProduct || designReadyOn || !!activeCustomPiece}
                   />
                 </div>
               )}
@@ -4036,7 +4183,7 @@ export default function ProductForm() {
                   value={selectedBottom}
                   onChange={setSelectedBottom}
                   placeholder="Select Bottom"
-                  disabled={isSyncProduct || designReadyOn}
+                  disabled={isSyncProduct || designReadyOn || !!activeCustomPiece}
                 />
                 )}
               </div>
@@ -4051,7 +4198,7 @@ export default function ProductForm() {
                       setSelectedBottomColor(colorObj);
                     }}
                     placeholder="Select Bottom Color"
-                    disabled={isSyncProduct || designReadyOn}
+                    disabled={isSyncProduct || designReadyOn || !!activeCustomPiece}
                   />
                 </div>
               )}
@@ -4123,6 +4270,7 @@ export default function ProductForm() {
                       <button
                         key={i}
                         className={selectedSize === s ? "size-btn active" : "size-btn"}
+                        disabled={!!activeCustomPiece}
                         onClick={() => {
                           setSelectedSize(s);
                           if (isSyncProduct) setQuantity(1);
@@ -4141,6 +4289,7 @@ export default function ProductForm() {
                     {!isSyncProduct && (
                       <button
                         className={selectedSize === CUSTOM_SIZE ? "size-btn active" : "size-btn"}
+                        disabled={!!activeCustomPiece}
                         onClick={() => selectCustomSize()}
                       >
                         {CUSTOM_SIZE}
@@ -4155,6 +4304,7 @@ export default function ProductForm() {
                      and the line item would go to the warehouse sizeless. */
                   <button
                     className={selectedSize === CUSTOM_SIZE ? "size-btn active" : "size-btn"}
+                    disabled={!!activeCustomPiece}
                     onClick={() => selectCustomSize()}
                   >
                     {CUSTOM_SIZE}

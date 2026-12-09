@@ -2,6 +2,7 @@ import { supabase } from "../../lib/supabaseClient";
 import { fetchAllRows } from "../../utils/fetchAllRows";
 import { getOrderChannelKey } from "../../utils/barcodeService";
 import { STOCK_HEAD_OPTIONS } from "../../utils/stockProductionHead";
+import { expandDesignCatalogue, comboLedgerRows, comboParts } from "./designStockRows";
 
 // ============================================================
 // Stock Room — data access.
@@ -77,14 +78,17 @@ async function must(label, promise) {
 
 /** Catalogue and stock: everything the Stock, Warehouses, Products and Integrity screens need. */
 export async function loadStockRoomCatalogue() {
-  const [products, variants, warehouses, warehouseStock] = await Promise.all([
+  const [rawProducts, rawVariants, warehouses, warehouseStock, designs] = await Promise.all([
     must("products", fetchAllRows("products_live", (q) => q.select(PRODUCT_COLUMNS).order("id"))),
     must("size stock", fetchAllRows("product_variants", (q) =>
-      q.select("id, product_id, size, inventory, shopify_variant_id").order("id"))),
+      q.select("id, product_id, size, inventory, shopify_variant_id, variation_id").order("id"))),
     must("warehouses", supabase.from("warehouses").select("id, name, location").eq("is_active", true).order("name")),
     must("warehouse stock", fetchAllRows("warehouse_stock", (q) =>
       q.select("id, warehouse_id, product_id, quantity").order("id"))),
+    loadDesignCombos(),
   ]);
+  // Release 40: each combination of a design is a row of its own (designStockRows.js).
+  const { products, variants } = expandDesignCatalogue({ products: rawProducts, variants: rawVariants, ...designs });
   return {
     products: products.filter((p) => p && p.name),
     variants,
@@ -139,7 +143,7 @@ export async function loadLedger() {
   }
   const [placed, movements, collections, productCollections] = await Promise.all([
     must("placed stock", fetchAllRows("stock_room_placed", (q) =>
-      q.select("product_id, size, location_id, qty").order("product_id").order("size").order("location_id"))),
+      q.select("*").order("product_id").order("size").order("location_id"))),
     must("stock movements", fetchAllRows("stock_room_movement", (q) => q.select("*").order("id", { ascending: false }))),
     must("collections", supabase.from("stock_room_collection").select("*").order("name")),
     must("product collections", fetchAllRows("stock_room_product_collection", (q) =>
@@ -148,8 +152,9 @@ export async function loadLedger() {
   return {
     installed: true,
     locations: locations.data || [],
-    placed,
-    movements,
+    // Release 40: rows of a design point at its combination row.
+    placed: comboLedgerRows(placed),
+    movements: comboLedgerRows(movements),
     collections,
     productCollections,
     loadedAt: new Date().toISOString(),
@@ -166,6 +171,19 @@ export function newRequestId() {
   });
 }
 
+/** Designs and their combinations; nothing (old Stock Room) before r40_01 is run. */
+async function loadDesignCombos() {
+  const ids = await supabase.from("products").select("id").eq("is_design", true);
+  if (ids.error || !ids.data?.length) return { designIds: [], designVariations: [], designColours: [] };
+  const designIds = ids.data.map((r) => r.id);
+  const [vars, cols] = await Promise.all([
+    supabase.from("design_variations").select("id, product_id, colour_id, fabric, top, bottom, dupatta, extra, sku, active").in("product_id", designIds),
+    supabase.from("design_colours").select("id, colour").in("product_id", designIds),
+  ]);
+  if (vars.error) throw new Error(`Could not load design combinations: ${vars.error.message}`);
+  return { designIds, designVariations: vars.data || [], designColours: cols.data || [] };
+}
+
 async function callStockFunction(name, args) {
   const { data, error } = await supabase.rpc(name, args);
   // Messages raised by the functions are already written for people.
@@ -174,7 +192,8 @@ async function callStockFunction(name, args) {
 }
 
 const toLines = (lines) => lines.map((l) => ({
-  product_id: l.productId,
+  product_id: comboParts(l.productId).productId,
+  ...(comboParts(l.productId).variationId ? { variation_id: comboParts(l.productId).variationId } : {}),
   size: l.size || "",
   qty: Number(l.qty),
   ...(l.orderLine != null ? { order_line: l.orderLine } : {}),
@@ -208,14 +227,16 @@ export const receiveStock = ({ requestId, locationId, lines, reference, note, or
 
 export const adjustStock = ({ requestId, locationId, productId, size, counted, note }) =>
   callStockFunction("stock_room_adjust", {
-    p_request: requestId, p_location: locationId || null, p_product: productId, p_size: size || "",
+    p_request: requestId, p_location: locationId || null, p_product: comboParts(productId).productId, p_size: size || "",
     p_counted: Number(counted), p_note: note || null,
+    ...(comboParts(productId).variationId ? { p_variation: comboParts(productId).variationId } : {}),
   });
 
 export const assignSale = ({ requestId, locationId, productId, size, qty, orderId, orderNo, orderLine, note }) =>
   callStockFunction("stock_room_assign_sale", {
-    p_request: requestId, p_location: locationId, p_product: productId, p_size: size || "", p_qty: Number(qty),
+    p_request: requestId, p_location: locationId, p_product: comboParts(productId).productId, p_size: size || "", p_qty: Number(qty),
     p_order_id: orderId || null, p_order_no: orderNo || null, p_order_line: orderLine ?? null, p_note: note || null,
+    ...(comboParts(productId).variationId ? { p_variation: comboParts(productId).variationId } : {}),
   });
 
 export const saveLocation = ({ requestId, id, name, kind, city, orderPrefixes, isActive, sortOrder }) =>

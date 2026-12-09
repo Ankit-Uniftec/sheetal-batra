@@ -2,6 +2,7 @@ import { supabase } from "../lib/supabaseClient";
 import { getOrderChannelKey } from "./barcodeService";
 import { changeShopifyStock } from "./shopifyInventory";
 import { stockActionFor, moveDesignReadyStock } from "./orderStock";
+import { returnCustomPieces } from "./catalogue/customPieces";
 
 // ============================================================
 // Restore the inventory an order reserved at placement, when it is
@@ -19,6 +20,10 @@ import { stockActionFor, moveDesignReadyStock } from "./orderStock";
 // ============================================================
 export async function restoreOrderInventory(order) {
     if (!order || !Array.isArray(order.items)) return;
+    // Release 40: custom pieces sold on this order are available again (only
+    // pieces sold on THIS order number, so a repeat cancel changes nothing).
+    const customIds = order.items.map((it) => it?.custom_piece_id).filter(Boolean);
+    if (customIds.length && order.order_no) await returnCustomPieces(customIds, order.order_no);
     // Stock orders are procurement (they ADD warehouse stock, not reserve a
     // customer's item), so they never decremented sellable inventory at
     // placement — restoring on their cancel would wrongly inflate counts. Skip.

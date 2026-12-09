@@ -1,0 +1,105 @@
+// ============================================================
+// Release 40 (catalogue plan 14.9): a design's ready stock in the Stock Room.
+//
+// A design (products.is_design) keeps one product_variants row per combination
+// (variation_id) and size. The Stock Room screens work on "rows" with sizes, so
+// each active combination of a design becomes one row of its own:
+//   id   = "<design id>~<combination id>"
+//   name = "Raha - Emerald Green, Velvet, Long Kurta, Palazzo, Light Dupatta"
+// Its stock is counted per size, like LXRTS (productType reads design_combo),
+// but it is never pulled from or pushed to Shopify from here (sync_enabled is
+// false on the row; the database marks its movements not_needed).
+//
+// Sending: the row id is split back into product_id + variation_id
+// (comboParts) — see stockRoomData.js toLines / adjustStock / assignSale.
+// ============================================================
+
+import { SIZE_SCALE } from "./stockRoomModel";
+
+const SEP = "~";
+
+export const comboId = (productId, variationId) => `${productId}${SEP}${variationId}`;
+
+/** { productId, variationId } of a row id; variationId is null for an old product. */
+export function comboParts(id) {
+  const s = String(id || "");
+  const i = s.indexOf(SEP);
+  return i < 0 ? { productId: s, variationId: null } : { productId: s.slice(0, i), variationId: s.slice(i + 1) };
+}
+
+const clean = (v) => String(v ?? "").trim();
+
+/** "Raha - Emerald Green, Velvet, Long Kurta, Palazzo, Light Dupatta" */
+export function comboName(designName, variation, colourName) {
+  const parts = [colourName, variation?.fabric, variation?.top, variation?.bottom, variation?.dupatta, variation?.extra]
+    .map(clean).filter(Boolean);
+  return parts.length ? `${clean(designName)} - ${parts.join(", ")}` : clean(designName);
+}
+
+/**
+ * Catalogue with designs expanded into one row per active combination.
+ *
+ * @param products         products_live rows
+ * @param variants         product_variants rows (with variation_id)
+ * @param designIds        Set/array of product ids that are designs
+ * @param designVariations design_variations rows
+ * @param designColours    design_colours rows ({ id, colour })
+ * @returns {{ products, variants }}
+ */
+export function expandDesignCatalogue({ products = [], variants = [], designIds = [], designVariations = [], designColours = [] }) {
+  const isDesign = new Set([...(designIds || [])].map(String));
+  if (!isDesign.size) return { products, variants };
+  const colourName = Object.fromEntries((designColours || []).map((c) => [String(c.id), c.colour]));
+  const combosByDesign = {};
+  (designVariations || []).forEach((v) => {
+    if (v && v.active !== false && isDesign.has(String(v.product_id))) {
+      (combosByDesign[v.product_id] || (combosByDesign[v.product_id] = [])).push(v);
+    }
+  });
+
+  const outProducts = [];
+  const comboOf = {}; // variation id → row id
+  (products || []).forEach((p) => {
+    if (!isDesign.has(String(p.id))) { outProducts.push(p); return; }
+    (combosByDesign[p.id] || []).forEach((v) => {
+      const id = comboId(p.id, v.id);
+      comboOf[v.id] = id;
+      outProducts.push({
+        ...p,
+        id,
+        name: comboName(p.name, v, colourName[String(v.colour_id)]),
+        sku_id: clean(v.sku) || p.sku_id,
+        design_combo: true,
+        design_product_id: p.id,
+        variation_id: v.id,
+        sync_enabled: false,          // never pulled from / pushed to Shopify from the Stock Room
+        is_custom_piece: false,
+        shopify_product_id: null,
+      });
+    });
+  });
+
+  const outVariants = [];
+  const seen = {};
+  (variants || []).forEach((r) => {
+    if (!isDesign.has(String(r.product_id))) { outVariants.push(r); return; }
+    const id = r.variation_id && comboOf[r.variation_id];
+    if (!id) return; // a design size row without a (live) combination: not stock of any row
+    outVariants.push({ ...r, product_id: id });
+    (seen[id] || (seen[id] = new Set())).add(r.size);
+  });
+  // Every size a combination can be received in, at 0 until stock arrives (the
+  // database creates the real row on the first receipt).
+  outProducts.forEach((p) => {
+    if (!p.design_combo) return;
+    const sizes = Array.isArray(p.available_size) && p.available_size.length ? p.available_size : SIZE_SCALE;
+    sizes.forEach((size) => {
+      if (!(seen[p.id] && seen[p.id].has(size))) outVariants.push({ id: null, product_id: p.id, size, inventory: 0, shopify_variant_id: null });
+    });
+  });
+  return { products: outProducts, variants: outVariants };
+}
+
+/** placed / movement rows of a design point at its combination row. */
+export const comboLedgerRows = (rows) => (rows || []).map((r) =>
+  (r && r.variation_id ? { ...r, product_id: comboId(r.product_id, r.variation_id) } : r));

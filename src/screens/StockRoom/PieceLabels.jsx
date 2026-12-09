@@ -62,6 +62,7 @@ export default function PieceLabels({ row, onClose, notify, canCancel = true }) 
   const n = Math.floor(Number(qty));
 
   const problem = !installed ? "Piece labels are not set up yet: run the Release 35 SQL first."
+    : p.design_combo ? "Labels for design combinations come with the new label step. Not available yet."
     : !colour.trim() ? "Pick the colour."
         : pieceLetters(p.name).length < 3 ? "The product name needs at least 3 letters."
           : !size ? "Pick the size."

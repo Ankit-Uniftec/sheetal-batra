@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { extendHolds, readHeldCodes, KEEP_ALIVE_MS } from "../utils/stockPieces";
+import { extendCustomHolds, readCustomHolds } from "../utils/catalogue/customPieces";
 
 /**
  * Release 35: while an order screen is open, keep the pieces this order has
@@ -13,6 +14,9 @@ export default function useStockHoldKeepAlive() {
       if (document.visibilityState !== "visible") return;
       const codes = readHeldCodes();
       if (codes.length) extendHolds(codes);
+      // Release 40: custom pieces of designs chosen for this order.
+      const custom = readCustomHolds();
+      if (custom.length) extendCustomHolds(custom);
     };
     tick();
     const timer = setInterval(tick, KEEP_ALIVE_MS);
