@@ -12,7 +12,7 @@ import ComponentJourneyModal from "../../components/ComponentJourneyModal";
 import useHalfMadeSuggestions from "../../hooks/useHalfMadeSuggestions";
 import { runManualCompleteWithOverride, describeBlocking } from "../../utils/manualComplete";
 import { cancelOrder } from "../../utils/cancelOrder";
-import { downloadWarehousePdf } from "../../utils/pdfLazy";
+import { downloadWarehousePdf, PDF_STALE_MESSAGE } from "../../utils/pdfLazy";
 import { fetchFullOrder, PM_LIST_SELECT } from "../../utils/pmOrderColumns";
 import { fetchExternalMovements } from "../../utils/externalMovements";
 import { fetchQcRecords } from "../../utils/qcHistory";
@@ -344,7 +344,7 @@ export default function PmDashboard() {
       patchOrder({ id: order.id, warehouse_urls: urls, warehouse_url: urls[0] });
     } catch (err) {
       console.error("Warehouse PDF failed:", err);
-      showPopup({ type: "error", title: "PDF Not Opened", message: "The warehouse PDF could not be opened. Please try again.", confirmText: "Ok" });
+      showPopup({ type: "error", title: "PDF Not Opened", message: err?.message === PDF_STALE_MESSAGE ? PDF_STALE_MESSAGE : "The warehouse PDF could not be opened. Please try again.", confirmText: "Ok" });
     } finally { setBusy(null); }
   };
 
