@@ -108,9 +108,11 @@ export async function fetchShopifyInventory(productId) {
  *
  * @returns {Promise<{ ok: boolean, error?: string, before?: number, after?: number, dry_run?: boolean }>}
  */
-export async function changeShopifyStock(productId, size, change, { source, orderNo } = {}) {
+export async function changeShopifyStock(productId, size, change, { source, orderNo, dupatta } = {}) {
   if (!change) return { ok: true };
-  return call({ action: "adjust", product_id: productId, size, change, source: source || "app", order_no: orderNo || undefined });
+  // dupatta ("with" | "without" | "light" | "heavy") picks the Shopify variant
+  // when a size has one per dupatta style (shopify-inventory-v2, 8 Dec 2026).
+  return call({ action: "adjust", product_id: productId, size, change, source: source || "app", order_no: orderNo || undefined, dupatta: dupatta || undefined });
 }
 
 /**
