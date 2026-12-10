@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { supabase } from "../lib/supabaseClient";
 import { settleCreditUsedOnOrder } from "../utils/storeCredit";
+import { readExchangeContext, clearExchangeContext, cleanError } from "../utils/exchange";
 import { useAuth } from "../context/AuthContext";
 import SignatureCanvas from "react-signature-canvas";
 import Logo from "../images/logo.png";
@@ -184,6 +185,9 @@ export default function ReviewDetail() {
   const shippingCharge = Number(order?.shipping_charge) || 0;
   const remaining = Number(order?.remaining_payment) || 0;
   const storeCreditUsed = Number(order?.store_credit_used) || 0;
+  // Exchange (r42): this order is an exchange order (SB-…-E) for the items given back.
+  const [exchangeCtx] = useState(() => readExchangeContext());
+  const exchangeCreditUsed = exchangeCtx ? Number(order?.exchange_credit) || 0 : 0;
   // const loyaltyPointsRedeemed = Number(order?.loyalty_points_redeemed) || 0;
   // const loyaltyDiscount = Number(order?.loyalty_discount) || 0;
 
@@ -561,89 +565,110 @@ export default function ReviewDetail() {
 
     setLoadingMessage("Generating invoice PDFs...");
 
-    // 3️⃣ GENERATE ORDER NUMBER
-    // Stock orders use the 'Internal' store key, which the RPC maps to the
-    // STOCK prefix (e.g. SB-STOCK-MMYY-000001).
-    // salesperson_store is guaranteed non-empty by the guard above (line 338).
-    // For stock orders, force the "Internal" namespace regardless.
-    const rpcStore = isStockOrder ? "Internal" : normalizedOrder.salesperson_store;
-    const { data: orderNo, error: orderNoError } = await supabase.rpc(
-      "generate_order_no",
-      { p_store: rpcStore }
-    );
-
-    if (orderNoError) {
-      console.error("❌ Order number generation error:", orderNoError);
-      throw orderNoError;
-    }
-
-    // ✅ Validate order number was generated
-    if (!orderNo) {
-      console.error("❌ Order number is null/empty");
-      throw new Error("Failed to generate order number. Please try again.");
-    }
-
-    // 3.5️⃣ DUPLICATE CHECK — prevent back/reload double submission
-    // Stock orders have no customer (user_id is null), so the user_id-keyed
-    // duplicate check below doesn't apply. Skip it for stock.
-    const istNow = Date.now() + (5.5 * 60 * 60 * 1000);
-    const thirtySecondsAgo = new Date(istNow - 30 * 1000).toISOString().slice(0, 19).replace('T', ' ');
-    const { data: recentOrders } = isStockOrder
-      ? { data: [] }
-      : await supabase
-        .from("orders")
-        .select("id, order_no, grand_total, items")
-        .eq("user_id", order.user_id)
-        .gte("created_at", thirtySecondsAgo)
-        .limit(3);
-
-    if (recentOrders && recentOrders.length > 0) {
-      const currentItem = normalizedOrder.items?.[0] || order.items?.[0] || {};
-      const isDupe = recentOrders.some(recent => {
-        if (Number(recent.grand_total) !== Number(normalizedOrder.grand_total)) return false;
-        const recentItem = recent.items?.[0] || {};
-        return (
-          recentItem.product_name === currentItem.product_name &&
-          recentItem.top === currentItem.top &&
-          recentItem.bottom === currentItem.bottom &&
-          recentItem.top_color?.name === currentItem.top_color?.name &&
-          recentItem.bottom_color?.name === currentItem.bottom_color?.name &&
-          recentItem.size === currentItem.size
-        );
+    let insertedOrder;
+    if (exchangeCtx) {
+      // 3-4 EXCHANGE ORDER (r42): one database call numbers it SB-…-E, links it to
+      // the original order and its items, and gives any value left over as store credit.
+      const newValue = (Number(orderDataToInsert.net_total) || 0) + (Number(orderDataToInsert.store_credit_used) || 0)
+        + (Number(orderDataToInsert.exchange_credit) || 0);
+      const { data: exchangeRow, error: exchangeError } = await supabase.rpc("create_exchange_order", {
+        p_original_id: exchangeCtx.originalId,
+        p_order: orderDataToInsert,
+        p_exchange: { ...exchangeCtx.exchange, new_value: newValue },
       });
-
-      if (isDupe) {
-        const match = recentOrders[0];
-        showPopup({
-          title: "Order Already Placed",
-          message: `Your order (${match.order_no}) was already placed successfully.`,
-          type: "warning",
-          confirmText: "OK",
-        });
-        setLoading(false);
-        setShowSignature(false);
-        return;
-      }
-    }
-
-    // 4️⃣ INSERT ORDER
-    const { data: insertedOrder, error: insertError } = await supabase
-      .from("orders")
-      .insert({ ...orderDataToInsert, order_no: orderNo, status: "order_received" })
-      .select()
-      .single();
-
-    if (insertError) {
-      console.error("❌ Order insert error:", insertError);
-      console.error("❌ Error details:", JSON.stringify(insertError, null, 2));
-      // The database refuses an order that uses more store credit than the client
-      // has (r31_01). That reason is shown as it is, so the team knows what to fix.
-      if (/store credit/i.test(insertError.message || "")) {
-        const shown = new Error(insertError.message);
+      if (exchangeError) {
+        console.error("❌ Exchange order error:", exchangeError);
+        const shown = new Error(cleanError(exchangeError));
         shown.userFacing = true;
         throw shown;
       }
-      throw insertError;
+      insertedOrder = exchangeRow;
+    } else {
+      // 3️⃣ GENERATE ORDER NUMBER
+      // Stock orders use the 'Internal' store key, which the RPC maps to the
+      // STOCK prefix (e.g. SB-STOCK-MMYY-000001).
+      // salesperson_store is guaranteed non-empty by the guard above (line 338).
+      // For stock orders, force the "Internal" namespace regardless.
+      const rpcStore = isStockOrder ? "Internal" : normalizedOrder.salesperson_store;
+      const { data: orderNo, error: orderNoError } = await supabase.rpc(
+        "generate_order_no",
+        { p_store: rpcStore }
+      );
+
+      if (orderNoError) {
+        console.error("❌ Order number generation error:", orderNoError);
+        throw orderNoError;
+      }
+
+      // ✅ Validate order number was generated
+      if (!orderNo) {
+        console.error("❌ Order number is null/empty");
+        throw new Error("Failed to generate order number. Please try again.");
+      }
+
+      // 3.5️⃣ DUPLICATE CHECK — prevent back/reload double submission
+      // Stock orders have no customer (user_id is null), so the user_id-keyed
+      // duplicate check below doesn't apply. Skip it for stock.
+      const istNow = Date.now() + (5.5 * 60 * 60 * 1000);
+      const thirtySecondsAgo = new Date(istNow - 30 * 1000).toISOString().slice(0, 19).replace('T', ' ');
+      const { data: recentOrders } = isStockOrder
+        ? { data: [] }
+        : await supabase
+          .from("orders")
+          .select("id, order_no, grand_total, items")
+          .eq("user_id", order.user_id)
+          .gte("created_at", thirtySecondsAgo)
+          .limit(3);
+
+      if (recentOrders && recentOrders.length > 0) {
+        const currentItem = normalizedOrder.items?.[0] || order.items?.[0] || {};
+        const isDupe = recentOrders.some(recent => {
+          if (Number(recent.grand_total) !== Number(normalizedOrder.grand_total)) return false;
+          const recentItem = recent.items?.[0] || {};
+          return (
+            recentItem.product_name === currentItem.product_name &&
+            recentItem.top === currentItem.top &&
+            recentItem.bottom === currentItem.bottom &&
+            recentItem.top_color?.name === currentItem.top_color?.name &&
+            recentItem.bottom_color?.name === currentItem.bottom_color?.name &&
+            recentItem.size === currentItem.size
+          );
+        });
+
+        if (isDupe) {
+          const match = recentOrders[0];
+          showPopup({
+            title: "Order Already Placed",
+            message: `Your order (${match.order_no}) was already placed successfully.`,
+            type: "warning",
+            confirmText: "OK",
+          });
+          setLoading(false);
+          setShowSignature(false);
+          return;
+        }
+      }
+
+      // 4️⃣ INSERT ORDER
+      const { data: insertedRow, error: insertError } = await supabase
+        .from("orders")
+        .insert({ ...orderDataToInsert, order_no: orderNo, status: "order_received" })
+        .select()
+        .single();
+
+      if (insertError) {
+        console.error("❌ Order insert error:", insertError);
+        console.error("❌ Error details:", JSON.stringify(insertError, null, 2));
+        // The database refuses an order that uses more store credit than the client
+        // has (r31_01). That reason is shown as it is, so the team knows what to fix.
+        if (/store credit/i.test(insertError.message || "")) {
+          const shown = new Error(insertError.message);
+          shown.userFacing = true;
+          throw shown;
+        }
+        throw insertError;
+      }
+      insertedOrder = insertedRow;
     }
 
     if (!insertedOrder) {
@@ -680,7 +705,11 @@ export default function ReviewDetail() {
     sessionStorage.removeItem("exhibitionOrder");
 
     // 4.5️⃣ GENERATE ORDER COMPONENTS (for barcode tracking)
-    try {
+    // An exchange for a different product waits for the returned piece: its
+    // barcodes are made when the piece is accepted (ExchangePanel).
+    if (insertedOrder.production_waits) {
+      console.log("Exchange order waits for the returned piece: barcodes later");
+    } else try {
       const { generateOrderComponents } = await import("../utils/barcodeService");
       const orderForComponents = {
         ...insertedOrder,
@@ -992,6 +1021,7 @@ export default function ReviewDetail() {
     // Clear every order-mode flag and draft, not just the stock one, so the
     // next order raised in this tab starts from a clean slate.
     clearOrderMode();
+    clearExchangeContext();
 
     navigate("/order-placed", {
       state: { order: { ...insertedOrder, items: insertedOrder.items || [] }, advanceProof },
@@ -1322,6 +1352,22 @@ export default function ReviewDetail() {
                   <span>+ ₹{formatIndianNumber(shippingCharge)}</span>
                 )}
               </div>
+            </div>
+          )}
+
+          {/* Exchange credit (r42) */}
+          {exchangeCtx && (
+            <div className="row3">
+              <div className="field">
+                <label>Exchange credit ({exchangeCtx.originalNo}):</label>
+                <span style={{ color: "#8a6d1a", fontWeight: "600" }}>- ₹{formatIndianNumber(exchangeCreditUsed)}</span>
+              </div>
+              {Number(exchangeCtx.returnedValue) - exchangeCreditUsed > 0.5 && (
+                <div className="field">
+                  <label>Left over, to store credit:</label>
+                  <span>₹{formatIndianNumber(Number(exchangeCtx.returnedValue) - exchangeCreditUsed)}</span>
+                </div>
+              )}
             </div>
           )}
 
