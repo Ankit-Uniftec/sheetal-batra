@@ -14,6 +14,7 @@ import { NOTIFICATION_TYPES, sendNotification } from "../utils/notificationServi
 import { sendWhatsApp, WA_TEMPLATES } from "../utils/whatsappService";
 import AlterationModal from "../components/AlterationModal";
 import PaymentProofsPanel from "../components/PaymentProofsPanel";
+import ExchangePanel from "../components/ExchangePanel";
 import { measurementsText } from "../utils/catalogue/customPieces";
 
 // Time calculation helpers
@@ -857,6 +858,9 @@ export default function OrderDetailPage() {
               </div>
             )}
           </div>
+
+          {/* Exchanges (r42): exchange orders made from this order, or the order this one exchanges */}
+          <ExchangePanel order={order} showPopup={showPopup} onOpen={(id) => id && navigate(`/order/${id}`)} />
         </section>
       </div>
 

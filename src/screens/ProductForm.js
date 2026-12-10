@@ -33,6 +33,7 @@ import {
   customPieceLineFields, holdCustomPiece, releaseCustomPiece, readCustomHolds, writeCustomHolds, pieceChoiceText, measurementsText,
 } from "../utils/catalogue/customPieces";
 import { loadSellableDesigns } from "../utils/catalogue/designData";
+import { readExchangeContext, clearExchangeContext } from "../utils/exchange";
 import { loadCatalogueSettings } from "../utils/catalogue/catalogueSettings";
 import { designLineFields, isDesignLine, repriceDesignLine, readyCount, designColour } from "../utils/catalogue/designOrderLine";
 import { hasDupatta } from "../utils/catalogue/designPrice";
@@ -453,6 +454,11 @@ export default function ProductForm() {
   // keeps real prices; Barter/Gifting/Sourcing have grand_total=0 but item
   // prices stay (for PR Performance reporting).
   const isCommsOrder = isOrderMode("comms", location.state);
+
+  // Exchange (r42): opened from an order's Exchange button for a different
+  // product. Any other way into the form drops a leftover exchange, so a normal
+  // order can never become an exchange order by accident.
+  const [exchangeCtx] = useState(() => (location.state?.exchange ? readExchangeContext() : (clearExchangeContext(), null)));
 
   // Read comms engagement type from sessionStorage (set by CommsOrderForm).
   // Determines whether grand_total should be zeroed.
@@ -3426,6 +3432,13 @@ export default function ProductForm() {
     <div className="screen4-bg pf-page">
       {/* Popup Component */}
       {PopupComponent}
+      {exchangeCtx && (
+        <div data-testid="exchange-banner" style={{ border: "1px solid #d5b85a", background: "#fbf6e6", borderRadius: 8, padding: "10px 12px", margin: "10px 16px" }}>
+          <b>Exchange for {exchangeCtx.originalNo}</b> · {exchangeCtx.clientName}<br />
+          Giving back: {exchangeCtx.itemsText} · ₹{formatIndianNumber(exchangeCtx.returnedValue)} is taken off this order.
+          Choose the new product below.
+        </div>
+      )}
       {scanBoxOpen && (
         <div className="pf-scan-overlay" onClick={closeScanBox}>
           <form className="pf-scan-box" onClick={(e) => e.stopPropagation()}

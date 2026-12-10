@@ -80,6 +80,10 @@ export const isSaleOrder = (o) => {
   if (!isRevenueOrder(o)) return false;
   if (o.is_stock_order === true) return false;
   if (o.is_alteration === true) return false;
+  // Exchange orders (SB-…-E): a swap of something already sold. Their value is
+  // only the difference paid, so they count in revenue sums, not as new sales.
+  // Read from the number (SB-…-E, -E2), which every screen selects.
+  if (/-E\d*$/i.test(String(o.order_no || ""))) return false;
   // B2B Partner Gifting: a ₹0 gift, not a sale (Release 24).
   if (o.is_b2b === true && o.b2b_order_type === "Partner Gifting") return false;
   return true;

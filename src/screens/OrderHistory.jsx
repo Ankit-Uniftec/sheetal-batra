@@ -2,7 +2,9 @@ import React, { useEffect, useRef, useState, useMemo } from "react";
 import { getItemCategory } from "../utils/itemCategory";
 import "./OrderHistory.css";
 import { supabase } from "../lib/supabaseClient";
-import { creditExchangeDifference, returnForStoreCredit } from "../utils/storeCredit";
+import { returnForStoreCredit } from "../utils/storeCredit";
+import ExchangeModal from "../components/ExchangeModal";
+import { exchangeEligibility, isExchangeOrder } from "../utils/exchange";
 import { useAuth } from "../context/AuthContext";
 import { useNavigate, useLocation } from "react-router-dom";
 import Logo from "../images/logo.png";
@@ -104,19 +106,6 @@ const CANCEL_REASONS = [
   { value: "new_order_placed", label: "New order placed" },
   { value: "change_in_requirement", label: "Change in requirement" },
   { value: "delivery_timeline_not_suitable", label: "Delivery timeline not suitable" },
-  { value: "other", label: "Other" },
-];
-
-const EXCHANGE_TYPES = [
-  { value: "size_exchange", label: "Size Exchange" },
-  { value: "product_exchange", label: "Product Exchange" },
-];
-
-const PRODUCT_EXCHANGE_REASONS = [
-  { value: "fit_not_meet_expectations", label: "Fit did not meet expectations" },
-  { value: "style_preference_changed", label: "Style preference changed" },
-  { value: "fabric_or_finish_concern", label: "Fabric or finish concern" },
-  { value: "color_variation", label: "Color variation" },
   { value: "other", label: "Other" },
 ];
 
@@ -235,11 +224,8 @@ export default function OrderHistory() {
   const [actionModal, setActionModal] = useState(null); // { type: 'cancel'|'revoke'|'exchange'|'return'|'refund', order: order }
   const [actionReason, setActionReason] = useState("");
   const [actionOtherReason, setActionOtherReason] = useState("");
-  const [exchangeType, setExchangeType] = useState("");
-  const [exchangeReason, setExchangeReason] = useState("");
-
-  // Gifting exchange value tracking
-  const [exchangeNewValue, setExchangeNewValue] = useState("");
+  // Exchange (r42): the order being exchanged, in the new exchange form
+  const [exchangeFor, setExchangeFor] = useState(null);
 
   // Multi-item partial return/exchange
   const [selectedReturnItems, setSelectedReturnItems] = useState([]);
@@ -554,16 +540,6 @@ export default function OrderHistory() {
     return hoursSinceDelivery <= 72;
   };
 
-  // 5. Exchange - within 72 hrs post delivery (or 30 days for gifting), NOT for non-returnable items
-  const canExchange = (order) => {
-    const withinWindow = order.is_gifting
-      ? isGiftingWithinReturnWindow(order)
-      : isWithin72HrsPostDelivery(order);
-    if (!withinWindow) return false;
-    const { isNonReturnable } = checkNonReturnable(order);
-    return !isNonReturnable;
-  };
-
   // 6. Return for Store Credit - within 72 hrs post delivery (or 30 days for gifting), NOT for non-returnable items
   const canReturn = (order) => {
     const withinWindow = order.is_gifting
@@ -595,9 +571,6 @@ export default function OrderHistory() {
     setActionModal({ type, order });
     setActionReason("");
     setActionOtherReason("");
-    setExchangeType("");
-    setExchangeReason("");
-    setExchangeNewValue("");
     // For multi-item orders, default to all items selected
     const items = order.items || [];
     if (items.length > 1) {
@@ -612,9 +585,6 @@ export default function OrderHistory() {
     setActionModal(null);
     setActionReason("");
     setActionOtherReason("");
-    setExchangeType("");
-    setExchangeReason("");
-    setExchangeNewValue("");
     setSelectedReturnItems([]);
   };
 
@@ -784,105 +754,6 @@ export default function OrderHistory() {
     // Proportional share of the actual paid amount
     const orderTotal = Number(order.net_total ?? order.grand_total_after_discount ?? order.grand_total ?? 0);
     return Math.round((selectedItemsPrice / totalItemsPrice) * orderTotal);
-  };
-
-  // Handle Exchange
-  const handleExchange = async () => {
-    if (!actionModal?.order) return;
-
-    if (!exchangeType) {
-      showPopup({ type: "warning", title: "Selection Required", message: "Please select exchange type", confirmText: "OK" });
-      return;
-    }
-
-    if (exchangeType === "product_exchange") {
-      if (!exchangeReason) {
-        showPopup({ type: "warning", title: "Selection Required", message: "Please select a reason for product exchange", confirmText: "OK" });
-        return;
-      }
-      if (exchangeReason === "other" && !actionOtherReason.trim()) {
-        showPopup({ type: "warning", title: "Input Required", message: "Please provide a reason in the text field", confirmText: "OK" });
-        return;
-      }
-    }
-
-    // Multi-item validation
-    const order = actionModal.order;
-    const items = order.items || [];
-    if (items.length > 1 && selectedReturnItems.length === 0) {
-      showPopup({ type: "warning", title: "Selection Required", message: "Please select at least one item to exchange", confirmText: "OK" });
-      return;
-    }
-
-    // Gifting exchange: validate new item value is entered for product exchange
-    if (order.is_gifting && exchangeType === "product_exchange" && !exchangeNewValue) {
-      showPopup({ type: "warning", title: "Value Required", message: "Please enter the new product value for gifting exchange", confirmText: "OK" });
-      return;
-    }
-
-    let finalReason = exchangeType === "size_exchange"
-      ? "Size Exchange"
-      : exchangeReason === "other"
-        ? `Product Exchange - Other: ${actionOtherReason}`
-        : `Product Exchange - ${exchangeReason}`;
-
-    // Calculate values for gifting exchange
-    const selectedValue = getSelectedItemsValue(order, selectedReturnItems);
-    const newValue = Number(exchangeNewValue) || 0;
-    const valueDifference = order.is_gifting && exchangeType === "product_exchange" ? newValue - selectedValue : 0;
-
-    setActionLoading(order.id);
-    try {
-      const updateData = {
-        status: "exchange_return",
-        exchange_reason: finalReason,
-        exchange_requested_at: new Date().toISOString(),
-        returned_items: items.length > 1 ? selectedReturnItems.map(idx => items[idx]) : null,
-      };
-
-      // Gifting exchange value tracking
-      if (order.is_gifting && exchangeType === "product_exchange") {
-        updateData.exchange_new_value = newValue;
-        updateData.exchange_value_difference = valueDifference;
-      }
-
-      const { error: exchangeErr } = await supabase.from("orders").update(updateData).eq("id", order.id);
-      if (exchangeErr) throw exchangeErr;
-
-      // Gifting: Lower value exchange → issue store credit for difference to original purchaser
-      let creditMessage = "";
-      if (order.is_gifting && valueDifference < 0) {
-        const creditAmount = Math.abs(valueDifference);
-        // Added to the client's real balance in the database, once for this order.
-        const { balance, expiry } = await creditExchangeDifference(order, creditAmount);
-        setProfile(prev => (prev && prev.id === order.user_id ? { ...prev, store_credit: balance, store_credit_expiry: expiry } : prev));
-
-        creditMessage = `\n\n💳 ₹${formatIndianNumber(creditAmount)} store credit issued to original purchaser (balance from lower value exchange). Valid for 12 months.`;
-      }
-
-      // Gifting: Higher value exchange → note the amount to collect
-      let payMessage = "";
-      if (order.is_gifting && valueDifference > 0) {
-        payMessage = `\n\n💰 Client must pay ₹${formatIndianNumber(valueDifference)} difference for higher value item.`;
-      }
-
-      const partialNote = items.length > 1 && selectedReturnItems.length < items.length
-        ? `\n📦 Partial exchange: ${selectedReturnItems.length} of ${items.length} items`
-        : "";
-
-      setOrders(prev => prev.map(o => o.id === order.id ? { ...o, status: "exchange_return", exchange_reason: finalReason } : o));
-      closeActionModal();
-      showPopup({
-        type: "success",
-        title: "Exchange Processed",
-        message: `Exchange request has been processed successfully!${partialNote}${creditMessage}${payMessage}`,
-        confirmText: "OK"
-      });
-    } catch (err) {
-      showPopup({ type: "error", title: "Error", message: "Failed: " + err.message, confirmText: "OK" });
-    } finally {
-      setActionLoading(null);
-    }
   };
 
   // Handle Return for Store Credit
@@ -1300,6 +1171,26 @@ export default function OrderHistory() {
         />
       )}
 
+      {exchangeFor && (
+        <ExchangeModal
+          order={exchangeFor}
+          salesperson={(() => { try { return JSON.parse(sessionStorage.getItem("currentSalesperson") || "{}"); } catch { return {}; } })()}
+          clientPhone={profile?.phone || customerFromState?.phone || exchangeFor.delivery_phone}
+          onClose={() => setExchangeFor(null)}
+          onDone={(row) => {
+            const original = exchangeFor;
+            setExchangeFor(null);
+            setOrders((prev) => [row, ...prev.map((o) => (o.id === original.id ? { ...o, exchange_requested_at: new Date().toISOString() } : o))]);
+            showPopup({
+              type: "success",
+              title: "Exchange order created",
+              message: `${row.order_no} is created for the new size and goes to production now. When the original piece comes back, open ${original.order_no} and mark it received.`,
+              confirmText: "OK",
+            });
+          }}
+        />
+      )}
+
       {deliveryOrder && (
         <DeliveryPaymentModal
           order={deliveryOrder}
@@ -1317,7 +1208,6 @@ export default function OrderHistory() {
               <h3>
                 {actionModal.type === "cancel" && "Cancel Order"}
                 {actionModal.type === "revoke" && "Revoke Order"}
-                {actionModal.type === "exchange" && "Exchange Request"}
                 {actionModal.type === "return" && "Return for Store Credit"}
                 {actionModal.type === "refund" && "Cash Refund Request"}
               </h3>
@@ -1369,130 +1259,6 @@ export default function OrderHistory() {
                     <li>Warehouse will be notified to stop production</li>
                   </ul>
                 </div>
-              )}
-
-              {/* Exchange Form */}
-              {actionModal.type === "exchange" && (
-                <>
-                  {/* Multi-item selection */}
-                  {(actionModal.order?.items?.length > 1) && (
-                    <div className="oh-modal-field">
-                      <label>Select items to exchange *</label>
-                      <div style={{ border: '1px solid #e0e0e0', borderRadius: '6px', padding: '8px', maxHeight: '150px', overflowY: 'auto' }}>
-                        {actionModal.order.items.map((item, idx) => {
-                          const itemPrice = (Number(item.price) || 0) * (item.quantity || 1);
-                          return (
-                            <label key={idx} style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '6px 4px', cursor: 'pointer', borderBottom: idx < actionModal.order.items.length - 1 ? '1px solid #f0f0f0' : 'none' }}>
-                              <input
-                                type="checkbox"
-                                checked={selectedReturnItems.includes(idx)}
-                                onChange={(e) => {
-                                  if (e.target.checked) {
-                                    setSelectedReturnItems(prev => [...prev, idx]);
-                                  } else {
-                                    setSelectedReturnItems(prev => prev.filter(i => i !== idx));
-                                  }
-                                }}
-                              />
-                              <span style={{ flex: 1, fontSize: '13px' }}>
-                                {item.product_name} — {item.top || ''} — Size {item.size} — ₹{formatIndianNumber(itemPrice)}
-                              </span>
-                            </label>
-                          );
-                        })}
-                      </div>
-                      <p style={{ fontSize: '11px', color: '#888', marginTop: '4px' }}>
-                        Selected value: ₹{formatIndianNumber(getSelectedItemsValue(actionModal.order, selectedReturnItems))}
-                      </p>
-                    </div>
-                  )}
-
-                  <div className="oh-modal-field">
-                    <label>Exchange Type *</label>
-                    <select
-                      value={exchangeType}
-                      onChange={(e) => { setExchangeType(e.target.value); setExchangeReason(""); setExchangeNewValue(""); }}
-                      className="oh-select-full"
-                    >
-                      <option value="">Select Type</option>
-                      {EXCHANGE_TYPES.map(t => (
-                        <option key={t.value} value={t.value}>{t.label}</option>
-                      ))}
-                    </select>
-                  </div>
-                  {exchangeType === "product_exchange" && (
-                    <>
-                      <div className="oh-modal-field">
-                        <label>Reason for Exchange *</label>
-                        <select
-                          value={exchangeReason}
-                          onChange={(e) => setExchangeReason(e.target.value)}
-                          className="oh-select-full"
-                        >
-                          <option value="">Select Reason</option>
-                          {PRODUCT_EXCHANGE_REASONS.map(r => (
-                            <option key={r.value} value={r.value}>{r.label}</option>
-                          ))}
-                        </select>
-                      </div>
-                      {exchangeReason === "other" && (
-                        <div className="oh-modal-field">
-                          <label>Please specify * (Subject to approval)</label>
-                          <textarea
-                            value={actionOtherReason}
-                            onChange={(e) => setActionOtherReason(e.target.value)}
-                            placeholder="Enter reason..."
-                            className="oh-textarea"
-                          />
-                        </div>
-                      )}
-
-                      {/* Gifting: New item value for exchange difference calculation */}
-                      {actionModal.order?.is_gifting && (
-                        <div style={{ marginTop: '12px', padding: '12px', background: '#fce4ec', borderRadius: '8px' }}>
-                          <div className="oh-modal-field" style={{ marginBottom: '8px' }}>
-                            <label>New Product Value (₹) *</label>
-                            <input
-                              type="number"
-                              value={exchangeNewValue}
-                              onChange={(e) => setExchangeNewValue(e.target.value)}
-                              placeholder="Enter new item's price"
-                              min="0"
-                              style={{ width: '100%', padding: '8px', border: '1px solid #ddd', borderRadius: '4px' }}
-                            />
-                          </div>
-                          {exchangeNewValue && (() => {
-                            const selectedVal = getSelectedItemsValue(actionModal.order, selectedReturnItems);
-                            const newVal = Number(exchangeNewValue) || 0;
-                            const diff = newVal - selectedVal;
-                            if (diff < 0) {
-                              return (
-                                <div style={{ padding: '8px', background: '#e8f5e9', borderRadius: '6px', fontSize: '13px' }}>
-                                  <strong>💳 Lower Value Exchange</strong>
-                                  <p style={{ margin: '4px 0 0' }}>₹{formatIndianNumber(Math.abs(diff))} will be issued as Store Credit to original purchaser (valid 12 months)</p>
-                                </div>
-                              );
-                            } else if (diff > 0) {
-                              return (
-                                <div style={{ padding: '8px', background: '#fff3e0', borderRadius: '6px', fontSize: '13px' }}>
-                                  <strong>💰 Higher Value Exchange</strong>
-                                  <p style={{ margin: '4px 0 0' }}>Client must pay ₹{formatIndianNumber(diff)} difference at the time of exchange</p>
-                                </div>
-                              );
-                            } else {
-                              return (
-                                <div style={{ padding: '8px', background: '#e3f2fd', borderRadius: '6px', fontSize: '13px' }}>
-                                  <strong>✅ Equal Value Exchange</strong>
-                                  <p style={{ margin: '4px 0 0' }}>No additional payment or credit needed</p>
-                                </div>
-                              );
-                            }
-                          })()}
-                        </div>
-                      )}
-                    </>
-                  )}
-                </>
               )}
 
               {/* Return Form */}
@@ -1602,7 +1368,6 @@ export default function OrderHistory() {
                 onClick={() => {
                   if (actionModal.type === "cancel") handleCancelOrder();
                   else if (actionModal.type === "revoke") handleRevokeOrder();
-                  else if (actionModal.type === "exchange") handleExchange();
                   else if (actionModal.type === "return") handleReturn();
                   else if (actionModal.type === "refund") handleRefund();
                 }}
@@ -1745,7 +1510,7 @@ export default function OrderHistory() {
                 const deliverOk = fromAssociate && ownOrder && !readOnly && canMarkDelivered(order);
                 const cancelOk = ownOrder && !readOnly && canCancel(order);
                 const revokeOk = ownOrder && !readOnly && canRevoke(order);
-                const exchangeOk = ownOrder && !readOnly && canExchange(order);
+                const exchangeOk = ownOrder && !readOnly && exchangeEligibility(order).canOpen;
                 const returnOk = ownOrder && !readOnly && canReturn(order);
                 const refundOk = ownOrder && !readOnly && canRefund(order);
                 const { isNonReturnable, reasons: nonReturnableReasons } = checkNonReturnable(order);
@@ -1766,6 +1531,9 @@ export default function OrderHistory() {
                         <div className="oh-header-item">
                           <span className="oh-header-label">Order No:</span>
                           <span className="oh-header-value">{order.order_no || "—"}</span>
+                          {isExchangeOrder(order) && (
+                            <span title="Exchange order" style={{ marginLeft: 6, fontSize: 11, padding: "2px 8px", borderRadius: 999, background: "#fbf6e6", border: "1px solid #d5b85a", color: "#6b5512" }}>Exchange</span>
+                          )}
                         </div>
                         <div className="oh-header-item">
                           <span className="oh-header-label">Order Date:</span>
@@ -1934,7 +1702,7 @@ export default function OrderHistory() {
                       {/* Post-delivery actions */}
                       {/* Exchange - NOT for non-returnable items */}
                       {exchangeOk && (
-                        <button className="oh-btn primary" onClick={(e) => openActionModal(e, "exchange", order)}>
+                        <button className="oh-btn primary" onClick={(e) => { e.stopPropagation(); setExchangeFor(order); }}>
                           Exchange {order.is_gifting ? "(Gift)" : ""}
                         </button>
                       )}

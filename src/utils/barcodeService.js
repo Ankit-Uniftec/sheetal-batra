@@ -1244,6 +1244,7 @@ const hasGarmentOption = (v) => {
 // Regular:     SB-DLC-0425-000376    → DLC-000376
 // Alteration:  SB-DLC-0425-000376-A  → DLC-000376A
 //              SB-DLC-0425-000376-A2 → DLC-000376A2
+// Exchange:    SB-DLC-0425-000376-E  → DLC-000376E
 //
 // Alterations append "-A"/"-A<n>" to the parent order_no, so the naive
 // `split("-").pop()` returns "A" instead of the sequence — which would mint
@@ -1256,9 +1257,14 @@ export function getBarcodeRoot(orderNo) {
   // ["SB", "DLC", "0425", "000376"] or [..., "000376", "A2"]
   const storeCode = parts[1] || "SB";
   const last = parts[parts.length - 1] || "";
-  const isAlterationSuffix = /^A\d*$/i.test(last) && parts.length > 4;
-  const seqPart = isAlterationSuffix
-    ? `${parts[parts.length - 2] || "000000"}${last.toUpperCase()}`
+  // Exchange orders append "-E"/"-E<n>" the same way (SB-DLC-0425-000376-E2 →
+  // DLC-000376E2), and an alteration of an exchange order stacks both
+  // (…-000376-E-A → DLC-000376EA). Every part after the sequence must be such
+  // a suffix; anything else keeps the old "last part" rule.
+  const suffixes = parts.slice(4);
+  const isChildSuffix = parts.length > 4 && suffixes.every((x) => /^[AE]\d*$/i.test(x));
+  const seqPart = isChildSuffix
+    ? `${parts[3] || "000000"}${suffixes.join("").toUpperCase()}`
     : (last || "000000");
   return { storeCode, seqPart };
 }

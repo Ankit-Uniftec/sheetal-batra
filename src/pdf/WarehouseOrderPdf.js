@@ -498,6 +498,12 @@ const warehouseStyles = StyleSheet.create({
 });
 
 // Section Header Component
+// Exchange orders (r42) are numbered <original>-E / -E2: the original order number.
+const exchangeOf = (order) => {
+  const no = String(order?.order_no || "");
+  return order?.is_exchange === true || /-E\d*$/i.test(no) ? no.replace(/-E\d*$/i, "") : "";
+};
+
 const SectionBar = ({ title, isAlteration = false }) => (
   <View style={isAlteration ? warehouseStyles.sectionBarAlteration : warehouseStyles.sectionBar}>
     <Text style={warehouseStyles.sectionTitle}>{title}</Text>
@@ -1020,6 +1026,14 @@ const WarehouseOrderPdf = ({ order, item, itemIndex = 0, totalItems = 1, logoUrl
               </View>
             )}
 
+            {/* Exchange order (r42): which order it exchanges */}
+            {exchangeOf(order) && (
+              <View style={warehouseStyles.parentOrderRef}>
+                <Text style={warehouseStyles.parentOrderLabel}>Exchange of:</Text>
+                <Text style={warehouseStyles.parentOrderValue}>{exchangeOf(order)}</Text>
+              </View>
+            )}
+
             {/* Parent Order Reference (for alterations) */}
             {isAlteration && order.parent_order_no && (
               <View style={warehouseStyles.parentOrderRef}>
@@ -1119,6 +1133,14 @@ const WarehouseOrderPdf = ({ order, item, itemIndex = 0, totalItems = 1, logoUrl
                   Gift For: {order.gift_recipient_name}
                 </Text>
               )}
+            </View>
+          )}
+
+          {/* Exchange order (r42): which order it exchanges */}
+          {exchangeOf(order) && (
+            <View style={warehouseStyles.parentOrderRef}>
+              <Text style={warehouseStyles.parentOrderLabel}>Exchange of:</Text>
+              <Text style={warehouseStyles.parentOrderValue}>{exchangeOf(order)}</Text>
             </View>
           )}
 
