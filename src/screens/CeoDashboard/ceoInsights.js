@@ -1,4 +1,5 @@
 import { cancelledAtOf, isSaleCancellation, orderValue } from "../../utils/cancellationAnalytics";
+import { itemGroupName } from "../../utils/itemGroupName";
 import { isSaleOrder } from "../../utils/revenue";
 import { totalNetSbRevenue } from "../../utils/exhibitionService";
 import { itemFinalAmount } from "../../utils/itemNetAmount";
@@ -181,7 +182,7 @@ export function productBoard(sales, previousSales, products) {
   const byName = {};
   (products || []).forEach((p) => { if (p.name) byName[productKey(p.name)] = p; });
   const add = (map, order, item, amount) => {
-    const name = productKey(item.product_name);
+    const name = productKey(itemGroupName(item));
     if (!map[name]) {
       map[name] = {
         name, revenue: 0, qty: 0, orders: new Set(),

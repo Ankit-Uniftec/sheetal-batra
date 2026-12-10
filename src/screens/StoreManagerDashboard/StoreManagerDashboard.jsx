@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
+import { itemGroupName } from "../../utils/itemGroupName";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "../../lib/supabaseClient";
 import { fetchAllRows } from "../../utils/fetchAllRows";
@@ -858,7 +859,7 @@ export default function StoreManagerDashboard() {
         const outfitMap = {};
         alterations.forEach(o => {
             (o.items || []).forEach(it => {
-                const name = it.product_name || "Unknown";
+                const name = itemGroupName(it);
                 if (!outfitMap[name]) outfitMap[name] = { name, count: 0 };
                 outfitMap[name].count += 1;
             });

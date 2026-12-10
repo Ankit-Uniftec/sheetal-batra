@@ -1,4 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
+import { itemGroupName } from "../../utils/itemGroupName";
+import { stockActionFor, moveDesignReadyStock } from "../../utils/orderStock";
+import { returnCustomPieces } from "../../utils/catalogue/customPieces";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "../../lib/supabaseClient";
 import { fetchAllRows } from "../../utils/fetchAllRows";
@@ -542,6 +545,26 @@ export default function AdminDashboard() {
                 .eq("id", order.id);
             if (updateErr) throw updateErr;
 
+            // Release 40: stock for design lines. A rejected order gives back its
+            // custom pieces (sold to it when it was submitted); an approved order
+            // takes its ready design pieces off stock now (they were not lowered
+            // while it waited). Never blocks the decision.
+            try {
+                const items = order.items || [];
+                if (action === "reject") {
+                    const customIds = items.map((it) => it.custom_piece_id).filter(Boolean);
+                    if (customIds.length) await returnCustomPieces(customIds, order.order_no);
+                } else {
+                    for (const it of items) {
+                        if (stockActionFor(it).kind === "design-ready") {
+                            await moveDesignReadyStock(it, -1, { source: "order-placed", orderNo: order.order_no });
+                        }
+                    }
+                }
+            } catch (stockErr) {
+                console.warn("Comms design stock step failed (non-blocking):", stockErr);
+            }
+
             // Notify Nazreen — different type per action.
             try {
                 await sendNotification(
@@ -738,7 +761,7 @@ export default function AdminDashboard() {
         const productSales = {};
         validOrders.forEach(order => {
             (order.items || []).forEach(item => {
-                const name = item.product_name || "Unknown";
+                const name = itemGroupName(item);
                 if (!productSales[name]) productSales[name] = { name, sales: 0, count: 0 };
                 productSales[name].sales += itemFinalAmount(order, item);
                 productSales[name].count += Number(item.quantity || 1);
@@ -1291,7 +1314,7 @@ export default function AdminDashboard() {
         const productSales = {};
         validOrders.forEach(order => {
             (order.items || []).forEach(item => {
-                const name = item.product_name || "Unknown";
+                const name = itemGroupName(item);
                 if (!productSales[name]) productSales[name] = { name, sales: 0, count: 0 };
                 productSales[name].sales += itemFinalAmount(order, item);
                 productSales[name].count += Number(item.quantity || 1);
@@ -1328,7 +1351,7 @@ export default function AdminDashboard() {
         const outfitAlterations = {};
         alterationOrders.forEach(order => {
             (order.items || []).forEach(item => {
-                const outfit = item.product_name || "Unknown";
+                const outfit = itemGroupName(item);
                 if (!outfitAlterations[outfit]) outfitAlterations[outfit] = { name: outfit, count: 0 };
                 outfitAlterations[outfit].count += 1;
             });
@@ -1647,7 +1670,7 @@ export default function AdminDashboard() {
         const productSales = {};
         currentB2b.forEach(o => {
             (o.items || []).forEach(item => {
-                const name = item.product_name || "Unknown";
+                const name = itemGroupName(item);
                 if (!productSales[name]) productSales[name] = { name, qty: 0, revenue: 0 };
                 productSales[name].qty += Number(item.quantity || 1);
                 productSales[name].revenue += itemFinalAmount(o, item);

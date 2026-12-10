@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from "react";
+import { itemGroupName } from "../../utils/itemGroupName";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "../../lib/supabaseClient";
 import { fetchAllRows } from "../../utils/fetchAllRows";
@@ -242,7 +243,7 @@ export default function CeoAssistantDashboard() {
 
     periodOrders.forEach((o) => {
       (o.items || []).forEach((item) => {
-        const name = item.product_name;
+        const name = itemGroupName(item, "");
         const color = getItemColor(item);
         const qty = Number(item.quantity || 1);
 
