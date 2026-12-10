@@ -250,6 +250,18 @@ const isCancelled = (order) => String(order?.status || "").toLowerCase() === "ca
  *
  * @returns {{ byProduct: Object, bySize: Object, byDay: Object, units: number }}
  */
+/**
+ * The Stock Room row a sold line counts on. A catalogue design line of a
+ * listed combination counts on that combination's row ("<design>~<combination>",
+ * the same id designStockRows.comboId builds); every other line on its product.
+ */
+export function salesKeyOf(item) {
+  if (!item) return null;
+  const designId = item.is_design === true ? (item.design_id || item.product_id) : null;
+  if (designId && item.variation_id) return `${designId}~${item.variation_id}`;
+  return item.product_id || null;
+}
+
 export function salesSummary(orders, { days, now = Date.now() } = {}) {
   const since = days ? now - days * 86400000 : -Infinity;
   const byProduct = {};
@@ -264,10 +276,11 @@ export function salesSummary(orders, { days, now = Date.now() } = {}) {
     const day = new Date(ts).toISOString().slice(0, 10);
 
     (Array.isArray(order.items) ? order.items : []).forEach((item) => {
-      if (!item || !item.product_id) return;
+      const key = salesKeyOf(item);
+      if (!key) return;
       const qty = Number(item.quantity) || 1;
       units += qty;
-      const p = byProduct[item.product_id] || (byProduct[item.product_id] = { units: 0, bySize: {} });
+      const p = byProduct[key] || (byProduct[key] = { units: 0, bySize: {} });
       p.units += qty;
       if (item.size) {
         p.bySize[item.size] = (p.bySize[item.size] || 0) + qty;
@@ -516,7 +529,7 @@ export function saleCandidates({ productId, size, isCustom }, orders, assignedKe
     if (!order || order.is_stock_order === true) return;
     if (String(order.status || "").toLowerCase() === "cancelled") return;
     (Array.isArray(order.items) ? order.items : []).forEach((item, line) => {
-      if (!item || item.product_id !== productId) return;
+      if (!item || salesKeyOf(item) !== productId) return;
       if (!isCustom && (item.size || "") !== size) return;
       if (assignedKeys && assignedKeys.has(`${order.id}|${line}`)) return;
       const prefix = orderPrefix(order.order_no);

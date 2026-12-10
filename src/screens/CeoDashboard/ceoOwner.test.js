@@ -246,3 +246,13 @@ test("the brief never lets a target outrank a problem", () => {
   });
   expect(rows.map((r) => r.key)).toEqual(["b2b", "target-pace"]);
 });
+
+test("slowDesigns: a catalogue design counts as sold when a line points at it", () => {
+  const now = new Date("2026-12-10T00:00:00Z");
+  const products = [
+    { id: "D1", name: "Raha", is_design: true, created_at: "2026-01-01" },
+    { id: "D2", name: "Noor", is_design: true, created_at: "2026-01-01" },
+  ];
+  const sales = [{ created_at: "2026-12-01", items: [{ is_design: true, design_id: "D1", product_id: "D1", product_name: "Raha - Emerald Green, Velvet, Kurta" }] }];
+  expect(slowDesigns(products, sales, now).map((p) => p.id)).toEqual(["D2"]);
+});
