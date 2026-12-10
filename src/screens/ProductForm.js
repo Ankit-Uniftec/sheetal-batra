@@ -25,7 +25,7 @@ import { canonicalSize } from "./StockRoom/stockRoomModel";
 import CameraScanner, { prefersCamera } from "../components/CameraScanner";
 import { GARMENT_GROUP, GROUP_DISPLAY_NAMES, ALL_GROUP_DISPLAY_NAMES, MEASUREMENT_FIELDS, CLIENT_TOPS, CLIENT_BOTTOMS, mergeOptions } from "../utils/measurementChart";
 import { DELIVERY_CHOICES, storeByName } from "../utils/stores";
-import { DesignPicker, DesignLineEditor } from "../components/DesignPicker";
+import { DesignSummary, DesignLineEditor, designColourOptions, designDupattaOptions } from "../components/DesignPicker";
 import DesignStockPopup from "../components/DesignStockPopup";
 import { loadDesignStockNow, findCustomPieceByCode } from "../utils/catalogue/designData";
 import { advancePctFor } from "../utils/catalogue/designPrice";
@@ -35,7 +35,7 @@ import {
 import { loadSellableDesigns } from "../utils/catalogue/designData";
 import { readExchangeContext, clearExchangeContext } from "../utils/exchange";
 import { loadCatalogueSettings } from "../utils/catalogue/catalogueSettings";
-import { designLineFields, isDesignLine, repriceDesignLine, readyCount, designColour } from "../utils/catalogue/designOrderLine";
+import { designLineFields, isDesignLine, repriceDesignLine, readyCount, designColour, designChoiceLists } from "../utils/catalogue/designOrderLine";
 import { hasDupatta } from "../utils/catalogue/designPrice";
 import { NO_DUPATTA } from "../utils/catalogue/designModel";
 
@@ -975,7 +975,8 @@ export default function ProductForm() {
             },
           },
         };
-        // A design line: a chart measurement changed from its size makes it Custom (9 Dec 2026).
+        // A design line: re-worked with the new measurements; changed measurements make the
+        // order type Custom, not the advance (10 Dec 2026, as old products).
         if (isDesignLine(next)) {
           const repriced = repriceDesignLine(next, designs[next.design_id], catalogueSettings, kidsPctFor, sizeChartRow);
           repriced.order_type = getItemOrderType(repriced);
@@ -1718,8 +1719,11 @@ export default function ProductForm() {
     // Only when the product itself changes: not on a re-run for the same product.
     if (defaultsForProductRef.current !== selectedProduct.id) {
       defaultsForProductRef.current = selectedProduct.id;
-      setIncludesDupatta(selectedProduct.has_dupatta === true);
-      setSelectedDupattaColor(selectedProduct.default_dupatta_color || "");
+      // A new-style design sets its dupatta from its first combination (below).
+      if (!designs[selectedProduct.id]) {
+        setIncludesDupatta(selectedProduct.has_dupatta === true);
+        setSelectedDupattaColor(selectedProduct.default_dupatta_color || "");
+      }
     }
 
     // Set product options. Release 38: made-to-order offers ALL tops / bottoms
@@ -2184,12 +2188,18 @@ export default function ProductForm() {
   }, [selectedDesign, selectedProduct?.id, colors]);
 
   /** The design choice as the price rules read it. "Other colour" = the top colour typed below. */
+  /** The design's dupatta: "Without Dupatta" when none is included, else the chosen type (or its first). */
+  const designDupatta = () => {
+    if (!includesDupatta) return NO_DUPATTA;
+    if (hasDupatta(designChoice.dupatta)) return designChoice.dupatta;
+    return (selectedDesign && designChoiceLists(selectedDesign).dupattas.find((d) => hasDupatta(d))) || "";
+  };
   const currentDesignChoice = () => ({
     colour: designChoice.colour || selectedTopColor?.name || "",
     fabric: designChoice.fabric,
     top: selectedTop,
     bottom: selectedBottom,
-    dupatta: includesDupatta ? (designChoice.dupatta || "") : NO_DUPATTA,
+    dupatta: designDupatta(),
     extra: designChoice.extra,
     size: selectedSize,
   });
@@ -2336,6 +2346,17 @@ export default function ProductForm() {
     if (patch.colour !== undefined) applyDesignColour(selectedDesign, patch.colour);
     if (patch.dupatta !== undefined) setIncludesDupatta(hasDupatta(patch.dupatta));
   };
+
+  /** Top Colour of a design: it fills the bottom and dupatta colours too. A colour the design does not list is made to order. */
+  const onDesignTopColour = (name) => {
+    if (designColour(selectedDesign, name)) { onDesignChange({ colour: name }); return; }
+    const obj = colors.find((c) => c.name === name) || { name: "", hex: "" };
+    setDesignChoice((c) => ({ ...c, colour: "" }));
+    setSelectedColor(obj);
+    setSelectedTopColor(obj);
+    if (obj.name) { setSelectedBottomColor(obj); setSelectedDupattaColor(obj.name); }
+  };
+  const designFieldsOn = !!selectedDesign && !activeCustomPiece;
 
   /** Design fields for a new cart line (null for an old product). */
   const designFieldsForNewLine = () => {
@@ -4186,18 +4207,6 @@ export default function ProductForm() {
                 <button type="button" className="oh-modal-btn cancel" style={{ marginTop: 6 }} onClick={dropCustomPiece}>Release this piece</button>
               </div>
             )}
-            {selectedDesign && !activeCustomPiece && (
-              <DesignPicker
-                design={selectedDesign}
-                choice={currentDesignChoice()}
-                colourHex={(n) => findNamedColour(n).hex}
-                onChange={onDesignChange}
-                ready={designReadyOn}
-                readyHere={designReadyLock ? 0 : designReadyHere}
-                line={currentDesignLine()}
-                lockReason={designReadyLock || (selectedSize === CUSTOM_SIZE ? "A ready piece has a standard size" : null)}
-              />
-            )}
             {stockPopup && selectedDesign && stockPopup.productId === selectedProduct?.id && (
               <DesignStockPopup
                 design={selectedDesign}
@@ -4239,9 +4248,10 @@ export default function ProductForm() {
                 <div className="field">
                   {/* <label>Top Color</label> */}
                   <SearchableSelect
-                    options={toColorOptions(colors)}
+                    options={designFieldsOn ? designColourOptions(selectedDesign, colors) : toColorOptions(colors)}
                     value={selectedTopColor.name} // Display name, but onChange gets object
                     onChange={(colorName) => {
+                      if (designFieldsOn) { onDesignTopColour(colorName); return; }
                       const colorObj = colors.find(c => c.name === colorName) || { name: "", hex: "" };
                       setSelectedTopColor(colorObj);
                     }}
@@ -4324,6 +4334,34 @@ export default function ProductForm() {
                 toggle). When the product includes a dupatta, it is tracked as
                 its own piece and the SA picks its colour (pre-filled from the
                 product's default_dupatta_color). */}
+            {/* A design's dupatta (with its price) and fabric, in the normal fields. */}
+            {designFieldsOn && (designChoiceLists(selectedDesign).dupattas.length > 0 || designChoiceLists(selectedDesign).fabrics.length > 1) && (
+              <div className="row" data-testid="design-fields">
+                {designChoiceLists(selectedDesign).dupattas.length > 0 && (
+                  <div className="field" style={{ maxWidth: 300 }}>
+                    <SearchableSelect
+                      options={designDupattaOptions(selectedDesign, currentDesignChoice())}
+                      value={designDupatta()}
+                      onChange={(v) => onDesignChange({ dupatta: v || NO_DUPATTA })}
+                      placeholder="Dupatta"
+                      disabled={designReadyOn}
+                    />
+                  </div>
+                )}
+                {designChoiceLists(selectedDesign).fabrics.length > 1 && (
+                  <div className="field" style={{ maxWidth: 300 }}>
+                    <SearchableSelect
+                      options={designChoiceLists(selectedDesign).fabrics}
+                      value={designChoice.fabric || ""}
+                      onChange={(v) => onDesignChange({ fabric: v })}
+                      placeholder="Fabric"
+                      disabled={designReadyOn}
+                    />
+                  </div>
+                )}
+              </div>
+            )}
+
             {includesDupatta && (
               <div className="dupatta-box" style={{ margin: "10px 0" }}>
                 <span style={{ fontSize: "14px", fontWeight: 600 }}>
@@ -4396,6 +4434,15 @@ export default function ProductForm() {
                 )}
               </div>
             </div>
+            {designFieldsOn && (
+              <DesignSummary
+                ready={designReadyOn}
+                readyHere={designReadyLock ? 0 : designReadyHere}
+                line={currentDesignLine()}
+                lockReason={designReadyLock || (selectedSize === CUSTOM_SIZE ? "A ready piece has a standard size" : null)}
+                onReady={(r) => setDesignReady(!!r)}
+              />
+            )}
 
             {/* MEASUREMENTS */}
             <div className="measure-bar">

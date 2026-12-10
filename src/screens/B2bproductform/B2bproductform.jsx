@@ -14,10 +14,10 @@ import { checkB2bRole } from "../../utils/b2bRoleGuard";
 import ExtrasPopup from "../../components/ExtrasPopup";
 import { B2B_SIZE_OPTIONS, SIZE_CHART_US, resolveSizeChart, chartValueSet, measurementsForSize } from "../../utils/b2bSizeChart";
 import { isB2bStockOrder, clearB2bStockOrder, isB2bGifting } from "../../utils/b2bStockOrder";
-import { DesignPicker } from "../../components/DesignPicker";
+import { DesignSummary, designColourOptions, designDupattaOptions } from "../../components/DesignPicker";
 import { loadSellableDesigns } from "../../utils/catalogue/designData";
 import { loadCatalogueSettings } from "../../utils/catalogue/catalogueSettings";
-import { designLineFields, repriceDesignLine, designColour, isDesignLine } from "../../utils/catalogue/designOrderLine";
+import { designLineFields, repriceDesignLine, designColour, isDesignLine, designChoiceLists } from "../../utils/catalogue/designOrderLine";
 import { hasDupatta } from "../../utils/catalogue/designPrice";
 import { NO_DUPATTA } from "../../utils/catalogue/designModel";
 
@@ -374,12 +374,18 @@ export default function B2bProductForm() {
     };
     const b2bSizeChart = (size, kids) => (kids ? KIDS_SIZE_CHART : activeAdultSizeChart)[size] || null;
     const kidsPctFor = (size) => KIDS_DISCOUNT_PERCENT[size] || 0;
+    /** The design's dupatta: "Without Dupatta" when none is included, else the chosen type (or its first). */
+    const designDupatta = () => {
+      if (!includesDupatta) return NO_DUPATTA;
+      if (hasDupatta(designChoice.dupatta)) return designChoice.dupatta;
+      return (selectedDesign && designChoiceLists(selectedDesign).dupattas.find((d) => hasDupatta(d))) || "";
+    };
     const currentDesignChoice = () => ({
         colour: designChoice.colour || selectedTopColor?.name || "",
         fabric: designChoice.fabric,
         top: selectedTop,
         bottom: selectedBottom,
-        dupatta: includesDupatta ? (designChoice.dupatta || "") : NO_DUPATTA,
+        dupatta: designDupatta(),
         extra: designChoice.extra,
         size: selectedSize,
     });
@@ -435,8 +441,12 @@ export default function B2bProductForm() {
             if (extra) setSelectedExtrasWithColors([{ name: selectedProduct.default_extra, color: defaultColor, price: extra.price || 0 }]);
         } else setSelectedExtrasWithColors([]);
         setSelectedExtra(""); setSelectedExtraColor({ name: "", hex: "" });
-        setIncludesDupatta(selectedProduct.has_dupatta === true);
-        setSelectedDupattaColor(selectedProduct.default_dupatta_color || "");
+        // A new-style design sets its dupatta from its first combination (below).
+        if (!designs[selectedProduct.id]) {
+            setIncludesDupatta(selectedProduct.has_dupatta === true);
+            setSelectedDupattaColor(selectedProduct.default_dupatta_color || "");
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [selectedProduct, isKidsProduct, colors, globalExtras]);
 
     // Select CUSTOM size: no standard size, no auto-filled measurements. Clears
@@ -892,22 +902,10 @@ export default function B2bProductForm() {
                             </div>
                             <div className="qty-field"><label>Qty</label><div className="qty-controls"><button onClick={() => setQuantity(q => Math.max(1, q - 1))}>−</button><span>{quantity}</span><button onClick={() => setQuantity(q => q + 1)}>+</button></div></div>
                         </div>
-                        {selectedDesign && (
-                            <DesignPicker
-                                design={selectedDesign}
-                                choice={currentDesignChoice()}
-                                colourHex={(n) => findNamedColour(n).hex}
-                                onChange={onDesignChange}
-                                ready={false}
-                                readyHere={0}
-                                line={currentDesignLine()}
-                                showPiece={false}
-                            />
-                        )}
 
                         <div className="row">
                             <div className="field"><SearchableSelect options={toOptions(tops)} value={selectedTop} onChange={setSelectedTop} placeholder="Select Top" /></div>
-                            {selectedTop && <div className="field"><SearchableSelect options={toColorOptions(colors)} value={selectedTopColor.name} onChange={(n) => setSelectedTopColor(colors.find(c => c.name === n) || { name: "", hex: "" })} placeholder="Select Top Color" /></div>}
+                            {selectedTop && <div className="field"><SearchableSelect options={selectedDesign ? designColourOptions(selectedDesign, colors) : toColorOptions(colors)} value={selectedTopColor.name} onChange={(n) => { if (selectedDesign && designColour(selectedDesign, n)) { onDesignChange({ colour: n }); return; } const obj = colors.find(c => c.name === n) || { name: "", hex: "" }; if (selectedDesign) { setDesignChoice((c) => ({ ...c, colour: "" })); if (obj.name) { setSelectedBottomColor(obj); setSelectedDupattaColor(obj.name); } } setSelectedTopColor(obj); }} placeholder="Select Top Color" /></div>}
                             <div className="field"><SearchableSelect options={toOptions(bottoms)} value={selectedBottom} onChange={setSelectedBottom} placeholder="Select Bottom" /></div>
                             {selectedBottom && <div className="field"><SearchableSelect options={toColorOptions(colors)} value={selectedBottomColor.name} onChange={(n) => setSelectedBottomColor(colors.find(c => c.name === n) || { name: "", hex: "" })} placeholder="Select Bottom Color" /></div>}
 
@@ -917,6 +915,14 @@ export default function B2bProductForm() {
                         </div>
 
                         {selectedExtrasWithColors.map((extra, idx) => <div key={idx} className="selected-extra-item"><span>{extra.name} ({"\u20B9"}{formatIndianNumber(extra.price)}){extra.color?.name && ` (${extra.color.name})`}</span><button onClick={() => handleRemoveExtra(idx)}>x</button></div>)}
+
+                        {/* A design's dupatta (with its price) and fabric, in the normal fields. */}
+                        {selectedDesign && (designChoiceLists(selectedDesign).dupattas.length > 0 || designChoiceLists(selectedDesign).fabrics.length > 1) && (
+                            <div className="row" data-testid="design-fields">
+                                {designChoiceLists(selectedDesign).dupattas.length > 0 && <div className="field" style={{ maxWidth: 300 }}><SearchableSelect options={designDupattaOptions(selectedDesign, currentDesignChoice())} value={designDupatta()} onChange={(v) => onDesignChange({ dupatta: v || NO_DUPATTA })} placeholder="Dupatta" /></div>}
+                                {designChoiceLists(selectedDesign).fabrics.length > 1 && <div className="field" style={{ maxWidth: 300 }}><SearchableSelect options={designChoiceLists(selectedDesign).fabrics} value={designChoice.fabric || ""} onChange={(v) => onDesignChange({ fabric: v })} placeholder="Fabric" /></div>}
+                            </div>
+                        )}
 
                         {/* Dupatta driven by the product's has_dupatta flag (no toggle). */}
                         {includesDupatta && (
@@ -929,6 +935,7 @@ export default function B2bProductForm() {
                         )}
 
                         <div className="size-box"><span className="size-label">Size:</span><div className="sizes">{availableSizes.map((s, i) => <button key={i} className={selectedSize === s ? "size-btn active" : "size-btn"} onClick={() => setSelectedSize(s)}>{s}</button>)}<button className={selectedSize === CUSTOM_SIZE ? "size-btn active" : "size-btn"} onClick={() => selectCustomSize()}>{CUSTOM_SIZE}</button></div></div>
+                        {selectedDesign && <DesignSummary line={currentDesignLine()} />}
 
                         <div className="measure-bar"><span>Custom Measurements</span><button className="plus-btn" onClick={() => setShowMeasurements(!showMeasurements)}>{showMeasurements ? "−" : "+"}</button></div>
                         {showMeasurements && (

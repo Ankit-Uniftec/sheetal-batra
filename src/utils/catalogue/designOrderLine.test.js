@@ -74,13 +74,13 @@ test("a combination that is switched off or not listed is Custom at 50%", () => 
   expect(other.price).toBe(43000); // starting price plus the dupatta rule
 });
 
-test("client rule 9 Dec: a colour the design does not have is Custom (price unchanged)", () => {
+test("10 Dec: a colour the design does not have is still Standard, made to order (price unchanged)", () => {
   const f = designLineFields(raha, { ...base, colour: "Old Rose", dupatta: "Light Dupatta" }, settings);
-  expect(f).toMatchObject({ payment_order_type: "Custom", advance_pct: 50, design_colour_listed: false, price: 43000 });
-  expect(f.custom_why).toEqual(["Colour not in the design's list"]);
+  expect(f).toMatchObject({ payment_order_type: "Standard", design_colour_listed: false, price: 43000, fulfilment: "make" });
+  expect(f.custom_why).toEqual([]);
 });
 
-test("client rule 9 Dec: Custom size, or a chart measurement changed, is Custom", () => {
+test("10 Dec, as old products: Custom size or a changed chart measurement keeps the advance Standard", () => {
   const { measurementsOffChart } = require("./designOrderLine");
   const chartM = { Bust: 36, Waist: 30, Hip: 40 };
   const std = designLineFields(raha, { ...base, dupatta: "Light Dupatta", size: "M" }, settings,
@@ -88,9 +88,11 @@ test("client rule 9 Dec: Custom size, or a chart measurement changed, is Custom"
   expect(std).toMatchObject({ payment_order_type: "Standard", custom_why: [] });
   const changed = designLineFields(raha, { ...base, dupatta: "Light Dupatta", size: "M" }, settings,
     { sizeChart: chartM, measurements: { KurtaChogaKaftan: { Bust: 37 } } });
-  expect(changed.custom_why).toEqual(["Measurements changed from the size chart"]);
+  expect(changed).toMatchObject({ payment_order_type: "Standard", custom_why: [], advance_pct: 25 });
   const custom = designLineFields(raha, { ...base, dupatta: "Light Dupatta", size: "Custom" }, settings);
-  expect(custom).toMatchObject({ payment_order_type: "Custom", custom_why: ["Custom size"] });
+  expect(custom).toMatchObject({ payment_order_type: "Standard", custom_why: [] });
+  // the order form still marks the order type Custom from the measurements (getItemOrderType)
+  expect(measurementsOffChart({ a: { Bust: 37 } }, chartM)).toBe(true);
   expect(measurementsOffChart({ a: { Bust: "" } }, chartM)).toBe(false);
   expect(measurementsOffChart({ a: { Bust: 40 } }, null)).toBe(false);
 });
