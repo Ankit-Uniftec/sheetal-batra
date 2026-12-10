@@ -48,8 +48,16 @@ export const designColour = (design, name) => (design?.colours || []).find((c) =
 /** The listed combination for a choice (colour and size ignored), or null. */
 export function variationFor(design, choice = {}) {
   const k = (v, f) => (f === "dupatta" && !hasDupatta(v) ? "" : norm(v).toLowerCase());
-  return (design?.variations || []).find((v) => v.active !== false
-    && ["fabric", "top", "bottom", "dupatta", "extra"].every((f) => k(v[f], f) === k(choice[f], f))) || null;
+  const matches = (design?.variations || []).filter((v) => v.active !== false
+    && ["fabric", "top", "bottom", "dupatta", "extra"].every((f) => k(v[f], f) === k(choice[f], f)));
+  // A combination can also be listed per colour (designs moved from the old
+  // catalogue, r41): that row holds the colour's ready stock, SKU and Shopify
+  // link, so the chosen colour's own row wins; a row with no colour serves
+  // every colour. Another colour's row is never used.
+  const colourId = designColour(design, choice.colour)?.id;
+  return (colourId && matches.find((v) => v.colour_id === colourId))
+    || matches.find((v) => !v.colour_id)
+    || null;
 }
 
 /**

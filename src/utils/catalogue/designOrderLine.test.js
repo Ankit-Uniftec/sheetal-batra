@@ -167,3 +167,22 @@ describe("dupatta changed on a placed order (step 5b)", () => {
     expect(dupattaChangeLine({ product_id: 5 }, "Heavy Dupatta", raha, settings).error).toBeTruthy();
   });
 });
+
+// ---- r41: designs moved from the old catalogue list combinations per colour ----
+import { variationFor as variationForR41 } from "./designOrderLine";
+test("variationFor: the chosen colour's own combination wins, a colourless one serves the rest", () => {
+  const design = {
+    colours: [{ id: "c-red", colour: "Deep Red" }, { id: "c-ivory", colour: "Daisy Ivory" }, { id: "c-pink", colour: "Hot Pink" }],
+    variations: [
+      { id: "all", colour_id: null, fabric: "", top: "Kurta", bottom: "Dhoti", dupatta: "", extra: "" },
+      { id: "red", colour_id: "c-red", fabric: "", top: "Kurta", bottom: "Dhoti", dupatta: "", extra: "" },
+      { id: "ivory", colour_id: "c-ivory", fabric: "", top: "Kurta", bottom: "Dhoti", dupatta: "", extra: "" },
+      { id: "ivory-off", colour_id: "c-ivory", fabric: "", top: "Kurta", bottom: "Dhoti", dupatta: "Dupatta", extra: "", active: false },
+    ],
+  };
+  const pick = (colour, dupatta = "Without Dupatta") => variationForR41(design, { colour, top: "Kurta", bottom: "Dhoti", dupatta, fabric: "", extra: "" })?.id || null;
+  expect(pick("deep red")).toBe("red");
+  expect(pick("Daisy Ivory")).toBe("ivory");
+  expect(pick("Hot Pink")).toBe("all");          // no row of its own: the colourless one
+  expect(pick("Daisy Ivory", "Dupatta")).toBe(null); // switched off, and never another colour's row
+});
