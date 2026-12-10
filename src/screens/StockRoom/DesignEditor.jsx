@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { FormModal } from "./StockRoomUi";
 import { FormSection, PField, FieldRow, Combo, MultiSelect, Switch, Pills } from "./ProductFormUi";
-import { checkStockRoomLogin } from "./stockRoomData";
+import { checkStockRoomLogin, createCollection, setProductCollections, setCollectionYears } from "./stockRoomData";
+import { collectionLabel } from "./stockRoomModel";
 import { SIZE_OPTIONS } from "../../components/AddProduct/csvHelpers";
 import { STORE_CATEGORIES } from "../../utils/storeCategory";
 import { formatIndianNumber } from "../../utils/formatIndianNumber";
@@ -31,8 +32,17 @@ const money = (n) => `₹${formatIndianNumber(Math.round(Number(n) || 0))}`;
 
 const colourValue = (c) => (c ? c.name : "");
 
-export default function DesignEditor({ productId, user, canSave, onClose, onDone }) {
+// Collection years offered (as the product form): next year's can be set up early, back to 2015.
+const NEXT_YEAR = new Date().getFullYear() + 1;
+const YEARS = Array.from({ length: NEXT_YEAR - 2015 + 1 }, (_, i) => NEXT_YEAR - i);
+
+export default function DesignEditor({ productId, user, canSave, ledger, onClose, onDone }) {
   const isEdit = !!productId;
+  // Collections (Stock Room tables, the same as the product form). The year belongs to the collection.
+  const savedCollectionIds = (isEdit && ledger?.collectionsByProduct?.[productId]) || [];
+  const [collectionIds, setCollectionIds] = useState(savedCollectionIds);
+  const [extraCollections, setExtraCollections] = useState([]);
+  const [years, setYears] = useState({}); // { [collectionId]: "2026" | "" }, only the ones changed here
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [draft, setDraft] = useState(blankDraft());
@@ -67,6 +77,25 @@ export default function DesignEditor({ productId, user, canSave, onClose, onDone
   }, [isEdit, productId]);
 
   const set = (patch) => setDraft((d) => ({ ...d, ...patch }));
+  const collections = useMemo(() => [...(ledger?.collections || []), ...extraCollections], [ledger, extraCollections]);
+  const hasYears = collections.some((c) => c.year !== undefined);
+  const savedYear = (c) => (c.year ? String(c.year) : "");
+  const yearOf = (c) => years[c.id] ?? savedYear(c);
+  const chosenCollections = collectionIds.map((id) => collections.find((c) => c.id === id)).filter(Boolean);
+  const addCollection = async (typed) => {
+    const n = (typed || "").trim();
+    if (!n) { setErrors(["Type a collection name, then choose Create Collection."]); return; }
+    const existing = collections.find((c) => c.name.toLowerCase() === n.toLowerCase());
+    try {
+      if (!existing) await checkStockRoomLogin(user?.email);
+      const c = existing || await createCollection(n);
+      if (!existing) setExtraCollections((xs) => [...xs, c]);
+      setCollectionIds((ids) => (ids.includes(c.id) ? ids : [...ids, c.id]));
+      setErrors([]);
+    } catch (e) {
+      setErrors([e.message]);
+    }
+  };
   const colourOptions = useMemo(() => colors.map((c) => ({ value: c.name, label: c.name, hex: c.hex || null })), [colors]);
   const colourByName = useMemo(() => new Map(colors.map((c) => [c.name, { name: c.name, hex: c.hex || null }])), [colors]);
   const combos = useMemo(() => buildCombos(draft.options, draft.off), [draft.options, draft.off]);
@@ -116,7 +145,17 @@ export default function DesignEditor({ productId, user, canSave, onClose, onDone
     try {
       await checkStockRoomLogin(user?.email);
       const saved = await saveDesign(draft, user?.email);
-      onDone({ text: `${draft.name.trim()} saved as a draft (${saved.sku}). It is not offered on the order form yet.`, tone: "ok" });
+      let collectionNote = "";
+      if (ledger?.installed) {
+        try {
+          await setProductCollections(saved.id, collectionIds, savedCollectionIds);
+          const changed = chosenCollections.filter((c) => yearOf(c) !== savedYear(c));
+          if (changed.length) await setCollectionYears(Object.fromEntries(changed.map((c) => [c.id, yearOf(c) ? Number(yearOf(c)) : null])));
+        } catch (e) {
+          collectionNote = ` ${e.message}. Open the design again to set the collection.`;
+        }
+      }
+      onDone({ text: `${draft.name.trim()} saved${isEdit ? "" : " as a draft"} (${saved.sku}).${isEdit ? "" : " It is not offered on the order form yet."}${collectionNote}`, tone: collectionNote ? "crit" : "ok" });
     } catch (e) {
       setErrors([e.message]);
     } finally {
@@ -154,6 +193,31 @@ export default function DesignEditor({ productId, user, canSave, onClose, onDone
           </select>
         </PField>
       </FieldRow>
+      {ledger?.installed && (
+        <MultiSelect id="de-collections" label="Collection Name" placeholder="Search collections"
+          options={collections.map((c) => ({ value: c.id, label: collectionLabel(c) }))}
+          values={collectionIds} onChange={setCollectionIds}
+          createLabel="Create Collection" onCreate={addCollection}
+          help="A design can belong to several collections." />
+      )}
+      {ledger?.installed && hasYears && (
+        <FieldRow>
+          {chosenCollections.map((c) => (
+            <PField key={c.id} label={chosenCollections.length > 1 ? `Collection Year: ${c.name}` : "Collection Year"} htmlFor={`de-year-${c.id}`}
+              help={`The year ${c.name} was launched. It applies to every design in this collection.`}>
+              <Combo id={`de-year-${c.id}`} value={yearOf(c)} onChange={(v) => setYears((y) => ({ ...y, [c.id]: v }))}
+                options={[{ value: "", label: "Not set" },
+                  ...[...new Set([...YEARS, ...(c.year ? [c.year] : [])])].map((y) => ({ value: String(y), label: String(y) }))]} />
+            </PField>
+          ))}
+          {!chosenCollections.length && (
+            <PField label="Collection Year" htmlFor="de-year" help="Choose a collection first.">
+              <Combo id="de-year" value="" disabled options={[{ value: "", label: "Not set" }]} onChange={() => {}} />
+            </PField>
+          )}
+          {chosenCollections.length % 2 === (chosenCollections.length ? 1 : 0) && <div />}
+        </FieldRow>
+      )}
       <FieldRow three>
         <PField label="Starting price (₹, incl. GST)" htmlFor="de-price">
           <input id="de-price" className="sr-input" type="number" min="0" value={draft.basePrice} onChange={(e) => set({ basePrice: e.target.value })} />

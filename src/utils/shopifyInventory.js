@@ -108,11 +108,16 @@ export async function fetchShopifyInventory(productId) {
  *
  * @returns {Promise<{ ok: boolean, error?: string, before?: number, after?: number, dry_run?: boolean }>}
  */
-export async function changeShopifyStock(productId, size, change, { source, orderNo, dupatta } = {}) {
+export async function changeShopifyStock(productId, size, change, { source, orderNo, dupatta, variationId } = {}) {
   if (!change) return { ok: true };
   // dupatta ("with" | "without" | "light" | "heavy") picks the Shopify variant
   // when a size has one per dupatta style (shopify-inventory-v2, 8 Dec 2026).
-  return call({ action: "adjust", product_id: productId, size, change, source: source || "app", order_no: orderNo || undefined, dupatta: dupatta || undefined });
+  // variationId (a design's combination) uses that combination's own size row
+  // and its stored Shopify variant link instead (catalogue step 6).
+  return call({
+    action: "adjust", product_id: productId, size, change, source: source || "app", order_no: orderNo || undefined,
+    dupatta: variationId ? undefined : dupatta || undefined, variation_id: variationId || undefined,
+  });
 }
 
 /**
@@ -177,4 +182,25 @@ export async function holdStockPiece(code) {
 /** Release 35: put a held piece back on sale (Shopify +1 for LXRTS). */
 export async function releaseStockPiece(code, { force = false } = {}) {
   return call({ action: "release", code, force });
+}
+
+/**
+ * Read the whole Shopify catalogue (read only), a block of pages at a time,
+ * waiting briefly when Shopify asks the app to slow down. Catalogue step 8.
+ * @param {(n: number) => void} [onProgress] products read so far
+ * @returns {Promise<{ ok: boolean, products?: Array, error?: string }>}
+ */
+export async function readShopifyCatalogue(onProgress) {
+  const products = [];
+  let cursor = null;
+  for (let round = 0; round < 80; round++) {
+    const r = await call({ action: "catalogue", cursor });
+    if (!r.ok) return { ok: false, error: r.error || "Shopify could not be read." };
+    products.push(...(r.products || []));
+    if (onProgress) onProgress(products.length);
+    if (!r.next_cursor) return { ok: true, products };
+    cursor = r.next_cursor;
+    if (r.throttled) await new Promise((res) => setTimeout(res, 3000));
+  }
+  return { ok: false, error: "Shopify took too long to read; try again." };
 }

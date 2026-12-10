@@ -35,7 +35,7 @@ import {
 import { loadSellableDesigns } from "../utils/catalogue/designData";
 import { readExchangeContext, clearExchangeContext } from "../utils/exchange";
 import { loadCatalogueSettings } from "../utils/catalogue/catalogueSettings";
-import { designLineFields, isDesignLine, repriceDesignLine, readyCount, designColour, designChoiceLists } from "../utils/catalogue/designOrderLine";
+import { designLineFields, isDesignLine, repriceDesignLine, readyCount, designColour, designChoiceLists, defaultDesignColour } from "../utils/catalogue/designOrderLine";
 import { hasDupatta } from "../utils/catalogue/designPrice";
 import { NO_DUPATTA } from "../utils/catalogue/designModel";
 
@@ -2177,7 +2177,7 @@ export default function ProductForm() {
     if (designChoice.productId === selectedProduct.id) return;
     const d = selectedDesign;
     const first = d.variations.find((v) => v.top === selectedProduct.default_top && v.bottom === selectedProduct.default_bottom) || d.variations[0] || {};
-    const colour = d.colours[0]?.colour || "";
+    const colour = defaultDesignColour(d);
     setDesignChoice({ productId: selectedProduct.id, colour, fabric: first.fabric || "", dupatta: first.dupatta || "", extra: first.extra || "" });
     setDesignReady(false);
     if (first.top) setSelectedTop(first.top);

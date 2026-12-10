@@ -146,6 +146,34 @@ t("soldProductIds takes synced lines only", () => {
   assert.deepStrictEqual(L.soldProductIds([{ items: [{ product_id: "p1", sync_enabled: true }, { product_id: "p2" }] }, { items: null }]), ["p1"]);
 });
 
+const reading = (variantId, available, extra = {}) => ({ variantId, size: "M", style: "", price: null, inventoryItemId: "gid://shopify/InventoryItem/" + variantId.split("/").pop(), available, error: null, ...extra });
+
+t("planDesignUpdates copies only the linked variant's count", () => {
+  const rows = [
+    { id: "r1", size: "S", inventory: 0, link: "11" },                               // number form
+    { id: "r2", size: "M", inventory: 2, link: "gid://shopify/ProductVariant/12" },  // unchanged
+    { id: "r3", size: "L", inventory: 1, link: "99" },                               // no longer on Shopify
+    { id: "r4", size: "XL", inventory: 0, link: "13" },                              // Shopify gave no count
+  ];
+  const readings = [
+    reading("gid://shopify/ProductVariant/11", 3),
+    reading("gid://shopify/ProductVariant/12", 2),
+    reading("gid://shopify/ProductVariant/13", null, { error: "not stocked" }),
+    reading("gid://shopify/ProductVariant/14", 5),                                   // not linked: ignored
+  ];
+  const p = L.planDesignUpdates(rows, readings);
+  assert.deepStrictEqual(p.updates, [{ id: "r1", size: "S", from: 0, to: 3, inventoryItemId: "gid://shopify/InventoryItem/11" }]);
+  assert.deepStrictEqual(p.unchanged, ["r2"]);
+  assert.deepStrictEqual(p.missing, ["L"]);
+  assert.deepStrictEqual(p.failed, ["XL: not stocked"]);
+});
+
+t("coloursForShopifyProducts finds design colours sold on the website", () => {
+  const links = [{ id: "a", shopify_product_id: "101" }, { id: "b", shopify_product_id: "gid://shopify/Product/102" }, { id: "c", shopify_product_id: "103" }];
+  assert.deepStrictEqual(L.coloursForShopifyProducts(["gid://shopify/Product/101", "gid://shopify/Product/102"], links), ["a", "b"]);
+  assert.strictEqual(L.colourKey("a"), "c:a");
+});
+
 t("nextBatch rotates and wraps", () => {
   const ids = ["a", "b", "c", "d", "e"];
   assert.deepStrictEqual(L.nextBatch(ids, null, 2), { batch: ["a", "b"], cursor: "b" });

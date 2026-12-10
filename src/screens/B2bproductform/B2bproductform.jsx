@@ -17,7 +17,7 @@ import { isB2bStockOrder, clearB2bStockOrder, isB2bGifting } from "../../utils/b
 import { DesignSummary, designColourOptions, designDupattaOptions } from "../../components/DesignPicker";
 import { loadSellableDesigns } from "../../utils/catalogue/designData";
 import { loadCatalogueSettings } from "../../utils/catalogue/catalogueSettings";
-import { designLineFields, repriceDesignLine, designColour, isDesignLine, designChoiceLists } from "../../utils/catalogue/designOrderLine";
+import { designLineFields, repriceDesignLine, designColour, isDesignLine, designChoiceLists, defaultDesignColour } from "../../utils/catalogue/designOrderLine";
 import { hasDupatta } from "../../utils/catalogue/designPrice";
 import { NO_DUPATTA } from "../../utils/catalogue/designModel";
 
@@ -474,7 +474,7 @@ export default function B2bProductForm() {
         if (designChoice.productId === selectedProduct.id) return;
         const d = selectedDesign;
         const first = d.variations.find((v) => v.top === selectedProduct.default_top && v.bottom === selectedProduct.default_bottom) || d.variations[0] || {};
-        const colour = d.colours[0]?.colour || "";
+        const colour = defaultDesignColour(d);
         setDesignChoice({ productId: selectedProduct.id, colour, fabric: first.fabric || "", dupatta: first.dupatta || "", extra: first.extra || "" });
         if (first.top) setSelectedTop(first.top);
         if (first.bottom) setSelectedBottom(first.bottom);

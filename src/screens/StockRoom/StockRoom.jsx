@@ -456,7 +456,7 @@ export default function StockRoom() {
         <ProductEditor productId={dialog.productId} view={view} user={user} onClose={() => setDialog(null)} onDone={finishDialog} />
       )}
       {dialog?.kind === "design" && (
-        <DesignEditor productId={dialog.productId} user={user} canSave={canEditProducts} onClose={() => setDialog(null)}
+        <DesignEditor productId={dialog.productId} user={user} canSave={canEditProducts} ledger={view.ledger} onClose={() => setDialog(null)}
           onDone={(result) => { setDialog(null); if (result?.text) setToast(result); setDesignsKey((k) => k + 1); }} />
       )}
       {dialog?.kind === "import" && (

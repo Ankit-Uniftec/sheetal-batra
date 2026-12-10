@@ -45,6 +45,11 @@ export function designChoiceLists(design) {
 /** The design colour with this name, or null (a colour the design does not have). */
 export const designColour = (design, name) => (design?.colours || []).find((c) => c.active !== false && same(c.colour, name)) || null;
 
+/** The colour a design opens on: its main colour (products.default_color), else its first colour. */
+export const defaultDesignColour = (design) =>
+  designColour(design, design?.product?.default_color)?.colour
+  || ((design?.colours || []).find((c) => c.active !== false) || design?.colours?.[0])?.colour || "";
+
 /** The listed combination for a choice (colour and size ignored), or null. */
 export function variationFor(design, choice = {}) {
   const k = (v, f) => (f === "dupatta" && !hasDupatta(v) ? "" : norm(v).toLowerCase());
