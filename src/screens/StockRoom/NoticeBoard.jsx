@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from "react";
 import { Seg, Icon } from "./StockRoomUi";
-import { salesSummary, formatUnits, formatDay, timeAgo, TYPE_LXRTS } from "./stockRoomModel";
+import { salesSummary, salesKeyOf, formatUnits, formatDay, timeAgo, TYPE_LXRTS } from "./stockRoomModel";
 
 const FILTERS = [
   { value: "all", label: "All" },
@@ -130,8 +130,8 @@ export function useNotices({ view, data, go, openProduct }) {
       const ts = new Date(o.created_at).getTime();
       if (!(ts >= since)) return;
       (o.items || []).forEach((it, i) => {
-        const p = it && byId[it.product_id];
-        if (!p || !(p.sync_enabled === true || p.is_custom_piece === true)) return;
+        const p = it && byId[salesKeyOf(it)];
+        if (!p || !(p.sync_enabled === true || p.is_custom_piece === true || p.design_combo === true)) return;
         items.push({
           key: `${o.id}-${i}`, ts, iso: o.created_at, kind: "sale", icon: "sale",
           title: `${Number(it.quantity) || 1} × ${p.name}${it.size ? ` · ${it.size}` : ""}`,

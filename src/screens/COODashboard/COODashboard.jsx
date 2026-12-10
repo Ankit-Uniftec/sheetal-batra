@@ -3,6 +3,7 @@ import { itemGroupName } from "../../utils/itemGroupName";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "../../lib/supabaseClient";
 import { fetchAllRows } from "../../utils/fetchAllRows";
+import { usesVariantStock, stockTypeLabel, variantStockMap, soldKeys, wasSold } from "../../utils/catalogue/productStock";
 import { isRevenueOrder, isSaleOrder } from "../../utils/revenue";
 import "./COODashboard.css";
 import formatIndianNumber from "../../utils/formatIndianNumber";
@@ -205,16 +206,10 @@ export default function COODashboard() {
     // instead of asking Shopify once per design.
     const fetchAllLxrtsInventory = async (lxrtsProducts) => {
         setLxrtsSyncLoading(true);
-        const ids = new Set(lxrtsProducts.map((p) => p.id));
         const { data, error } = await fetchAllRows("product_variants", (q) => q.select("id, product_id, size, inventory").order("id"));
         if (error) console.error("LXRTS stock load failed:", error);
-        const inventoryMap = {};
-        (data || []).forEach((v) => {
-            if (!ids.has(v.product_id)) return;
-            if (!inventoryMap[v.product_id]) inventoryMap[v.product_id] = {};
-            inventoryMap[v.product_id][v.size] = v.inventory || 0;
-        });
-        setVariantInventory(inventoryMap);
+        // A design adds up all its combinations of a size (productStock.js).
+        setVariantInventory(variantStockMap(data, lxrtsProducts));
         setLxrtsSyncLoading(false);
     };
 
@@ -298,11 +293,11 @@ export default function COODashboard() {
         const sellThrough = totalSent > 0 ? ((totalSold / totalSent) * 100) : 0;
 
         // Slow-moving: products with inventory but no sales in period
-        const soldProductNames = new Set();
-        period.forEach(o => (o.items || []).forEach(it => { if (it.product_name) soldProductNames.add(it.product_name); }));
+        // A design is sold when a line points at it (its lines carry a long generated name).
+        const sold = soldKeys(period);
         const slowMoving = products.filter(p => {
-            const inv = p.sync_enabled ? getLxrtsTotalInventory(p.id) : (p.inventory || 0);
-            return inv > 0 && inv !== 9999 && !soldProductNames.has(p.name);
+            const inv = usesVariantStock(p) ? getLxrtsTotalInventory(p.id) : (p.inventory || 0);
+            return inv > 0 && inv !== 9999 && !wasSold(p, sold);
         });
 
         // Orders stuck by stage
@@ -540,7 +535,7 @@ export default function COODashboard() {
     const inventoryStats = useMemo(() => {
         let totalInventory = 0, lowStock = 0, outOfStock = 0;
         products.forEach(p => {
-            const qty = p.sync_enabled ? getLxrtsTotalInventory(p.id) : (p.inventory || 0);
+            const qty = usesVariantStock(p) ? getLxrtsTotalInventory(p.id) : (p.inventory || 0);
             totalInventory += qty;
             if (qty === 0) outOfStock++;
             else if (qty < 5) lowStock++;
@@ -555,7 +550,7 @@ export default function COODashboard() {
         // Stock level filter (mirrors AdminDashboard thresholds)
         if (inventoryStockFilter !== "all") {
             filtered = filtered.filter(p => {
-                const inv = p.sync_enabled ? getLxrtsTotalInventory(p.id) : (p.inventory || 0);
+                const inv = usesVariantStock(p) ? getLxrtsTotalInventory(p.id) : (p.inventory || 0);
                 if (inventoryStockFilter === "out_of_stock") return inv === 0;
                 if (inventoryStockFilter === "low_stock") return inv > 0 && inv < 5;
                 return inv >= 5; // in_stock
@@ -740,7 +735,7 @@ export default function COODashboard() {
     useEffect(() => { setInventoryPage(1); }, [inventorySearch, inventoryStockFilter, inventoryTypeFilter]);
     useEffect(() => {
         if (activeTab === "inventory") {
-            const lxrtsProducts = products.filter(p => p.sync_enabled);
+            const lxrtsProducts = products.filter(usesVariantStock);
             if (lxrtsProducts.length > 0 && Object.keys(variantInventory).length === 0) fetchAllLxrtsInventory(lxrtsProducts);
         }
     }, [activeTab, products]);
@@ -839,7 +834,7 @@ export default function COODashboard() {
                                         <tbody>
                                             {inventoryStats.currentProducts.length === 0 ? <tr><td colSpan="4" className="no-data">No products found</td></tr> :
                                                 inventoryStats.currentProducts.map(p => {
-                                                    const qty = p.sync_enabled ? getLxrtsTotalInventory(p.id) : (p.inventory || 0);
+                                                    const qty = usesVariantStock(p) ? getLxrtsTotalInventory(p.id) : (p.inventory || 0);
                                                     return (
                                                         <React.Fragment key={p.id}>
                                                             <tr className={p.sync_enabled ? "lxrts-row" : ""}>
@@ -853,7 +848,7 @@ export default function COODashboard() {
                                                                     )}
                                                                 </td>
                                                                 <td>{p.sku_id || "-"}</td>
-                                                                <td>{p.sync_enabled ? "LXRTS" : (p.inventory === 9999 ? "MTO" : "Regular")}</td>
+                                                                <td>{stockTypeLabel(p)}</td>
                                                                 <td><span className={qty === 0 ? "admin-stock-out" : qty < 5 ? "admin-stock-low" : "admin-stock-ok"}>{qty === 9999 ? "MTO" : qty}</span></td>
                                                             </tr>
                                                             {p.sync_enabled && expandedProduct === p.id && (
@@ -1018,7 +1013,7 @@ export default function COODashboard() {
                             </div>
                             <div className="admin-table-wrapper"><div className="admin-table-container"><table className="admin-table">
                                 <thead><tr><th>Product</th><th>SKU</th><th>Type</th><th>Stock</th></tr></thead>
-                                <tbody>{inventoryStats.currentProducts.length === 0 ? <tr><td colSpan="4" className="no-data">{products.length === 0 ? "No products yet" : "No products match the search/filters"}</td></tr> : inventoryStats.currentProducts.map(p => { const qty = p.sync_enabled ? getLxrtsTotalInventory(p.id) : (p.inventory || 0); return (<tr key={p.id}><td>{p.name || "-"}</td><td>{p.sku_id || "-"}</td><td>{p.sync_enabled ? "LXRTS" : (p.inventory === 9999 ? "MTO" : "Regular")}</td><td><span className={qty === 0 ? "admin-stock-out" : qty < 5 ? "admin-stock-low" : "admin-stock-ok"}>{qty === 9999 ? "MTO" : qty}</span></td></tr>); })}</tbody>
+                                <tbody>{inventoryStats.currentProducts.length === 0 ? <tr><td colSpan="4" className="no-data">{products.length === 0 ? "No products yet" : "No products match the search/filters"}</td></tr> : inventoryStats.currentProducts.map(p => { const qty = usesVariantStock(p) ? getLxrtsTotalInventory(p.id) : (p.inventory || 0); return (<tr key={p.id}><td>{p.name || "-"}</td><td>{p.sku_id || "-"}</td><td>{stockTypeLabel(p)}</td><td><span className={qty === 0 ? "admin-stock-out" : qty < 5 ? "admin-stock-low" : "admin-stock-ok"}>{qty === 9999 ? "MTO" : qty}</span></td></tr>); })}</tbody>
                             </table></div></div>
                             <Paginator page={inventoryPage} totalPages={inventoryStats.inventoryTotalPages} onChange={setInventoryPage} />
                         </div>

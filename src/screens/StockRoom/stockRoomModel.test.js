@@ -325,3 +325,17 @@ describe("rebalance, ageing and product facts", () => {
     expect(f).toEqual(expect.arrayContaining([{ location: "Delhi", size: "M", value: 1 }, { location: "Not assigned", size: "M", value: 2 }]));
   });
 });
+
+describe("design combination sales (Release 40)", () => {
+  const { salesKeyOf } = require("./stockRoomModel");
+  test("a design line counts on its combination row; others on the product", () => {
+    expect(salesKeyOf({ is_design: true, design_id: "D1", product_id: "D1", variation_id: "v1" })).toBe("D1~v1");
+    expect(salesKeyOf({ is_design: true, design_id: "D1", product_id: "D1" })).toBe("D1");
+    expect(salesKeyOf({ product_id: "p1", variation_id: "x" })).toBe("p1");
+    const now = Date.parse("2026-12-10T00:00:00Z");
+    const s = salesSummary([{ created_at: "2026-12-05", items: [{ is_design: true, design_id: "D1", product_id: "D1", variation_id: "v1", size: "M", quantity: 2 }] }], { days: 90, now });
+    expect(s.byProduct["D1~v1"]).toEqual({ units: 2, bySize: { M: 2 } });
+    const c = saleCandidates({ productId: "D1~v1", size: "M" }, [{ id: "o1", order_no: "SB-DLC-1226-000001", created_at: "2026-12-05", items: [{ is_design: true, design_id: "D1", product_id: "D1", variation_id: "v1", size: "M" }] }], new Set(), []);
+    expect(c).toHaveLength(1);
+  });
+});

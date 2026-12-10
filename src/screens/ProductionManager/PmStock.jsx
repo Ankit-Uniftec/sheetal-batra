@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import useStockRoomView from "../StockRoom/useStockRoomView";
-import { TYPE_CUSTOM, TYPE_LABELS, TYPE_LXRTS, TYPE_MTO, sizeLabel, sortSizes } from "../StockRoom/stockRoomModel";
+import { TYPE_CUSTOM, TYPE_LABELS, TYPE_LXRTS, TYPE_MTO, sizeLabel, sortSizes, salesKeyOf } from "../StockRoom/stockRoomModel";
 import { getOrderChannelKey, CHANNEL_KEY_LABELS } from "../../utils/barcodeService";
 import { Chips, Columns, Drawer, Empty, FilterGroup, Insight, PageHead, Pager, RankBars, Thumb, num } from "../CeoDashboard/CeoUi";
 import { CsvButton, FilterDrawer, ListTools, Stat, defineKit } from "../CeoDashboard/dashKit";
@@ -86,10 +86,12 @@ export default function StockPage({ ctx }) {
     running.forEach((o) => (o.items || []).forEach((it) => {
       const qty = Number(it.quantity) || 1;
       const nm = it.product_name || "Unnamed design";
-      const g = byName[nm] || (byName[nm] = { name: nm, value: 0, list: [], productId: it.product_id || null });
+      // A design line counts on its combination's Stock Room row (salesKeyOf).
+      const rowId = salesKeyOf(it);
+      const g = byName[nm] || (byName[nm] = { name: nm, value: 0, list: [], productId: rowId });
       g.value += qty; if (!g.list.includes(o)) g.list.push(o);
-      if (!it.product_id) return;
-      const p = byProduct[it.product_id] || (byProduct[it.product_id] = { qty: 0, bySize: {}, orders: [] });
+      if (!rowId) return;
+      const p = byProduct[rowId] || (byProduct[rowId] = { qty: 0, bySize: {}, orders: [] });
       p.qty += qty;
       const s = sizeLabel(it.size || "");
       if (s) p.bySize[s] = (p.bySize[s] || 0) + qty;

@@ -127,6 +127,17 @@ export function rankHalfMadeFor(target, item, pieces) {
       const why = [];
       let score = 0;
       const pp = norm(p.product_name);
+      const snap = p.item_snapshot;
+      if (isDesignItem(item) && isDesignItem(snap) && String(snap.design_id) === String(item.design_id)) {
+        // Same design: the garment of this piece type counts most, then fabric.
+        score += 100; why.push("same design");
+        const part = designPartOf(target?.component_type, item);
+        if (part && designPartOf(target?.component_type, snap) === part) { score += 20; why.push(`same ${String(target.component_type).toLowerCase()}`); }
+        if (norm(item.fabric) && norm(snap.fabric) === norm(item.fabric)) { score += 8; why.push("same fabric"); }
+        if (norm(item.design_colour) && norm(snap.design_colour) === norm(item.design_colour)) { score += 5; why.push("same colour"); }
+        if (size && norm(p.size) === size) { score += 3; why.push("same size"); }
+        return { piece: p, score, why };
+      }
       if (product && pp === product) { score += 100; why.push("same product"); }
       else {
         const shared = pp.split(" ").filter((w) => words.has(w)).length;
@@ -148,13 +159,34 @@ const colorsKeyOfItem = (item) =>
   [colorName(item?.top_color), colorName(item?.bottom_color)].map(norm).filter(Boolean).join("/");
 const colorsKeyOfText = (text) => String(text || "").split("/").map(norm).filter(Boolean).join("/");
 
-/** The match key of an order line for a piece type. */
-export const itemMatchKey = (type, item) =>
-  [String(type || "").toLowerCase(), norm(item?.product_name), norm(item?.size || item?.size_label), colorsKeyOfItem(item)].join("|");
+// Catalogue designs (Dec 2026): a design line is matched on what the piece
+// actually is, not on the full name: the same design, colour, fabric and size,
+// and the same garment for this piece type (a top matches on the top, a bottom
+// on the bottom, a dupatta on the dupatta). So a half-made top can serve any
+// order of that design with the same top, whatever the bottom. Mirrors
+// hm_design_key in db/meeting_points/r40_08.
+const isDesignItem = (item) => item?.is_design === true && !!item?.design_id;
+const designPartOf = (type, item) => {
+  const t = String(type || "").toLowerCase();
+  if (t === "top") return norm(item?.top);
+  if (t === "bottom") return norm(item?.bottom);
+  if (t === "dupatta") return norm(item?.dupatta_type);
+  if (t === "extra") return norm(item?.design_extra);
+  return "";
+};
+export const designMatchKey = (type, item) =>
+  [String(type || "").toLowerCase(), "design", String(item.design_id).toLowerCase(), norm(item?.size || item?.size_label),
+    norm(item?.design_colour), norm(item?.fabric), designPartOf(type, item)].join("|");
 
-/** The match key of a half-made piece. */
-export const halfMadeMatchKey = (hm) =>
-  [String(hm?.component_type || "").toLowerCase(), norm(hm?.product_name), norm(hm?.size), colorsKeyOfText(hm?.colors)].join("|");
+/** The match key of an order line for a piece type. */
+export const itemMatchKey = (type, item) => (isDesignItem(item)
+  ? designMatchKey(type, item)
+  : [String(type || "").toLowerCase(), norm(item?.product_name), norm(item?.size || item?.size_label), colorsKeyOfItem(item)].join("|"));
+
+/** The match key of a half-made piece (a design piece keys on its snapshot). */
+export const halfMadeMatchKey = (hm) => (isDesignItem(hm?.item_snapshot)
+  ? designMatchKey(hm.component_type, hm.item_snapshot)
+  : [String(hm?.component_type || "").toLowerCase(), norm(hm?.product_name), norm(hm?.size), colorsKeyOfText(hm?.colors)].join("|"));
 
 /** Available half-made pieces that exactly match this piece type + order line. */
 export const exactHalfMadeMatches = (type, item, pieces) => {

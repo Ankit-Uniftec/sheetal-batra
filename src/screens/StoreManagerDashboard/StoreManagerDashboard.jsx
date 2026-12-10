@@ -3,6 +3,7 @@ import { itemGroupName } from "../../utils/itemGroupName";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "../../lib/supabaseClient";
 import { fetchAllRows } from "../../utils/fetchAllRows";
+import { usesVariantStock, stockTypeLabel, variantStockMap, soldKeys, wasSold } from "../../utils/catalogue/productStock";
 import { isSaleOrder } from "../../utils/revenue";
 import "./StoreManagerDashboard.css";
 import formatIndianNumber from "../../utils/formatIndianNumber";
@@ -229,16 +230,10 @@ export default function StoreManagerDashboard() {
     // instead of asking Shopify once per design.
     const fetchAllLxrtsInventory = async (lxrtsProducts) => {
         setLxrtsSyncLoading(true);
-        const ids = new Set(lxrtsProducts.map((p) => p.id));
         const { data, error } = await fetchAllRows("product_variants", (q) => q.select("id, product_id, size, inventory").order("id"));
         if (error) console.error("LXRTS stock load failed:", error);
-        const inventoryMap = {};
-        (data || []).forEach((v) => {
-            if (!ids.has(v.product_id)) return;
-            if (!inventoryMap[v.product_id]) inventoryMap[v.product_id] = {};
-            inventoryMap[v.product_id][v.size] = v.inventory || 0;
-        });
-        setVariantInventory(inventoryMap);
+        // A design adds up all its combinations of a size (productStock.js).
+        setVariantInventory(variantStockMap(data, lxrtsProducts));
         setLxrtsSyncLoading(false);
     };
 
@@ -680,7 +675,7 @@ export default function StoreManagerDashboard() {
     const inventoryStats = useMemo(() => {
         let totalInventory = 0, lowStock = 0, outOfStock = 0;
         products.forEach(p => {
-            const qty = p.sync_enabled ? getLxrtsTotalInventory(p.id) : (p.inventory || 0);
+            const qty = usesVariantStock(p) ? getLxrtsTotalInventory(p.id) : (p.inventory || 0);
             if (qty === 9999) return; // MTO
             totalInventory += qty;
             if (qty === 0) outOfStock++;
@@ -689,12 +684,11 @@ export default function StoreManagerDashboard() {
 
         // Stock aging: products with inventory but no recent sales
         const recentOrders = periodStoreOrders;
-        const soldProductNames = new Set();
-        recentOrders.forEach(o => (o.items || []).forEach(it => { if (it.product_name) soldProductNames.add(it.product_name); }));
-        const slowMoving = products.filter(p => {
-            const inv = p.inventory || 0;
-            return inv > 0 && inv !== 9999 && !soldProductNames.has(p.name);
-        });
+        // Same rule as the COO dashboard: LXRTS and designs count their size stock,
+        // and a design is sold when a line points at it (productStock.js).
+        const sold = soldKeys(recentOrders);
+        const slowMoving = products.map(p => ({ ...p, stockQty: usesVariantStock(p) ? getLxrtsTotalInventory(p.id) : (p.inventory || 0) }))
+            .filter(p => p.stockQty > 0 && p.stockQty !== 9999 && !wasSold(p, sold));
 
         return { total: products.length, totalInventory, lowStock, outOfStock, slowMovingCount: slowMoving.length, slowMoving: slowMoving.slice(0, 20) };
     }, [products, periodStoreOrders, variantInventory]);
@@ -710,7 +704,7 @@ export default function StoreManagerDashboard() {
         else if (inventoryTypeFilter === "regular") result = result.filter(p => !p.sync_enabled);
         if (inventoryStockFilter !== "all") {
             result = result.filter(p => {
-                const inv = p.sync_enabled ? getLxrtsTotalInventory(p.id) : (p.inventory || 0);
+                const inv = usesVariantStock(p) ? getLxrtsTotalInventory(p.id) : (p.inventory || 0);
                 if (inventoryStockFilter === "out_of_stock") return inv === 0;
                 if (inventoryStockFilter === "low_stock") return inv > 0 && inv < 5;
                 return inv >= 5; // in_stock
@@ -906,7 +900,7 @@ export default function StoreManagerDashboard() {
     useEffect(() => { setInventoryPage(1); }, [inventorySearch, inventoryStockFilter, inventoryTypeFilter]);
     useEffect(() => {
         if (activeTab === "inventory") {
-            const lxrtsProducts = products.filter(p => p.sync_enabled);
+            const lxrtsProducts = products.filter(usesVariantStock);
             if (lxrtsProducts.length > 0 && Object.keys(variantInventory).length === 0) fetchAllLxrtsInventory(lxrtsProducts);
         }
     }, [activeTab, products]);
@@ -1574,7 +1568,7 @@ export default function StoreManagerDashboard() {
                                         {products.length === 0 ? <tr><td colSpan="4" className="sm-no-data">No products found</td></tr> :
                                             filteredInventoryProducts.length === 0 ? <tr><td colSpan="4" className="sm-no-data">No products match your search / filters</td></tr> :
                                             currentInventoryProducts.map(p => {
-                                                const qty = p.sync_enabled ? getLxrtsTotalInventory(p.id) : (p.inventory || 0);
+                                                const qty = usesVariantStock(p) ? getLxrtsTotalInventory(p.id) : (p.inventory || 0);
                                                 return (
                                                     <React.Fragment key={p.id}>
                                                         <tr>
@@ -1589,7 +1583,7 @@ export default function StoreManagerDashboard() {
                                                                 )}
                                                             </td>
                                                             <td>{p.sku_id || "-"}</td>
-                                                            <td>{p.sync_enabled ? "LXRTS" : "Regular"}</td>
+                                                            <td>{stockTypeLabel(p)}</td>
                                                             <td><span style={{ color: qty === 0 ? '#c62828' : qty < 5 ? '#ef6c00' : '#2e7d32', fontWeight: 600 }}>{qty}</span></td>
                                                         </tr>
                                                         {p.sync_enabled && expandedProduct === p.id && (
@@ -1623,7 +1617,7 @@ export default function StoreManagerDashboard() {
                                             <thead><tr><th>Product</th><th>SKU</th><th>Stock</th></tr></thead>
                                             <tbody>
                                                 {inventoryStats.slowMoving.map(p => (
-                                                    <tr key={p.id}><td>{p.name}</td><td>{p.sku_id || "-"}</td><td>{p.inventory}</td></tr>
+                                                    <tr key={p.id}><td>{p.name}</td><td>{p.sku_id || "-"}</td><td>{p.stockQty}</td></tr>
                                                 ))}
                                             </tbody>
                                         </table>

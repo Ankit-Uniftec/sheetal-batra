@@ -197,14 +197,22 @@ export function dayHeat(allSales, now = new Date(), weeks = 26) {
 /** Live designs nobody has ordered for a while: worth reviewing or retiring. */
 export function slowDesigns(products, allSales, now = new Date(), days = 90, limit = 12) {
   const last = {};
+  const note = (k, at) => { if (k && (!last[k] || at > last[k])) last[k] = at; };
   (allSales || []).forEach((o) => (o.items || []).forEach((it) => {
-    const k = clean(it.product_name).toLowerCase();
-    if (k && (!last[k] || o.created_at > last[k])) last[k] = o.created_at;
+    if (!it) return;
+    note(clean(it.product_name).toLowerCase(), o.created_at);
+    // A catalogue design line carries a long generated name: match it by id.
+    if (it.is_design === true && it.design_id) note(`id:${it.design_id}`, o.created_at);
   }));
+  const lastOf = (p) => {
+    const a = last[clean(p.name).toLowerCase()] || null;
+    const b = p.is_design === true ? last[`id:${p.id}`] || null : null;
+    return a && b ? (a > b ? a : b) : a || b;
+  };
   const cutoff = now.getTime() - days * DAY;
   return (products || [])
     .filter((p) => p.name && !p.is_draft && !p.is_custom_piece && new Date(p.created_at || 0).getTime() < cutoff)
-    .map((p) => ({ ...p, lastSold: last[clean(p.name).toLowerCase()] || null }))
+    .map((p) => ({ ...p, lastSold: lastOf(p) }))
     .filter((p) => !p.lastSold || new Date(p.lastSold).getTime() < cutoff)
     .sort((a, b) => new Date(a.lastSold || 0) - new Date(b.lastSold || 0))
     .slice(0, limit);

@@ -10,7 +10,7 @@ import {
 } from "./StockRoomUi";
 import {
   stockOrderStatusKey, stockOrderStatusLabel, isOpenStockOrder, hoursSince, formatDay, formatUnits,
-  STOCK_WINDOW_HOURS, sizeLabel, SIZE_SCALE,
+  STOCK_WINDOW_HOURS, sizeLabel, SIZE_SCALE, salesKeyOf,
 } from "./stockRoomModel";
 
 const STATUS_TONE = {
@@ -63,11 +63,12 @@ function StockOrderCard({ order, now, view, openAction, canWrite }) {
   const ledger = view?.ledger;
   const receipts = (ledger?.installed && ledger.receipts[order.id]) || [];
   const receivedLines = new Set(receipts.map((r) => r.line));
-  // Lines that are real stock (LXRTS or custom pieces) and not yet received.
+  // Lines that are real stock (LXRTS, custom pieces, or a design combination:
+  // salesKeyOf gives its "<design>~<combination>" row) and not yet received.
   const receivable = (order.items || [])
-    .map((it, i) => ({ it, i }))
-    .filter(({ it, i }) => {
-      const row = it?.product_id && view?.rowsById[it.product_id];
+    .map((it, i) => ({ it, i, rowId: salesKeyOf(it) }))
+    .filter(({ it, i, rowId }) => {
+      const row = rowId && view?.rowsById[rowId];
       return row && row.stock.tracked && !row.stock.unlimited && !receivedLines.has(i);
     });
   const closed = ["cancelled", "revoked"].includes(stockOrderStatusKey(order.status));
@@ -133,7 +134,7 @@ function StockOrderCard({ order, now, view, openAction, canWrite }) {
               orderId: order.id,
               reference: order.order_no,
               note: `Stock order ${order.order_no}`,
-              lines: receivable.map(({ it, i }) => ({ productId: it.product_id, size: it.size || "", qty: Number(it.quantity) || 1, orderLine: i })),
+              lines: receivable.map(({ it, i, rowId }) => ({ productId: rowId, size: it.size || "", qty: Number(it.quantity) || 1, orderLine: i })),
             })}>
             Receive into stock{receipts.length ? ` (${receivable.length} left)` : ""}
           </button>
