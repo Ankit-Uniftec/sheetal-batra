@@ -1,6 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import {
-  canonicalRow, chunk, deltaFor, designsForShopifyProducts, hintForProduct, inventoryMap, isStale,
+  canonicalRow, chunk, colourKey, coloursForShopifyProducts, deltaFor, designsForShopifyProducts, planDesignUpdates, hintForProduct, inventoryMap, isStale,
   nextBatch, normaliseHint, pickLevel, planUpdates, PRODUCTS_PER_QUERY, readingsFromProduct,
   ROTATION_BATCH, rowForDupatta, SET_ROLES, SHOPIFY_API_VERSION, soldProductIds,
   soldShopifyProductGids, toGid, VARIANTS_FIRST_READ, VARIANTS_PER_PAGE,
@@ -265,6 +265,8 @@ type WriteInput = {
   dryRun?: boolean; user: { email: string; role: string } | null; retryOf?: string;
   /** Optional "with" | "without" | "light" | "heavy"; read from the design when absent. */
   dupatta?: unknown;
+  /** A design line's combination: its size row and stock link are exact (no dupatta guess). */
+  variationId?: string | null;
 };
 
 /**
@@ -272,6 +274,65 @@ type WriteInput = {
  * from Shopify for each variant's style. Never throws: any problem keeps the
  * old choice (the row with stock) and says why.
  */
+/**
+ * Re-read design colours from Shopify (colour_shopify_links) and copy each
+ * linked variant's count into its size row (variant_shopify_links, role
+ * 'stock'). Catalogue step 6, 10 Dec 2026.
+ * @param linkIds colour_shopify_links ids
+ */
+async function refreshDesignColours(linkIds: string[], dryRun = false) {
+  const results: Record<string, { name?: string; updated: number; unlinked: string[]; failed: string[]; changes: Array<{ id: string; product_id: string; size: string; from: number; to: number }> }> = {};
+  if (!linkIds.length) return { results, stoppedEarly: false };
+  const { data: links, error: lErr } = await supabase.from("colour_shopify_links")
+    .select("id, colour_id, shopify_product_id, design_colours(product_id, colour, products(name))")
+    .in("id", linkIds).eq("store", "india");
+  if (lErr) throw new Error(lErr.message);
+  const gids = [...new Set((links || []).map((l: any) => toGid(l.shopify_product_id, "Product")).filter((g: string) => g.startsWith("gid://shopify/Product/")))];
+  const { byProduct, stoppedEarly } = await readProducts(gids);
+  const now = new Date().toISOString();
+  for (const l of links || []) {
+    const dc: any = l.design_colours || {};
+    const name = `${dc.products?.name || "Design"} - ${dc.colour || ""}`;
+    const readings = byProduct.get(toGid(l.shopify_product_id, "Product"));
+    if (!readings) { if (!stoppedEarly) results[l.id] = { name, updated: 0, unlinked: [], failed: ["Shopify did not return this product"], changes: [] }; continue; }
+    // The colour's combinations, their size rows and each row's stock link.
+    const { data: vars } = await supabase.from("design_variations").select("id").eq("colour_id", l.colour_id);
+    const varIds = (vars || []).map((v: any) => v.id);
+    const { data: pvs } = varIds.length
+      ? await supabase.from("product_variants").select("id, product_id, size, inventory, variant_shopify_links(shopify_variant_id, role, store)").in("variation_id", varIds)
+      : { data: [] as any[] };
+    const rows = (pvs || []).map((pv: any) => ({
+      id: pv.id, product_id: pv.product_id, size: pv.size, inventory: pv.inventory,
+      link: (pv.variant_shopify_links || []).find((x: any) => x.role === "stock" && (x.store || "india") === "india")?.shopify_variant_id || null,
+    })).filter((r: any) => r.link);
+    const plan = planDesignUpdates(rows, readings);
+    let updated = 0;
+    if (!dryRun) {
+      for (const u of plan.updates) {
+        const { error } = await supabase.from("product_variants").update({ inventory: u.to, last_synced_at: now }).eq("id", u.id);
+        if (error) plan.failed.push(`${u.size}: ${error.message}`); else updated += 1;
+      }
+      const checked = rows.filter((r: any) => !plan.missing.includes(r.size)).map((r: any) => r.id);
+      if (checked.length) {
+        await supabase.from("variant_shopify_links").update({ last_synced_at: now }).in("product_variant_id", checked).eq("role", "stock");
+        const stamp = checked.filter((id: string) => !plan.updates.some((u) => u.id === id));
+        if (stamp.length) await supabase.from("product_variants").update({ last_synced_at: now }).in("id", stamp);
+      }
+    }
+    const pid = new Map(rows.map((r: any) => [r.id, r.product_id]));
+    results[l.id] = { name, updated, unlinked: plan.missing, failed: plan.failed,
+      changes: plan.updates.map((u) => ({ id: u.id, product_id: String(pid.get(u.id)), size: u.size, from: u.from, to: u.to })) };
+  }
+  return { results, stoppedEarly };
+}
+
+/** The Shopify variant counted as this design size's ready stock (or ""). */
+async function designStockLink(productVariantId: string): Promise<string> {
+  const { data } = await supabase.from("variant_shopify_links").select("shopify_variant_id")
+    .eq("product_variant_id", productVariantId).eq("role", "stock").eq("store", "india").maybeSingle();
+  return toGid(data?.shopify_variant_id, "ProductVariant");
+}
+
 async function rowByDupatta(productId: string, rows: any[], explicit: unknown) {
   try {
     const { data: product } = await supabase.from("products")
@@ -299,18 +360,29 @@ async function write(input: WriteInput) {
   // A size can have two Shopify variants (two rows), usually one per dupatta
   // style. Change the one that fits the order line's dupatta when it can be
   // told apart (8 Dec 2026); otherwise, as before, the one holding stock.
-  const { data: sameSize } = await supabase.from("product_variants")
-    .select("id, inventory, shopify_variant_id").eq("product_id", productId).eq("size", size);
-  let variant = canonicalRow(sameSize || []);
+  let variant: any = null;
+  let variantGid = "";
   let dupattaNote: string | null = null;
-  const linkedSameSize = (sameSize || []).filter((r: any) => toGid(r.shopify_variant_id, "ProductVariant"));
-  if (linkedSameSize.length > 1) {
-    const picked = await rowByDupatta(productId, linkedSameSize, input.dupatta);
-    if (picked.row) variant = picked.row;
-    dupattaNote = picked.note;
+  const design = !!input.variationId;
+  if (design) {
+    // A design: the combination's own size row and its stored stock link.
+    const { data: rows } = await supabase.from("product_variants").select("id, inventory")
+      .eq("product_id", productId).eq("variation_id", input.variationId).eq("size", size).limit(1);
+    variant = rows?.[0] || null;
+    if (variant) variantGid = await designStockLink(variant.id);
+  } else {
+    const { data: sameSize } = await supabase.from("product_variants")
+      .select("id, inventory, shopify_variant_id").eq("product_id", productId).eq("size", size);
+    variant = canonicalRow(sameSize || []);
+    const linkedSameSize = (sameSize || []).filter((r: any) => toGid(r.shopify_variant_id, "ProductVariant"));
+    if (linkedSameSize.length > 1) {
+      const picked = await rowByDupatta(productId, linkedSameSize, input.dupatta);
+      if (picked.row) variant = picked.row;
+      dupattaNote = picked.note;
+    }
+    variantGid = toGid(variant?.shopify_variant_id, "ProductVariant");
   }
-  let variantGid = toGid(variant?.shopify_variant_id, "ProductVariant");
-  if (variant && !variantGid) {
+  if (!design && variant && !variantGid) {
     // Not linked yet (a new design entered with only its product id): read the
     // design from Shopify, which links its sizes by name, then use that link.
     const { results } = await refreshProducts([productId], dryRun);
@@ -324,10 +396,12 @@ async function write(input: WriteInput) {
     requested_change: action === "adjust" ? Number(input.change) : null,
     requested_quantity: action === "set" ? Number(input.quantity) : null,
     user_email: input.user?.email || null, retry_of: input.retryOf || null,
+    // only design lines carry it (column added by r43_01), so old writes never need the column
+    ...(design ? { variation_id: input.variationId } : {}),
   };
 
   if (!variant || !variantGid.startsWith("gid://shopify/ProductVariant/")) {
-    const error = "This size is not linked to a Shopify variant.";
+    const error = design ? "This size of the design is not linked to a Shopify variant." : "This size is not linked to a Shopify variant.";
     if (!dryRun) await logInsert({ ...base, status: "failed", retryable: false, error });
     return { success: false, error };
   }
@@ -552,25 +626,35 @@ async function runSync() {
       .or(`created_at.gte."${since.toISOString()}",updated_at.gte."${since.toISOString()}"`).limit(500);
     // Only designs linked to Shopify (Release 36: LXRTS rows without a Shopify
     // LXRTS product yet exist with 0 stock and are skipped, not reported).
-    const { data: synced } = await supabase.from("products").select("id, shopify_product_id").eq("sync_enabled", true).not("shopify_product_id", "is", null);
-    const allIds = (synced || []).map((p: any) => p.id);
+    const { data: syncedAll } = await supabase.from("products").select("id, shopify_product_id, merged_into").eq("sync_enabled", true).not("shopify_product_id", "is", null);
+    // Old LXRTS rows moved into a design (merged_into) are read through the design colour instead.
+    const synced = (syncedAll || []).filter((p: any) => !p.merged_into);
+    const { data: colourLinks } = await supabase.from("colour_shopify_links").select("id, shopify_product_id").eq("store", "india");
+    const allIds = [...synced.map((p: any) => p.id), ...(colourLinks || []).map((l: any) => colourKey(l.id))];
     // Designs sold on the website: lines carry product_id only when the app
     // filled it in, but always shopify_product_id (8 Dec 2026: read that too).
+    const soldGids = soldShopifyProductGids(orders || []);
     const sold = [...new Set([
       ...soldProductIds(orders || []),
-      ...designsForShopifyProducts(soldShopifyProductGids(orders || []), synced || []),
+      ...designsForShopifyProducts(soldGids, synced),
+      ...coloursForShopifyProducts(soldGids, colourLinks || []).map(colourKey),
     ])];
     const { batch, cursor } = nextBatch(allIds.filter((id: string) => !sold.includes(id)), lock.cursor, ROTATION_BATCH);
     const targets = [...new Set([...sold.filter((id) => allIds.includes(id)), ...batch])];
 
-    const { results, stoppedEarly } = await refreshProducts(targets);
+    const productTargets = targets.filter((k) => !k.startsWith("c:"));
+    const colourTargets = targets.filter((k) => k.startsWith("c:")).map((k) => k.slice(2));
+    const first = await refreshProducts(productTargets);
+    const second = first.stoppedEarly ? { results: {}, stoppedEarly: true } : await refreshDesignColours(colourTargets);
+    const results: Record<string, any> = { ...first.results, ...second.results };
+    const stoppedEarly = first.stoppedEarly || second.stoppedEarly;
     const changed = Object.values(results).reduce((s, r) => s + r.updated, 0);
     const problems = Object.values(results)
       .filter((r) => r.failed.length || r.unlinked.length)
       .map((r) => `${r.name}: ${[...r.failed, ...(r.unlinked.length ? [`no Shopify size for ${r.unlinked.join(", ")}`] : [])].join(", ")}`);
     if (changed) {
       const rows = Object.entries(results).flatMap(([productId, r]) => (r.changes as any[]).map((c) => ({
-        action: "sync", source: "scheduled-sync", product_id: productId, size: c.size,
+        action: "sync", source: "scheduled-sync", product_id: c.product_id || productId, size: c.size,
         before_qty: c.from, after_qty: c.to, delta: (c.to ?? 0) - c.from, status: "received",
       })));
       if (rows.length) await supabase.from("shopify_stock_log").insert(rows);
@@ -609,9 +693,18 @@ async function handleWebhook(rawBody: string, req: Request) {
   if (!itemGid) return json({ success: true, ignored: "no inventory item" });
   const { data: rows } = await supabase.from("product_variants").select("product_id").eq("shopify_inventory_item_id", itemGid);
   const ids = [...new Set((rows || []).map((r: any) => r.product_id))];
-  if (!ids.length) return json({ success: true, ignored: "not an LXRTS size" });
+  // A design size: find its colour's Shopify product through the stock link.
+  const { data: dl } = await supabase.from("variant_shopify_links")
+    .select("product_variants(design_variations(colour_id))").eq("inventory_item_id", itemGid).eq("role", "stock");
+  const colourIds = [...new Set((dl || []).map((x: any) => x.product_variants?.design_variations?.colour_id).filter(Boolean))];
+  const { data: cl } = colourIds.length
+    ? await supabase.from("colour_shopify_links").select("id").in("colour_id", colourIds).eq("store", "india")
+    : { data: [] as any[] };
+  const linkIds = (cl || []).map((x: any) => x.id);
+  if (!ids.length && !linkIds.length) return json({ success: true, ignored: "not an LXRTS size" });
   const { results } = await refreshProducts(ids);
-  return json({ success: true, results });
+  const { results: designResults } = await refreshDesignColours(linkIds);
+  return json({ success: true, results: { ...results, ...designResults } });
 }
 
 // ─── Who is calling ─────────────────────────────────────────
@@ -668,7 +761,7 @@ Deno.serve(async (req) => {
       if (action === "set" && !SET_ROLES.includes(user.role)) return json({ error: "You are not allowed to set LXRTS stock." }, 403);
       const result = await write({
         action, productId: body.product_id, size: body.size, change: body.change, quantity: body.quantity,
-        source: body.source, orderNo: body.order_no, dupatta: body.dupatta, dryRun, user,
+        source: body.source, orderNo: body.order_no, dupatta: body.dupatta, variationId: body.variation_id || null, dryRun, user,
       });
       return json(result, result.success ? 200 : 400);
     }
@@ -697,7 +790,7 @@ Deno.serve(async (req) => {
       const result = await write({
         action: row.action, productId: row.product_id, size: row.size,
         change: row.requested_change, quantity: row.requested_quantity,
-        source: row.source, orderNo: row.order_no, user, retryOf: row.id,
+        source: row.source, orderNo: row.order_no, variationId: row.variation_id || null, user, retryOf: row.id,
       });
       await supabase.from("shopify_stock_log").update({ retried_at: new Date().toISOString(), retried_by: user.email, retry_log_id: result.log_id || null }).eq("id", row.id);
       return json(result, result.success ? 200 : 400);

@@ -2,7 +2,13 @@ import React, { createContext, useCallback, useContext, useEffect, useState } fr
 import { Topline, ProductCell, Badge } from "./StockRoomUi";
 import { formatUnits, formatDay, sizeLabel, TYPE_LABELS, REASON_LABELS, productType } from "./stockRoomModel";
 import { retryShopify, SHOPIFY_SYNC_ON } from "./stockRoomShopify";
-import { loadShopifyStockIssues, loadShopifySyncState, retryShopifyChange } from "../../utils/shopifyInventory";
+import { loadShopifyStockIssues, loadShopifySyncState, readShopifyCatalogue, retryShopifyChange } from "../../utils/shopifyInventory";
+import { reviewShopify } from "../../utils/catalogue/shopifyReview";
+import { supabase } from "../../lib/supabaseClient";
+import { fetchAllRows } from "../../utils/fetchAllRows";
+
+// Roles the edge function lets read the Shopify catalogue (shopify-inventory-v2 SET_ROLES).
+const CATALOGUE_ROLES = ["inventory", "admin", "assistant_cmo", "gm", "coo", "ceo", "store_manager"];
 
 // Click a design anywhere on this screen to open it (stock, sizes, editor)
 // and fix it there (client, 25 Nov 2026), instead of finding it again in
@@ -277,7 +283,78 @@ function ShopifySyncIssues({ view, canWrite, onShopifyRetried }) {
   );
 }
 
-export default function IntegrityScreen({ view, canWrite, canEditProducts, openEditor, openAction, openProduct, onShopifyRetried }) {
+/**
+ * Catalogue step 8: the Shopify review list. Reads the Shopify catalogue on
+ * request (read only) and lists what the app does not link to yet.
+ */
+function ShopifyReview() {
+  const [state, setState] = useState({ busy: false, read: 0, error: "", result: null, at: null });
+  const run = async () => {
+    setState({ busy: true, read: 0, error: "", result: null, at: null });
+    try {
+      const sh = await readShopifyCatalogue((n) => setState((s) => ({ ...s, read: n })));
+      if (!sh.ok) { setState({ busy: false, read: 0, error: sh.error, result: null, at: null }); return; }
+      const [{ data: colours, error: cErr }, sizeLinks, products] = await Promise.all([
+        supabase.from("colour_shopify_links").select("shopify_product_id, design_colours(colour, products(name))").eq("store", "india"),
+        fetchAllRows("variant_shopify_links", (q) => q.select("shopify_variant_id").eq("role", "stock")),
+        fetchAllRows("products", (q) => q.select("shopify_product_id").not("shopify_product_id", "is", null)),
+      ]);
+      if (cErr) throw new Error(cErr.message);
+      const colourLinks = (colours || []).map((c) => ({
+        shopify_product_id: c.shopify_product_id, colour: c.design_colours?.colour || "", design: c.design_colours?.products?.name || "",
+      }));
+      setState({ busy: false, read: sh.products.length, error: "", at: new Date(),
+        result: reviewShopify({ shopify: sh.products, colourLinks, sizeLinks: sizeLinks || [], products: products || [] }) });
+    } catch (e) {
+      setState({ busy: false, read: 0, error: e.message || String(e), result: null, at: null });
+    }
+  };
+  const r = state.result;
+  const total = r ? r.new.length + r.missing.length + r.sizes.length : 0;
+  const table = (heads, rows, min = "700px") => (
+    <div className="sr-scroller" style={{ marginTop: 8 }}>
+      <table className="sr-table sr-rtable" style={{ "--sr-table-min": min }}>
+        <thead><tr>{heads.map((h) => <th key={h}>{h}</th>)}</tr></thead>
+        <tbody>{rows}</tbody>
+      </table>
+    </div>
+  );
+  return (
+    <div className="sr-card" style={{ marginBottom: 16 }}>
+      <div className="sr-card-head">
+        <h2>Shopify review list</h2>
+        {r && <Badge tone={total ? "low" : "ok"}>{total ? `${formatUnits(total)} to review` : "All linked"}</Badge>}
+      </div>
+      <p className="sr-card-sub">
+        Reads every product on the website and compares it with the catalogue: new Shopify products nothing points at,
+        design colours whose Shopify product is gone, and Shopify sizes no design size counts. It only reads; fix items in the design.
+      </p>
+      <button type="button" className="sr-btn" disabled={state.busy} onClick={run}>
+        {state.busy ? `Reading Shopify… ${formatUnits(state.read)} products` : r ? "Read Shopify again" : "Read Shopify"}
+      </button>
+      {state.error && <p className="sr-card-sub" style={{ color: "var(--sr-crit, #b42318)" }}>{state.error}</p>}
+      {r && (
+        <>
+          <p className="sr-card-sub">{formatUnits(state.read)} Shopify products read at {state.at.toLocaleTimeString()}.</p>
+          <h3 className="sr-label" style={{ marginTop: 12 }}>New on Shopify ({formatUnits(r.new.length)})</h3>
+          {r.new.length ? table(["Shopify product", "Status", "Sizes"], r.new.slice(0, 200).map((p) => (
+            <tr key={p.id}><td className="is-primary">{p.title}</td><td data-label="Status">{p.status.toLowerCase()}</td><td data-label="Sizes">{p.sizes}</td></tr>
+          ))) : <p className="sr-empty">None.</p>}
+          <h3 className="sr-label" style={{ marginTop: 12 }}>Design colours whose Shopify product is gone ({formatUnits(r.missing.length)})</h3>
+          {r.missing.length ? table(["Design", "Colour", "Problem"], r.missing.map((m) => (
+            <tr key={m.id}><td className="is-primary">{m.design}</td><td data-label="Colour">{m.colour}</td><td data-label="Problem">{m.why}</td></tr>
+          ))) : <p className="sr-empty">None.</p>}
+          <h3 className="sr-label" style={{ marginTop: 12 }}>Shopify sizes no design size counts ({formatUnits(r.sizes.length)})</h3>
+          {r.sizes.length ? table(["Design", "Colour", "Shopify sizes not linked"], r.sizes.map((m) => (
+            <tr key={m.id}><td className="is-primary">{m.design}</td><td data-label="Colour">{m.colour}</td><td data-label="Sizes" style={{ whiteSpace: "normal" }}>{m.sizes.join(", ")}</td></tr>
+          ))) : <p className="sr-empty">None.</p>}
+        </>
+      )}
+    </div>
+  );
+}
+
+export default function IntegrityScreen({ view, canWrite, canEditProducts, openEditor, openAction, openProduct, onShopifyRetried, user }) {
   const recount = canWrite ? (productId, size) => openAction("adjust", { locationId: "", lines: [{ productId, size }] }) : null;
   const { findings } = view;
   const withItems = SECTIONS.filter((s) => findings[s.key].length);
@@ -291,6 +368,7 @@ export default function IntegrityScreen({ view, canWrite, canEditProducts, openE
           : "No problems found in the product data"} />
       <div className="sr-body">
         <ShopifySyncIssues view={view} canWrite={canWrite} onShopifyRetried={onShopifyRetried} />
+        {CATALOGUE_ROLES.includes(user?.role) && <ShopifyReview />}
         {view.ledger?.installed && <ShopifyUnsent view={view} canWrite={canWrite} onShopifyRetried={onShopifyRetried} />}
         <div className="sr-grid k3">
           {SECTIONS.filter((s) => s.tone !== "info").map((s) => (

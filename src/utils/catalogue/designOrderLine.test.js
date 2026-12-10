@@ -1,5 +1,6 @@
 import {
   designChoiceLists, designLineFields, readyCount, readyBySize, repriceDesignLine, choiceOfLine, variationFor, isDesignLine, rulesFromRows,
+  defaultDesignColour,
 } from "./designOrderLine";
 
 // Raha, as it would come from loadSellableDesigns(): real catalogue prices.
@@ -187,4 +188,11 @@ test("variationFor: the chosen colour's own combination wins, a colourless one s
   expect(pick("Daisy Ivory")).toBe("ivory");
   expect(pick("Hot Pink")).toBe("all");          // no row of its own: the colourless one
   expect(pick("Daisy Ivory", "Dupatta")).toBe(null); // switched off, and never another colour's row
+});
+
+test("a design opens on its main colour, else its first", () => {
+  const cols = [{ colour: "Carnation Pink" }, { colour: "Daffodil Yellow" }, { colour: "Mint Green", active: false }];
+  expect(defaultDesignColour({ product: { default_color: "Daffodil Yellow" }, colours: cols })).toBe("Daffodil Yellow");
+  expect(defaultDesignColour({ product: { default_color: "Orange" }, colours: cols })).toBe("Carnation Pink");
+  expect(defaultDesignColour({ product: {}, colours: [] })).toBe("");
 });

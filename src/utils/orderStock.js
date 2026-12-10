@@ -66,7 +66,7 @@ export async function moveDesignReadyStock(item, sign, { source, orderNo } = {})
     console.error("Design stock error:", e.message);
   }
   try {
-    const sync = await changeShopifyStock(item.product_id, item.size, sign * qty, { source, orderNo, dupatta: dupattaHintOf(item) });
+    const sync = await changeShopifyStock(item.product_id, item.size, sign * qty, { source, orderNo, variationId: item.variation_id });
     if (!sync.ok) console.error("Shopify design stock change failed:", sync.error);
   } catch (e) {
     console.error("Shopify design stock error:", e.message);

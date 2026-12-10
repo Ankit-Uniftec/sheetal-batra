@@ -393,3 +393,46 @@ export function chunk<T>(list: T[], n: number): T[][] {
   for (let i = 0; i < list.length; i += n) out.push(list.slice(i, i + n));
   return out;
 }
+
+// ─── Designs (catalogue step 6, 10 Dec 2026) ─────────────────
+// A design keeps one Shopify product per colour (colour_shopify_links) and, for
+// each size of a combination, the exact Shopify variant whose count is its
+// ready stock (variant_shopify_links, role 'stock'). Nothing is matched by
+// size or name: only the stored variant link counts.
+
+/** Rotation key of a design colour's Shopify product (LXRTS rows use their bare id). */
+export const colourKey = (linkId: string) => `c:${linkId}`;
+
+/**
+ * Size rows of one design colour against Shopify's readings of its product.
+ * @param rows  { id, size, inventory, link }: link = the stored Shopify variant id (GID or number)
+ * @returns updates for rows whose linked variant was read with a different count;
+ *          missing = sizes whose linked variant is not on that Shopify product any more;
+ *          failed = linked variants Shopify gave no count for.
+ */
+export function planDesignUpdates(
+  rows: Array<{ id: string; size: string; inventory: unknown; link: unknown }>,
+  readings: ReturnType<typeof readingsFromProduct>,
+) {
+  const byVariant = new Map(readings.map((r) => [r.variantId, r]));
+  const updates: Array<{ id: string; size: string; from: number; to: number; inventoryItemId: string }> = [];
+  const missing: string[] = [];
+  const failed: string[] = [];
+  const unchanged: string[] = [];
+  for (const row of rows || []) {
+    const gid = toGid(row.link, "ProductVariant");
+    const r = gid ? byVariant.get(gid) : undefined;
+    if (!r) { missing.push(row.size); continue; }
+    if (r.error || r.available === null) { failed.push(`${row.size}: ${r.error || "no quantity"}`); continue; }
+    const from = Number(row.inventory) || 0;
+    if (from !== r.available) updates.push({ id: row.id, size: row.size, from, to: r.available, inventoryItemId: r.inventoryItemId });
+    else unchanged.push(row.id);
+  }
+  return { updates, missing, failed, unchanged };
+}
+
+/** Design colour links whose Shopify product was sold on the website. */
+export function coloursForShopifyProducts(gids: string[], links: Array<{ id: string; shopify_product_id: unknown }>): string[] {
+  const wanted = new Set(gids || []);
+  return (links || []).filter((l) => wanted.has(toGid(l.shopify_product_id, "Product"))).map((l) => l.id);
+}
