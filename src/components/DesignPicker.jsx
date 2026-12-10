@@ -5,20 +5,13 @@ import { NO_DUPATTA } from "../utils/catalogue/designModel";
 
 // ============================================================
 // Catalogue upgrade (Release 40), step 4: the choices of a new-style design in
-// the order form. Shown only when the selected product is a design; old
-// products never see it. It only reports choices; ProductForm keeps the state
-// and works out the line (designOrderLine.js).
+// the order form. 10 Dec 2026: no separate panel any more; the design's
+// colours and dupatta options go into the form's normal Top Colour and
+// Dupatta fields, and DesignSummary adds one line of stock and price.
+// ProductForm keeps the state and works out the line (designOrderLine.js).
 // ============================================================
 
 const inr = (n) => `₹${Math.round(Number(n) || 0).toLocaleString("en-IN")}`;
-const box = { border: "1px solid #e6dcc0", borderRadius: 6, padding: "10px 12px", margin: "10px 0", background: "#fffdf6" };
-const lbl = { fontSize: 13, fontWeight: 600, marginRight: 8, minWidth: 70, display: "inline-block" };
-const rowS = { display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6, margin: "6px 0" };
-const chip = (on) => ({
-  minHeight: 40, padding: "6px 12px", borderRadius: 20, cursor: "pointer", fontSize: 13,
-  border: on ? "2px solid #d5b85a" : "1px solid #ccc", background: on ? "#fbf3dc" : "#fff", display: "inline-flex", alignItems: "center", gap: 6,
-});
-const dot = (hex) => ({ width: 14, height: 14, borderRadius: "50%", background: hex || "#ddd", border: "1px solid #bbb", display: "inline-block" });
 
 /** "+ ₹5,500" against the price without a dupatta (same colour, garments and size). */
 function dupattaDiffs(design, choice, dupattas) {
@@ -32,87 +25,81 @@ function dupattaDiffs(design, choice, dupattas) {
 }
 
 /**
- * Add flow.
- * @param design      from loadSellableDesigns()
- * @param choice      { colour, fabric, top, bottom, dupatta, extra, size }
- * @param colourHex   (name) => hex, from the colours list
- * @param onChange    (patch) => void, patch of { colour, fabric, dupatta, ready }
+ * Top Colour options for a design: the design's own colours first, then every
+ * other colour (any colour can be made to order; it stays Standard).
+ */
+export function designColourOptions(design, colors = []) {
+  const own = (design?.colours || []).filter((c) => c.active !== false).map((c) => c.colour);
+  const ownLow = new Set(own.map((n) => String(n).toLowerCase()));
+  const hexOf = (n) => (colors.find((c) => String(c.name).toLowerCase() === String(n).toLowerCase()) || {}).hex || "";
+  return [
+    ...own.map((n) => ({ label: n, value: n, hex: hexOf(n) })),
+    ...colors.filter((c) => !ownLow.has(String(c.name).toLowerCase()))
+      .map((c) => ({ label: c.name, value: c.name, hex: c.hex })),
+  ];
+}
+
+/** Dupatta options of a design, each with its price against no dupatta ("Dupatta +₹4,500"). */
+export function designDupattaOptions(design, choice) {
+  const { dupattas } = designChoiceLists(design);
+  const diffs = dupattaDiffs(design, choice, dupattas);
+  return dupattas.map((d) => {
+    const diff = diffs[d] || 0;
+    return { label: diff ? `${d} ${diff > 0 ? "+" : "−"}${inr(Math.abs(diff))}` : d, value: d };
+  });
+}
+
+const note = { fontSize: 13, color: "#555", margin: "6px 0", display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 };
+const smallBtn = { minHeight: 40, padding: "0 12px", borderRadius: 4, border: "1px solid #d5b85a", background: "#fff", color: "#8a6d1a", cursor: "pointer", fontSize: 13 };
+
+/**
+ * One line under the size buttons for a design: ready stock for the chosen
+ * colour and size (with the switch between ready piece and make to order),
+ * the price build-up, and why the line is Custom. No choices of its own:
+ * colour, dupatta and fabric are picked in the normal fields.
  * @param ready       true = ready piece chosen
  * @param readyHere   ready pieces for the current choice and size
- * @param line        designLineFields() for the current choice (price parts, listed)
- * @param lockReason  text when ready is not possible, or null
+ * @param line        designLineFields() for the current choice
+ * @param lockReason  text when a ready piece is not possible, or null
+ * @param onReady     (bool) => void; omit to hide the stock part (B2B)
  */
-export function DesignPicker({ design, choice, colourHex, onChange, ready, readyHere, line, lockReason, showPiece = true }) {
-  const { fabrics, dupattas } = designChoiceLists(design);
-  const colours = design.colours || [];
-  const diffs = dupattaDiffs(design, choice, dupattas);
-  const otherColour = !!choice.colour && !colours.some((c) => c.colour.toLowerCase() === String(choice.colour).toLowerCase());
-
+export function DesignSummary({ ready, readyHere, line, lockReason, onReady }) {
+  if (!line) return null;
+  const total = (line.price_parts || []).reduce((s, p) => s + p.amount, 0);
   return (
-    <div style={box} data-testid="design-picker">
-      <div style={rowS}>
-        <span style={lbl}>Colour</span>
-        {colours.map((c) => {
-          const on = String(choice.colour).toLowerCase() === c.colour.toLowerCase();
-          return (
-            <button key={c.id} type="button" style={chip(on)} onClick={() => onChange({ colour: c.colour })} aria-pressed={on}>
-              {c.image_url ? <img src={c.image_url} alt="" style={{ width: 24, height: 24, objectFit: "cover", borderRadius: 4 }} /> : <span style={dot(c.top_color?.hex || colourHex(c.colour))} />}
-              {c.colour}
-            </button>
-          );
-        })}
-        <button type="button" style={chip(otherColour)} onClick={() => onChange({ colour: "", otherColour: true })}
-          title="A colour this design does not have: made to order, pick it below">
-          Other colour
-        </button>
-      </div>
-
-      {fabrics.length > 1 && (
-        <div style={rowS}>
-          <span style={lbl}>Fabric</span>
-          {fabrics.map((f) => (
-            <button key={f} type="button" style={chip(String(choice.fabric).toLowerCase() === f.toLowerCase())} onClick={() => onChange({ fabric: f })}>{f}</button>
+    <div data-testid="design-summary">
+      {onReady && (
+        <div style={note}>
+          {ready ? (
+            <>
+              <b style={{ color: "#2e7d32" }}>Ready piece</b>
+              <span>({readyHere} in stock, garments locked)</span>
+              <button type="button" style={smallBtn} onClick={() => onReady(false)}>Make to order instead</button>
+            </>
+          ) : readyHere > 0 && !lockReason ? (
+            <>
+              <span><b>{readyHere} ready</b> in stock in this colour and size</span>
+              <button type="button" style={smallBtn} onClick={() => onReady(true)}>Use the ready piece</button>
+              <span>or make to order</span>
+            </>
+          ) : (
+            <span>Made to order{lockReason ? ` (${lockReason.charAt(0).toLowerCase()}${lockReason.slice(1)})` : " (no ready piece in this colour and size)"}</span>
+          )}
+        </div>
+      )}
+      <div style={{ ...note, marginTop: 0 }}>
+        <span>
+          {(line.price_parts || []).map((p, i) => (
+            <span key={i}>{i ? " + " : ""}{p.label} {inr(p.amount)}</span>
           ))}
-        </div>
-      )}
-
-      {dupattas.length > 0 && (
-        <div style={rowS}>
-          <span style={lbl}>Dupatta</span>
-          {dupattas.map((d) => {
-            const on = hasDupatta(d) ? String(choice.dupatta).toLowerCase() === d.toLowerCase() : !hasDupatta(choice.dupatta);
-            const diff = diffs[d] || 0;
-            return (
-              <button key={d} type="button" style={chip(on)} onClick={() => onChange({ dupatta: d })} aria-pressed={on}>
-                {d}{diff ? <span style={{ color: "#8a6d1a" }}>{diff > 0 ? "+" : "−"} {inr(Math.abs(diff))}</span> : null}
-              </button>
-            );
-          })}
-        </div>
-      )}
-
-      <div style={rowS}>
-        {showPiece && <>
-          <span style={lbl}>Piece</span>
-          <button type="button" style={chip(ready)} disabled={!readyHere || !!lockReason} onClick={() => onChange({ ready: true })}
-            title={lockReason || (readyHere ? "" : "No ready piece in this size")}>
-            Ready piece ({readyHere} in stock)
-          </button>
-          <button type="button" style={chip(!ready)} onClick={() => onChange({ ready: false })}>Make to order</button>
-        </>}
+          {" "}= <b>{inr(total)}</b>
+          {line.discount_exempt ? <span> (of which {inr(line.discount_exempt)} has no discount)</span> : null}
+        </span>
         {line.payment_order_type === "Custom" && (
-          <span style={{ fontSize: 12, color: "#e65100" }} data-testid="design-custom-why">
-            {showPiece ? `Custom (${line.advance_pct}% advance, not returnable)` : "Custom"}: {(line.custom_why || []).join(", ") || "not a standard option"}
+          <span style={{ color: "#e65100" }} data-testid="design-custom-why">
+            {onReady ? `Custom (${line.advance_pct}% advance, not returnable)` : "Custom"}: {(line.custom_why || []).join(", ") || "not a standard option"}
           </span>
         )}
-      </div>
-
-      <div style={{ fontSize: 12, color: "#555", marginTop: 6 }}>
-        {(line.price_parts || []).map((p, i) => (
-          <span key={i}>{i ? " + " : ""}{p.label} {inr(p.amount)}</span>
-        ))}
-        {" "}= <b>{inr((line.price_parts || []).reduce((s, p) => s + p.amount, 0))}</b>
-        {line.discount_exempt ? <span> (of which {inr(line.discount_exempt)} has no discount)</span> : null}
       </div>
     </div>
   );

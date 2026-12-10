@@ -36,3 +36,18 @@ test("ledger rows of a design point at the combination row", () => {
   expect(comboLedgerRows([{ product_id: "d1", variation_id: "v1", qty: 1 }, { product_id: "p9", qty: 2 }]).map((r) => r.product_id))
     .toEqual(["d1~v1", "p9"]);
 });
+
+test("r41: a combination listed per colour is not also a colourless stock row", () => {
+  const out = expandDesignCatalogue({
+    products: [{ id: "D", name: "Aabisah", available_size: ["M"] }],
+    variants: [],
+    designIds: ["D"],
+    designVariations: [
+      { id: "all", product_id: "D", colour_id: null, fabric: "", top: "Kurta", bottom: "Dhoti", dupatta: "", extra: "" },
+      { id: "all-dup", product_id: "D", colour_id: null, fabric: "", top: "Kurta", bottom: "Dhoti", dupatta: "Dupatta", extra: "" },
+      { id: "red", product_id: "D", colour_id: "c1", fabric: "", top: "Kurta", bottom: "Dhoti", dupatta: "", extra: "" },
+    ],
+    designColours: [{ id: "c1", colour: "Deep Red" }],
+  });
+  expect(out.products.map((p) => p.variation_id).sort()).toEqual(["all-dup", "red"]);
+});

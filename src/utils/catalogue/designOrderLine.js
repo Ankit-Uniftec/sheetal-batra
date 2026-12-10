@@ -48,8 +48,16 @@ export const designColour = (design, name) => (design?.colours || []).find((c) =
 /** The listed combination for a choice (colour and size ignored), or null. */
 export function variationFor(design, choice = {}) {
   const k = (v, f) => (f === "dupatta" && !hasDupatta(v) ? "" : norm(v).toLowerCase());
-  return (design?.variations || []).find((v) => v.active !== false
-    && ["fabric", "top", "bottom", "dupatta", "extra"].every((f) => k(v[f], f) === k(choice[f], f))) || null;
+  const matches = (design?.variations || []).filter((v) => v.active !== false
+    && ["fabric", "top", "bottom", "dupatta", "extra"].every((f) => k(v[f], f) === k(choice[f], f)));
+  // A combination can also be listed per colour (designs moved from the old
+  // catalogue, r41): that row holds the colour's ready stock, SKU and Shopify
+  // link, so the chosen colour's own row wins; a row with no colour serves
+  // every colour. Another colour's row is never used.
+  const colourId = designColour(design, choice.colour)?.id;
+  return (colourId && matches.find((v) => v.colour_id === colourId))
+    || matches.find((v) => !v.colour_id)
+    || null;
 }
 
 /**
@@ -88,16 +96,17 @@ export function measurementsOffChart(measurements, sizeChart) {
 }
 
 /**
- * Why a choice is not Standard (empty = Standard). Client rule, 9 Dec 2026:
- * anything other than a standard option of the design is Custom.
+ * Why a choice is Custom for the advance (empty = Standard). Client rule,
+ * 10 Dec 2026, the same as the old products: only a combination the design
+ * does not list, or Additional Customisation. The colour does not count (any
+ * colour can be made to order; ready pieces stay in the design's own colours).
+ * Custom size and changed measurements make the ORDER TYPE Custom (worked out
+ * in the order form, as for old products) but not the advance.
  */
-export function standardBreaks({ listed, additionals = [], colourListed = true, size, sizeChart, measurements }) {
+export function standardBreaks({ listed, additionals = [] }) {
   const why = [];
   if (!listed) why.push("Not a listed combination");
   if (additionals.length) why.push("Additional customisation");
-  if (!colourListed) why.push("Colour not in the design's list");
-  if (size === CUSTOM_SIZE_LABEL) why.push("Custom size");
-  else if (measurementsOffChart(measurements, sizeChart)) why.push("Measurements changed from the size chart");
   return why;
 }
 
@@ -125,8 +134,8 @@ export function designLineFields(design, choice = {}, settings = null, { kidsPct
   const listed = isListedCombination(design.variations, choice);
   const variation = variationFor(design, choice);
   const colour = designColour(design, choice.colour);
-  // Client rule (9 Dec 2026): anything other than a standard option is Custom.
-  const customWhy = standardBreaks({ listed, additionals: validAdds, colourListed: !!colour, size: choice.size, sizeChart, measurements });
+  // Client rule (10 Dec 2026, as the old products): combination and Additional Customisation.
+  const customWhy = standardBreaks({ listed, additionals: validAdds });
   const custom = customWhy.length > 0;
 
   return {
@@ -211,13 +220,6 @@ export function dupattaChangeLine(oldLine, newDupatta, design, settings) {
   const pNew = at(after);
   const unitDelta = Math.round(pNew.price - pOld.price);
   const fields = designLineFields(design, after, settings, { additionals: oldLine.additionals });
-  // The size chart is not known here: a measurement reason already on the line stays.
-  const kept = (oldLine.custom_why || []).filter((w) => /^Measurements/.test(w) && !fields.custom_why.includes(w));
-  if (kept.length) {
-    fields.custom_why = [...fields.custom_why, ...kept];
-    fields.payment_order_type = "Custom";
-    fields.advance_pct = Math.max(Number(fields.advance_pct) || 0, Number(oldLine.advance_pct) || 0);
-  }
   return {
     unitDelta,
     line: {

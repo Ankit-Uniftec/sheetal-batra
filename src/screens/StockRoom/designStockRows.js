@@ -56,6 +56,14 @@ export function expandDesignCatalogue({ products = [], variants = [], designIds 
       (combosByDesign[v.product_id] || (combosByDesign[v.product_id] = [])).push(v);
     }
   });
+  // A design moved from the old catalogue (r41) lists each combination once
+  // with no colour (for the editor) and once per colour (stock, SKU, Shopify).
+  // Stock is always one colour, so the colourless copy is not a stock row there.
+  const optionKey = (v) => ["fabric", "top", "bottom", "dupatta", "extra"].map((k) => clean(v[k]).toLowerCase()).join("|");
+  Object.keys(combosByDesign).forEach((pid) => {
+    const coloured = new Set(combosByDesign[pid].filter((v) => v.colour_id).map(optionKey));
+    if (coloured.size) combosByDesign[pid] = combosByDesign[pid].filter((v) => v.colour_id || !coloured.has(optionKey(v)));
+  });
 
   const outProducts = [];
   const comboOf = {}; // variation id → row id

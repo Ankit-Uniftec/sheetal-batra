@@ -171,6 +171,22 @@ export async function saveDesign(draft, userEmail) {
     const { error } = await supabase.from("design_variations").update({ active: false }).in("id", dropVars);
     if (error) throw new Error(error.message);
   }
+  // 3b. a design moved from the old catalogue (r41) also lists each combination
+  // per colour (stock, SKU, Shopify link): those follow the combination's on/off.
+  const { data: colourVars, error: cvErr } = await supabase.from("design_variations").select("id, fabric, top, bottom, dupatta, extra, active").eq("product_id", productId).not("colour_id", "is", null);
+  if (cvErr) throw new Error(cvErr.message);
+  const activeByKey = new Map(variations.map((v) => [v.key, v.active !== false]));
+  const turnOn = []; const turnOff = [];
+  (colourVars || []).forEach((v) => {
+    const want = activeByKey.get(comboKey(v)) === true;
+    if (want && v.active === false) turnOn.push(v.id);
+    if (!want && v.active !== false) turnOff.push(v.id);
+  });
+  for (const [ids, active] of [[turnOn, true], [turnOff, false]]) {
+    if (!ids.length) continue;
+    const { error } = await supabase.from("design_variations").update({ active }).in("id", ids);
+    if (error) throw new Error(error.message);
+  }
 
   // 4. price rules
   const { data: oldRules, error: rErr } = await supabase.from("design_price_rules").select("id").eq("product_id", productId);

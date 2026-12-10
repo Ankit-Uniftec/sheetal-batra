@@ -74,13 +74,13 @@ test("a combination that is switched off or not listed is Custom at 50%", () => 
   expect(other.price).toBe(43000); // starting price plus the dupatta rule
 });
 
-test("client rule 9 Dec: a colour the design does not have is Custom (price unchanged)", () => {
+test("10 Dec: a colour the design does not have is still Standard, made to order (price unchanged)", () => {
   const f = designLineFields(raha, { ...base, colour: "Old Rose", dupatta: "Light Dupatta" }, settings);
-  expect(f).toMatchObject({ payment_order_type: "Custom", advance_pct: 50, design_colour_listed: false, price: 43000 });
-  expect(f.custom_why).toEqual(["Colour not in the design's list"]);
+  expect(f).toMatchObject({ payment_order_type: "Standard", design_colour_listed: false, price: 43000, fulfilment: "make" });
+  expect(f.custom_why).toEqual([]);
 });
 
-test("client rule 9 Dec: Custom size, or a chart measurement changed, is Custom", () => {
+test("10 Dec, as old products: Custom size or a changed chart measurement keeps the advance Standard", () => {
   const { measurementsOffChart } = require("./designOrderLine");
   const chartM = { Bust: 36, Waist: 30, Hip: 40 };
   const std = designLineFields(raha, { ...base, dupatta: "Light Dupatta", size: "M" }, settings,
@@ -88,9 +88,11 @@ test("client rule 9 Dec: Custom size, or a chart measurement changed, is Custom"
   expect(std).toMatchObject({ payment_order_type: "Standard", custom_why: [] });
   const changed = designLineFields(raha, { ...base, dupatta: "Light Dupatta", size: "M" }, settings,
     { sizeChart: chartM, measurements: { KurtaChogaKaftan: { Bust: 37 } } });
-  expect(changed.custom_why).toEqual(["Measurements changed from the size chart"]);
+  expect(changed).toMatchObject({ payment_order_type: "Standard", custom_why: [], advance_pct: 25 });
   const custom = designLineFields(raha, { ...base, dupatta: "Light Dupatta", size: "Custom" }, settings);
-  expect(custom).toMatchObject({ payment_order_type: "Custom", custom_why: ["Custom size"] });
+  expect(custom).toMatchObject({ payment_order_type: "Standard", custom_why: [] });
+  // the order form still marks the order type Custom from the measurements (getItemOrderType)
+  expect(measurementsOffChart({ a: { Bust: 37 } }, chartM)).toBe(true);
   expect(measurementsOffChart({ a: { Bust: "" } }, chartM)).toBe(false);
   expect(measurementsOffChart({ a: { Bust: 40 } }, null)).toBe(false);
 });
@@ -166,4 +168,23 @@ describe("dupatta changed on a placed order (step 5b)", () => {
     expect(dupattaChangeLine(placed("Light Dupatta", { isKids: true }), "Heavy Dupatta", raha, settings).error).toMatch(/kids/);
     expect(dupattaChangeLine({ product_id: 5 }, "Heavy Dupatta", raha, settings).error).toBeTruthy();
   });
+});
+
+// ---- r41: designs moved from the old catalogue list combinations per colour ----
+import { variationFor as variationForR41 } from "./designOrderLine";
+test("variationFor: the chosen colour's own combination wins, a colourless one serves the rest", () => {
+  const design = {
+    colours: [{ id: "c-red", colour: "Deep Red" }, { id: "c-ivory", colour: "Daisy Ivory" }, { id: "c-pink", colour: "Hot Pink" }],
+    variations: [
+      { id: "all", colour_id: null, fabric: "", top: "Kurta", bottom: "Dhoti", dupatta: "", extra: "" },
+      { id: "red", colour_id: "c-red", fabric: "", top: "Kurta", bottom: "Dhoti", dupatta: "", extra: "" },
+      { id: "ivory", colour_id: "c-ivory", fabric: "", top: "Kurta", bottom: "Dhoti", dupatta: "", extra: "" },
+      { id: "ivory-off", colour_id: "c-ivory", fabric: "", top: "Kurta", bottom: "Dhoti", dupatta: "Dupatta", extra: "", active: false },
+    ],
+  };
+  const pick = (colour, dupatta = "Without Dupatta") => variationForR41(design, { colour, top: "Kurta", bottom: "Dhoti", dupatta, fabric: "", extra: "" })?.id || null;
+  expect(pick("deep red")).toBe("red");
+  expect(pick("Daisy Ivory")).toBe("ivory");
+  expect(pick("Hot Pink")).toBe("all");          // no row of its own: the colourless one
+  expect(pick("Daisy Ivory", "Dupatta")).toBe(null); // switched off, and never another colour's row
 });
