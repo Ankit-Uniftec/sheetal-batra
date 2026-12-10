@@ -17,6 +17,7 @@ import { isOrderMode } from "../utils/orderMode";
 import useStockHoldKeepAlive from "../hooks/useStockHoldKeepAlive";
 import { loadCatalogueSettings } from "../utils/catalogue/catalogueSettings";
 import { minAdvancePctForOrder } from "../utils/catalogue/designPrice";
+import { readExchangeContext } from "../utils/exchange";
 
 const countryOptions = [
   { label: "India", value: "India" },
@@ -64,6 +65,8 @@ export default function OrderDetails() {
   const { user } = useAuth();
 
   const order = location.state?.orderPayload;
+  // Exchange (r42): the value given back is a credit on this order.
+  const [exchangeCtx] = useState(() => readExchangeContext());
   const draftId = location.state?.draftId;
 
   const [profile, setProfile] = useState(null);
@@ -325,15 +328,22 @@ export default function OrderDetails() {
     // the charge is added at delivery.
     const appliedCodCharge = 0;
 
+    // Exchange credit (r42): the value of the items given back, taken off after
+    // discounts and shipping. Whatever the new order doesn't use becomes store
+    // credit when it is placed.
+    const exchangeCredit = exchangeCtx ? Math.max(0, Number(exchangeCtx.returnedValue) || 0) : 0;
+    const exchangeCreditUsed = Math.min(exchangeCredit, netPayable);
+    const netAfterExchange = Math.max(0, netPayable - exchangeCreditUsed);
+
     // Calculate store credit to be used
-    // Store credit is applied AFTER discounts, COD charge, and shipping
+    // Store credit is applied AFTER discounts, COD charge, shipping and exchange credit
     let storeCreditUsed = 0;
-    let netAfterStoreCredit = netPayable;
+    let netAfterStoreCredit = netAfterExchange;
 
     if (storeCreditApplied && isStoreCreditValid) {
       // Use full store credit or order value, whichever is less
-      storeCreditUsed = Math.min(availableStoreCredit, netPayable);
-      netAfterStoreCredit = Math.max(0, netPayable - storeCreditUsed);
+      storeCreditUsed = Math.min(availableStoreCredit, netAfterExchange);
+      netAfterStoreCredit = Math.max(0, netAfterExchange - storeCreditUsed);
     }
 
     // Loyalty points discount (applied after store credit)
@@ -344,7 +354,7 @@ export default function OrderDetails() {
     // }
     // Calculate min advance: on netAfterStoreCredit if store credit applied, 
     // on netPayable if discount applied, otherwise on totalAmount
-    const minAdvanceBase = storeCreditApplied ? netAfterStoreCredit : (hasDiscount ? netPayable : totalAmount);
+    const minAdvanceBase = (storeCreditApplied || exchangeCreditUsed > 0) ? netAfterStoreCredit : (hasDiscount ? netPayable : totalAmount);
     const minAdvanceAmount = advanceWaiverCode ? 0 : minAdvanceBase * minAdvancePercent;
 
     const remaining = Math.max(0, netAfterStoreCredit - sanitizedAdvance);
@@ -370,6 +380,10 @@ export default function OrderDetails() {
       codCharge: appliedCodCharge,
       storeCreditUsed,
       remainingStoreCredit: availableStoreCredit - storeCreditUsed,
+      exchangeCredit,
+      exchangeCreditUsed,
+      exchangeLeftOver: Math.max(0, exchangeCredit - exchangeCreditUsed),
+      netAfterExchange,
       // loyaltyDiscount,
       // loyaltyPointsUsed: loyaltyDiscount > 0 ? Math.ceil(loyaltyDiscount / 0.10) : 0,
     };
@@ -395,6 +409,7 @@ export default function OrderDetails() {
     isSplitPayment,
     splitPayments,
     storeCreditApplied,
+    exchangeCtx,
     // loyaltyPointsApplied,
     // loyaltyPointsToRedeem,
     availableStoreCredit,
@@ -729,6 +744,9 @@ export default function OrderDetails() {
       // Store credit info
       store_credit_used: pricing.storeCreditUsed,
       store_credit_remaining: pricing.remainingStoreCredit,
+
+      // Exchange (r42): how much of the value given back this order uses
+      ...(exchangeCtx ? { exchange_credit: pricing.exchangeCreditUsed } : {}),
 
       // Loyalty points info
       // loyalty_points_redeemed: pricing.loyaltyPointsUsed,
@@ -1121,7 +1139,7 @@ export default function OrderDetails() {
       return;
     }
 
-    const creditToUse = Math.min(availableStoreCredit, pricing.netPayable);
+    const creditToUse = Math.min(availableStoreCredit, pricing.netAfterExchange);
     const remainingCredit = availableStoreCredit - creditToUse;
 
     showPopup({
@@ -2058,6 +2076,20 @@ export default function OrderDetails() {
             </div>
           )}
 
+          {/* Exchange credit (r42) */}
+          {exchangeCtx && (
+            <div className="row3">
+              <div className="field">
+                <label>Exchange credit ({exchangeCtx.originalNo}):</label>
+                <span style={{ color: "#8a6d1a", fontWeight: "600" }}>- ₹{formatIndianNumber(pricing.exchangeCreditUsed)}</span>
+              </div>
+              <div className="field">
+                <label>{pricing.exchangeLeftOver > 0 ? "Left over, to store credit:" : "Client pays the difference:"}</label>
+                <span style={{ fontWeight: "700", color: "#2e7d32" }}>₹{formatIndianNumber(pricing.exchangeLeftOver > 0 ? pricing.exchangeLeftOver : pricing.netAfterExchange)}</span>
+              </div>
+            </div>
+          )}
+
           {/* Store Credit Applied Row */}
           {storeCreditApplied && pricing.storeCreditUsed > 0 && (
             <div className="row3">
@@ -2104,14 +2136,14 @@ export default function OrderDetails() {
                 onChange={(e) => {
                   if (advanceWaiverCode) return;
                   const val = parseFloat(e.target.value) || 0;
-                  const maxAmount = pricing.netAfterStoreCredit || pricing.netPayable || totalAmount;
+                  const maxAmount = exchangeCtx ? pricing.netAfterStoreCredit : (pricing.netAfterStoreCredit || pricing.netPayable || totalAmount);
                   if (val > maxAmount) {
                     setAdvancePayment(maxAmount);
                   } else {
                     setAdvancePayment(e.target.value);
                   }
                 }}
-                max={storeCreditApplied ? pricing.netAfterStoreCredit : totalAmount}
+                max={(storeCreditApplied || exchangeCtx) ? pricing.netAfterStoreCredit : totalAmount}
                 disabled={isSplitPayment || !!advanceWaiverCode}
                 style={isSplitPayment || advanceWaiverCode ? { background: "#f5f5f5" } : {}}
               />
@@ -2239,7 +2271,7 @@ export default function OrderDetails() {
         isOpen={showSplitModal}
         onClose={() => setShowSplitModal(false)}
         onSave={handleSplitPaymentSave}
-        maxAmount={storeCreditApplied ? pricing.netAfterStoreCredit : pricing.netPayable}
+        maxAmount={(storeCreditApplied || exchangeCtx) ? pricing.netAfterStoreCredit : pricing.netPayable}
         minAdvance={pricing.minAdvanceAmount}
       />
     </div>
