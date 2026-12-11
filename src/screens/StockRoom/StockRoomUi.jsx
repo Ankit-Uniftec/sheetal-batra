@@ -399,7 +399,8 @@ export function Toast({ toast, onDone }) {
 }
 
 /** A modal with a form footer: Cancel and one primary action. */
-export function FormModal({ title, sub, onClose, onSubmit, submitLabel, submitting, error, children, width = 820, disabled = false, submitInHead = false }) {
+// `nav` sits fixed under the title (e.g. a step bar); `foot` replaces the footer (e.g. Back / Next).
+export function FormModal({ title, sub, onClose, onSubmit, submitLabel, submitting, error, children, width = 820, disabled = false, submitInHead = false, nav, foot }) {
   useEscape(onClose);
   const submitButton = (
     <button type="submit" className="sr-btn sr-btn-primary" disabled={submitting || disabled}>
@@ -418,11 +419,13 @@ export function FormModal({ title, sub, onClose, onSubmit, submitLabel, submitti
           {submitInHead && submitButton}
           <button type="button" className="sr-x" onClick={onClose} disabled={submitting} aria-label="Close"><Icon name="close" width={2} /></button>
         </div>
+        {nav}
         <div className="sr-modal-body">
           {error && <p className="sr-error" role="alert" style={{ marginBottom: 16 }}>{error}</p>}
           {children}
         </div>
-        {!submitInHead && (
+        {foot && <div className="sr-form-foot">{foot}</div>}
+        {!submitInHead && !foot && (
           <div className="sr-form-foot">
             <button type="button" className="sr-btn" onClick={onClose} disabled={submitting}>Cancel</button>
             {submitButton}
