@@ -70,7 +70,8 @@ export function expandDesignCatalogue({ products = [], variants = [], designIds 
   const optionKey = (v) => ["fabric", "top", "bottom", "dupatta", "extra"].map((k) => clean(v[k]).toLowerCase()).join("|");
   Object.keys(combosByDesign).forEach((pid) => {
     const coloured = new Set(combosByDesign[pid].filter((v) => v.colour_id).map(optionKey));
-    if (coloured.size) combosByDesign[pid] = combosByDesign[pid].filter((v) => v.colour_id || !coloured.has(optionKey(v)));
+    // ...unless the colourless copy itself holds stock (never hide stock)
+    if (coloured.size) combosByDesign[pid] = combosByDesign[pid].filter((v) => v.colour_id || !coloured.has(optionKey(v)) || holding.has(String(v.id)));
   });
 
   const outProducts = [];

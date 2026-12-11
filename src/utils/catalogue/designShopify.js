@@ -113,28 +113,58 @@ export async function loadDesignShopify(productId) {
     supabase.from("colour_shopify_links").select("id, colour_id, shopify_product_id, design_colours!inner(product_id)").eq("design_colours.product_id", productId).eq("store", "india"),
     fetchAllRows("product_variants", (q) => q.select("id, variation_id, size, inventory, last_synced_at, variant_shopify_links(shopify_variant_id, role, store)").eq("product_id", productId).order("id")),
   ]);
-  for (const r of [colours, variations, colourLinks]) if (r.error) throw new Error(r.error.message);
+  // fetchAllRows also answers { data, error } (not a plain list)
+  for (const r of [colours, variations, colourLinks, sizeRows]) if (r.error) throw new Error(r.error.message);
   const linkOf = Object.fromEntries((colourLinks.data || []).map((l) => [l.colour_id, l]));
   const rowsByVar = {};
-  (sizeRows || []).forEach((r) => {
+  (sizeRows.data || []).forEach((r) => {
     const link = (r.variant_shopify_links || []).find((x) => x.role === "stock" && (x.store || "india") === "india");
     (rowsByVar[r.variation_id] || (rowsByVar[r.variation_id] = [])).push({ ...r, link: link?.shopify_variant_id || "" });
   });
-  return (colours.data || []).filter((c) => c.active !== false).map((c) => ({
-    ...c,
-    shopifyLink: linkOf[c.id] || null,
-    combos: (variations.data || []).filter((v) => v.colour_id === c.id && v.active !== false).map((v) => ({
-      ...v,
-      label: [v.fabric, v.top, v.bottom, v.dupatta, v.extra].map((x) => String(x || "").trim()).filter(Boolean).join(", ") || "Standard",
-      sizes: rowsByVar[v.id] || [],
-    })),
-  }));
+  const label = (v) => [v.fabric, v.top, v.bottom, v.dupatta, v.extra].map((x) => String(x || "").trim()).filter(Boolean).join(", ") || "Standard";
+  const live = (variations.data || []).filter((v) => v.active !== false);
+  return (colours.data || []).filter((c) => c.active !== false).map((c) => {
+    const own = live.filter((v) => v.colour_id === c.id);
+    const ownKeys = new Set(own.map(optionKey));
+    // A design made in the form lists each combination once for every colour (no colour of its own).
+    // Those are offered here too; saving this colour's links gives it its own copy (template: true).
+    const templates = live.filter((v) => !v.colour_id && !ownKeys.has(optionKey(v)));
+    return {
+      ...c,
+      productId,
+      shopifyLink: linkOf[c.id] || null,
+      combos: [
+        ...own.map((v) => ({ ...v, label: label(v), sizes: rowsByVar[v.id] || [] })),
+        ...templates.map((v) => ({ ...v, label: label(v), sizes: [], template: true })),
+      ],
+    };
+  });
+}
+
+const optionKey = (v) => ["fabric", "top", "bottom", "dupatta", "extra"].map((k) => String(v[k] || "").trim().toLowerCase()).join("|");
+
+/**
+ * This colour's own copy of every combination it only shares (made in every colour), so its sizes
+ * can hold stock and a Shopify link (11 Dec 2026). Returns { [template id]: own copy id }.
+ */
+export async function ensureColourCombos(productId, colourId, combos) {
+  const templates = (combos || []).filter((c) => c.template);
+  if (!templates.length) return {};
+  const { data, error } = await supabase.from("design_variations").insert(templates.map((t) => ({
+    product_id: productId, colour_id: colourId, fabric: t.fabric || "", top: t.top || "", bottom: t.bottom || "",
+    dupatta: t.dupatta || "", extra: t.extra || "", active: true,
+  }))).select("id, fabric, top, bottom, dupatta, extra");
+  if (error) throw new Error(`Could not give this colour its own combinations: ${error.message}`);
+  const byKey = Object.fromEntries((data || []).map((v) => [optionKey(v), v.id]));
+  return Object.fromEntries(templates.map((t) => [t.id, byKey[optionKey(t)]]));
 }
 
 /** Save one colour's Shopify product and size links (all or nothing, in the database). */
-export async function saveDesignShopify(colourId, shopifyProductId, rows, variantsById = {}) {
+export async function saveDesignShopify(colourId, shopifyProductId, rows, variantsById = {}, colour = null) {
+  // combinations this colour only shares get their own copy first
+  const own = colour ? await ensureColourCombos(colour.productId, colourId, colour.combos) : {};
   const links = rows.map((r) => ({
-    variation_id: r.variationId, size: r.size, shopify_variant_id: r.variantId || "",
+    variation_id: own[r.variationId] || r.variationId, size: r.size, shopify_variant_id: r.variantId || "",
     inventory_item_id: variantsById[r.variantId]?.inventory_item_id || "",
   }));
   const { data, error } = await supabase.rpc("design_link_shopify", { p_colour: colourId, p_shopify_product: shopifyProductId || "", p_links: links });
