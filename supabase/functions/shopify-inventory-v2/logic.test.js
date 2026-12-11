@@ -55,6 +55,19 @@ t("readingsFromProduct reads sizes, skips custom", () => {
   assert.deepStrictEqual(r.map((x) => [x.size, x.available, x.price]), [["S", 3, 12500], ["M", 0, 12500]]);
 });
 
+t("an untracked Shopify size is never read as stock", () => {
+  const mto = { id: "p", variants: { nodes: [
+    { id: "v1", price: "1", selectedOptions: [{ name: "Size", value: "S" }], inventoryItem: { id: "i1", tracked: false, inventoryLevels: { nodes: [lvl("L", 100)] } } },
+    { id: "v2", price: "1", selectedOptions: [{ name: "Size", value: "M" }], inventoryItem: { id: "i2", tracked: true, inventoryLevels: { nodes: [lvl("L", 1)] } } },
+  ] } };
+  const r = L.readingsFromProduct(mto, "");
+  assert.strictEqual(r[0].available, null);
+  assert.match(r[0].error, /not tracked/);
+  assert.strictEqual(r[1].available, 1);
+  const p = L.planUpdates([{ id: "a", size: "S", inventory: 100, price: 1, shopify_variant_id: "v1", shopify_inventory_item_id: "i1" }], r);
+  assert.strictEqual(p.updates.length, 0);
+});
+
 t("planUpdates writes only differences, reports unlinked sizes", () => {
   const rows = [
     { id: "a", size: "S", inventory: 5, price: 12500, shopify_variant_id: "gid://shopify/ProductVariant/11", shopify_inventory_item_id: "gid://shopify/InventoryItem/111" },
