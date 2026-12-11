@@ -83,9 +83,9 @@ export async function releaseAllHeld() {
 }
 
 /** All pieces of some designs (for the SA inventory / Stock Room). */
-export async function loadPieces(productIds, { variationId = null } = {}) {
+export async function loadPieces(productIds, { variationId = null, withVariation = false } = {}) {
   let q = supabase.from("stock_pieces")
-    .select(`code, product_id, colour, colour_type, size, serial, mrp, status, held_by, held_by_name, held_store, held_until, sold_order_no, sold_at, created_at${variationId ? ", variation_id" : ""}`)
+    .select(`code, product_id, colour, colour_type, size, serial, mrp, status, held_by, held_by_name, held_store, held_until, sold_order_no, sold_at, created_at${variationId || withVariation ? ", variation_id" : ""}`)
     .order("created_at", { ascending: false })
     .limit(1000);
   if (productIds?.length) q = q.in("product_id", productIds);

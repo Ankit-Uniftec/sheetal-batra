@@ -23,7 +23,10 @@ test("a design becomes one row per active combination, counted per size, never s
     { id: "r4", product_id: "p9", size: "L", inventory: 3 },
   ];
   const out = expandDesignCatalogue({ products: [raha, old], variants, designIds: ["d1"], designVariations: combos, designColours: colours });
-  expect(out.products.map((p) => p.id)).toEqual(["d1~v1", "p9"]);
+  // the switched-off combination still holds 5, so it stays (marked) until they are gone
+  expect(out.products.map((p) => p.id)).toEqual(["d1~v1", "d1~v2", "p9"]);
+  expect(out.products[1]).toMatchObject({ switched_off: true });
+  expect(out.products[1].name).toMatch(/\(switched off\)$/);
   const row = out.products[0];
   expect(row).toMatchObject({ design_combo: true, sync_enabled: false, shopify_product_id: null, variation_id: "v1" });
   expect(productType(row)).toBe(TYPE_LXRTS);
@@ -50,4 +53,10 @@ test("r41: a combination listed per colour is not also a colourless stock row", 
     designColours: [{ id: "c1", colour: "Deep Red" }],
   });
   expect(out.products.map((p) => p.variation_id).sort()).toEqual(["all-dup", "red"]);
+});
+
+test("a switched-off combination with nothing left is not a row", () => {
+  const out = expandDesignCatalogue({ products: [raha], variants: [{ id: "r2", product_id: "d1", variation_id: "v2", size: "M", inventory: 0 }],
+    designIds: ["d1"], designVariations: combos, designColours: colours });
+  expect(out.products.map((p) => p.id)).toEqual(["d1~v1"]);
 });

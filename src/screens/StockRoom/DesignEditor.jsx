@@ -13,6 +13,7 @@ import { advancePctFor } from "../../utils/catalogue/designPrice";
 import { loadCatalogueSettings } from "../../utils/catalogue/catalogueSettings";
 import { loadDesign, loadDesignOptions, saveDesign } from "../../utils/catalogue/designData";
 import CustomPiecesPanel from "./CustomPiecesPanel";
+import DesignShopifyPanel from "./DesignShopifyPanel";
 
 // ============================================================
 // Stock Room — the new-style design editor (catalogue upgrade, step 3).
@@ -354,12 +355,10 @@ export default function DesignEditor({ productId, user, canSave, ledger, onClose
       </FieldRow>
 
       {/* 6. Stock and Shopify */}
-      <FormSection title="6. Ready stock (standard)" />
-      <p className="sr-help">
-        Standard ready pieces are counted per combination and size: each combination of this design is its own row in the Stock Room
-        (Receive, Place, Move, Sell, Count). The order form shows them as soon as they are recorded. Shopify products are linked per
-        colour in step 6 of the catalogue upgrade.
-      </p>
+      <FormSection title="6. Ready stock and Shopify" note="Receive, place, move, sell and recount ready pieces in the Stock Room (Stock, switch Show to All combinations or open the design)." />
+      {isEdit
+        ? <DesignShopifyPanel productId={productId} sizes={draft.sizes?.length ? draft.sizes : SIZES} canSave={canSave} />
+        : <p className="sr-help">Save the design first, then link each colour to its Shopify product here.</p>}
 
       {/* 7. Custom pieces (Release 40, plan 14.3) */}
       <FormSection title="7. Custom pieces" />

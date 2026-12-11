@@ -105,7 +105,7 @@ export default function OverviewScreen({ view, days, setDays, go, openProduct, o
       <div className="sr-body">
         <div className="sr-grid k4">
           <KpiCard icon="stock" label="Units on hand" value={formatUnits(totals.trackedUnits)}
-            note={`${formatUnits(totals.lxrtsUnits)} LXRTS · ${formatUnits(totals.customUnits)} custom`}
+            note={`${formatUnits(totals.designUnits)} designs · ${formatUnits(totals.lxrtsUnits)} LXRTS · ${formatUnits(totals.customUnits)} custom`}
             onClick={() => go("stock")} />
           <KpiCard icon="inr" label="Stock value" value={formatInr(totals.value)} note="at current list price"
             onClick={() => go("products")} />
@@ -114,7 +114,7 @@ export default function OverviewScreen({ view, days, setDays, go, openProduct, o
           {/* Out of stock leads: "below 5" covers most LXRTS designs, which
               usually hold one or two of each size, so it can't lead as a number. */}
           <KpiCard icon="alert" label="Out of stock" value={formatUnits(totals.out)}
-            note={`designs · ${formatUnits(totals.low)} more below 5 units`} onClick={() => go("stock", { status: "out" })} />
+            note={`LXRTS and custom pieces · ${formatUnits(totals.low)} more below 5 units · designs with no ready piece are made to order`} onClick={() => go("stock", { status: "out" })} />
         </div>
 
         <div className="sr-grid split">

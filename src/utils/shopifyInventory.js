@@ -124,8 +124,8 @@ export async function changeShopifyStock(productId, size, change, { source, orde
  * Set one size on Shopify to an exact number (manual corrections). Shopify
  * ends at `quantity` whatever the app showed before.
  */
-export async function setShopifyStock(productId, size, quantity, { source } = {}) {
-  return call({ action: "set", product_id: productId, size, quantity: Number(quantity), source: source || "app" });
+export async function setShopifyStock(productId, size, quantity, { source, variationId } = {}) {
+  return call({ action: "set", product_id: productId, size, quantity: Number(quantity), source: source || "app", variation_id: variationId || undefined });
 }
 
 /** Send a failed change again (inventory / admin / management roles). */
@@ -203,4 +203,16 @@ export async function readShopifyCatalogue(onProgress) {
     if (r.throttled) await new Promise((res) => setTimeout(res, 3000));
   }
   return { ok: false, error: "Shopify took too long to read; try again." };
+}
+
+/** One Shopify product and its variants (size, style, available), for linking a design colour. Read only. */
+export async function readShopifyProduct(shopifyProductId) {
+  const r = await call({ action: "product", shopify_product_id: shopifyProductId });
+  return r.ok ? { ok: true, product: r.product, variants: r.variants || [] } : { ok: false, error: r.error };
+}
+
+/** After linking a colour: copy its Shopify counts into the app now (the sync would do it within the hour). */
+export async function refreshShopifyColour(colourLinkId) {
+  const r = await call({ action: "refresh_colour", colour_link_id: colourLinkId });
+  return r.ok ? { ok: true, result: r.result } : { ok: false, error: r.error };
 }

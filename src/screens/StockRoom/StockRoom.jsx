@@ -61,7 +61,7 @@ const NAV = [
     { id: "halfmade", label: "Half Made", icon: "stock", roles: ["inventory"] },
   ] },
   { group: "Catalogue", items: [
-    { id: "products", label: "Products", icon: "products", tag: (v) => formatUnits(v.totals.designs) },
+    { id: "products", label: "Products", icon: "products", tag: (v) => formatUnits(v.rowsGrouped.length) },
     // Catalogue upgrade (Release 40): new-style designs, drafts until steps 4-5.
     { id: "designs", label: "Designs (new)", icon: "products" },
     { id: "integrity", label: "Integrity", icon: "integrity", tag: (v) => v.integrityTotal + (v.ledger?.shopifyUnsent?.length ? 1 : 0), alert: true },
@@ -430,7 +430,7 @@ export default function StockRoom() {
         {screen === "movements" && <MovementsScreen {...screenProps} />}
         {screen === "transfers" && <TransfersScreen key={screenOpts.nonce} {...screenProps} initialStatus={screenOpts.status} />}
         {screen === "halfmade" && <div className="sr-body"><HalfMadeTab /></div>}
-        {screen === "products" && <ProductsScreen {...screenProps} onBulkDone={finishDialog} />}
+        {screen === "products" && <ProductsScreen {...screenProps} openDesign={openDesign} onBulkDone={finishDialog} />}
         {screen === "designs" && <DesignsScreen user={user} canEditProducts={canEditProducts} openDesign={openDesign} reloadKey={designsKey} />}
         {screen === "integrity" && <IntegrityScreen {...screenProps} onShopifyRetried={finishDialog} />}
       </main>

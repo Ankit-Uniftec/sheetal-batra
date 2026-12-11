@@ -547,7 +547,7 @@ const STATUS_FILTERS = [
   { value: "low", label: "Low Stock" },
   { value: "out", label: "Out of Stock" },
 ];
-const STATUS_PILL = { ok: ["ok", "In stock"], low: ["warn", "Low"], out: ["crit", "Out"], unlimited: ["gold", "Made to order"], untracked: ["gold", "Not counted"] };
+const STATUS_PILL = { ok: ["ok", "In stock"], low: ["warn", "Low"], out: ["crit", "Out"], unlimited: ["gold", "Made to order"], untracked: ["gold", "Not counted"], mto: ["gold", "Made to order"] };
 const statusPill = (r) => {
   const [tone, label] = r.type === TYPE_MTO ? ["gold", "Made to order"] : STATUS_PILL[r.status] || ["gold", r.status];
   return <i className={`ceo-pill is-${tone}`}>{label}</i>;

@@ -224,9 +224,14 @@ export function stockFor(product, variantIndex) {
   return { type, tracked: false, unlimited: true, total: 0, bySize: null, sizes, invalidSizes: [] };
 }
 
-/** "out" | "low" | "ok" | "unlimited" | "untracked". */
-export function stockStatus(stock) {
+/**
+ * "out" | "low" | "ok" | "unlimited" | "untracked" | "mto".
+ * A design (or one of its combinations) with no ready piece is not "out of
+ * stock": it is simply made to order, so it never raises an out-of-stock alert.
+ */
+export function stockStatus(stock, { design = false } = {}) {
   if (!stock.tracked) return "untracked";
+  if (design && !stock.unlimited && stock.total <= 0) return "mto";
   if (stock.unlimited) return "unlimited";
   if (stock.total <= 0) return "out";
   if (stock.total < LOW_STOCK_BELOW) return "low";
@@ -326,7 +331,9 @@ export function integrityFindings(products, variantIndex, variants = []) {
     const type = productType(p);
     const sid = String(p.shopify_product_id || "").trim();
 
-    if (type === TYPE_LXRTS) {
+    // A design combination links Shopify per colour and size (design form,
+    // step 6), never through products.shopify_product_id: no ID check here.
+    if (type === TYPE_LXRTS && p.design_combo !== true) {
       if (sid) {
         (byShopifyId[sid] || (byShopifyId[sid] = [])).push(p);
         if (!SHOPIFY_PRODUCT_GID.test(sid)) malformedShopifyIds.push(p);
@@ -710,3 +717,61 @@ export function productFacts({ row, placement, locationsById, transitId, orderSa
 
 /** "GUL-E-MAKHMAL (2026)", or just the name when the collection has no year. */
 export const collectionLabel = (c) => (c?.year ? `${c.name} (${c.year})` : c?.name || "");
+
+// ─── Designs in the Stock Room (catalogue, 10 Dec 2026) ─────────
+// Each combination of a design is its own stock row (designStockRows.js). The
+// screens can show them one by one, or one row per design whose stock is the
+// sum of its combinations.
+
+/** True for a design combination row. */
+export const isDesignRow = (r) => r?.product?.design_combo === true;
+
+/** The design a row belongs to (its own id for anything else). */
+export const designIdOf = (r) => (isDesignRow(r) ? r.product.design_product_id : r?.id);
+
+/**
+ * One row per design, its stock the sum of its combinations; any other row is
+ * returned as it is. Order follows the first row of each design.
+ * A design row: { id: design id, isDesignGroup: true, product, combos, stock, status, sold90, value, price }.
+ */
+export function groupDesignRows(rows, designNames = {}) {
+  const out = [];
+  const groups = {};
+  (rows || []).forEach((r) => {
+    if (!isDesignRow(r)) { out.push(r); return; }
+    const id = r.product.design_product_id;
+    let g = groups[id];
+    if (!g) {
+      const name = designNames[id] || r.product.design_name || String(r.product.name || "").split(" - ")[0];
+      g = groups[id] = {
+        id, isDesignGroup: true, type: r.type, combos: [],
+        product: { ...r.product, id, name, design_combo: false, design_group: true, sku_id: r.product.design_sku || r.product.sku_id },
+        stock: { type: r.type, tracked: true, unlimited: false, total: 0, bySize: {}, sizes: [], invalidSizes: [] },
+        sold90: 0, value: 0, price: r.price,
+      };
+      out.push(g);
+    }
+    g.combos.push(r);
+    g.sold90 += r.sold90 || 0;
+    g.value += r.value || 0;
+    g.price = Math.min(g.price || r.price, r.price || g.price);
+    const st = r.stock;
+    g.stock.total += st.total || 0;
+    Object.entries(st.bySize || {}).forEach(([size, n]) => { g.stock.bySize[size] = (g.stock.bySize[size] || 0) + (n || 0); });
+    g.stock.sizes = sortSizes([...new Set([...g.stock.sizes, ...(st.sizes || [])])]);
+    g.stock.invalidSizes = sortSizes([...new Set([...g.stock.invalidSizes, ...(st.invalidSizes || [])])]);
+  });
+  Object.values(groups).forEach((g) => {
+    g.status = stockStatus(g.stock, { design: true });
+    g.combos.sort((a, b) => (b.stock.total - a.stock.total) || String(a.product.name).localeCompare(String(b.product.name)));
+    g.withStock = g.combos.filter((c) => c.stock.total > 0).length;
+  });
+  return out;
+}
+
+/** "Emerald Green, Velvet, Long Kurta, Palazzo, Light Dupatta": a combination without the design name. */
+export const comboLabel = (r) => {
+  const name = String(r?.product?.name || "");
+  const i = name.indexOf(" - ");
+  return i < 0 ? name : name.slice(i + 3);
+};

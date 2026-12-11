@@ -11,6 +11,7 @@ import { formatUnits, formatInr, TYPE_LABELS, TYPE_LXRTS, TYPE_CUSTOM } from "./
 import { useBarcodeScanner } from "../../hooks/useBarcodeScanner";
 import CameraScanner, { prefersCamera } from "../../components/CameraScanner";
 import { findPiece, loadPieces } from "../../utils/stockPieces";
+import { comboId } from "./designStockRows";
 
 // ============================================================
 // Release 35 — Inventory on the SA dashboard.
@@ -49,7 +50,7 @@ export default function SaInventory() {
     loadStockRoomCatalogue().then((c) => { if (!off) setCatalogue(c); }).catch((e) => !off && setError(e.message));
     loadSales(90).then((rows) => { if (!off) setSales(rows); }).catch(() => !off && setSales([]));
     loadLedger().then((l) => { if (!off) setLedger(l); }).catch(() => !off && setLedger({ installed: false }));
-    loadPieces().then((r) => { if (!off) setPieces(r.pieces); });
+    loadPieces(null, { withVariation: true }).then((r) => { if (!off) setPieces(r.pieces); });
     return () => { off = true; };
   }, []);
 
@@ -60,7 +61,12 @@ export default function SaInventory() {
 
   const heldByProduct = useMemo(() => {
     const m = {};
-    pieces.forEach((x) => { if (x.status === "held" && new Date(x.held_until) > new Date()) m[x.product_id] = (m[x.product_id] || 0) + 1; });
+    // A design piece is held against its combination row ("<design>~<combination>").
+    pieces.forEach((x) => {
+      if (x.status !== "held" || !(new Date(x.held_until) > new Date())) return;
+      const key = x.variation_id ? comboId(x.product_id, x.variation_id) : x.product_id;
+      m[key] = (m[key] || 0) + 1;
+    });
     return m;
   }, [pieces]);
 
@@ -126,7 +132,7 @@ export default function SaInventory() {
                 <tr key={r.id} className="is-link" onClick={() => setOpen({ productId: r.id })} tabIndex={0}
                   onKeyDown={(e) => { if (e.key === "Enter") setOpen({ productId: r.id }); }}>
                   <td><ProductCell product={r.product} /></td>
-                  <td><Badge tone="plain">{TYPE_LABELS[r.type]}</Badge></td>
+                  <td><Badge tone="plain">{r.product.design_combo ? "Design" : TYPE_LABELS[r.type]}</Badge></td>
                   <td><SizeSummary sizes={r.stock.sizes} stock={r.type === TYPE_LXRTS ? r.stock : null} /></td>
                   <td className="n tot">{r.stock.unlimited ? "Unlimited" : formatUnits(r.stock.total)}</td>
                   <td className="n">{heldByProduct[r.id] ? formatUnits(heldByProduct[r.id]) : "–"}</td>
@@ -144,7 +150,7 @@ export default function SaInventory() {
 
       {(row || scanBox || labelsFor) && createPortal(<div className="sr sr-portal">{labelsFor && view?.rowsById[labelsFor] && (
         <PieceLabels row={view.rowsById[labelsFor]} canCancel={false} onClose={() => setLabelsFor(null)}
-          notify={(text) => { setNote(text); loadPieces().then((r) => setPieces(r.pieces)); }} />
+          notify={(text) => { setNote(text); loadPieces(null, { withVariation: true }).then((r) => setPieces(r.pieces)); }} />
       )}
       {row && (
         <ProductDetail row={row} view={view} warehousesById={{}} salesDays={90} onClose={() => setOpen(null)}

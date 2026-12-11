@@ -3,7 +3,7 @@ import {
   buildVariantIndex, stockFor, stockStatus, sizesOut, sortSizes, salesSummary,
   integrityFindings, integrityCount, isOpenStockOrder, productType, sizeLabel,
   buildPlacementIndex, placementFor, saleCandidates, assignedOrderLines, groupTransfers, receiptsByOrder,
-  TYPE_LXRTS, TYPE_CUSTOM, TYPE_MTO,
+  TYPE_LXRTS, TYPE_CUSTOM, TYPE_MTO, isDesignRow, groupDesignRows,
 } from "./stockRoomModel";
 
 // ============================================================
@@ -27,7 +27,7 @@ export default function useStockRoomView(data, salesDays, ledger) {
         product,
         type: stock.type,
         stock,
-        status: stockStatus(stock),
+        status: stockStatus(stock, { design: product.design_combo === true }),
         sizesOut: sizesOut(stock),
         sold90: sales90.byProduct[product.id]?.units || 0,
         price,
@@ -67,12 +67,18 @@ export default function useStockRoomView(data, salesDays, ledger) {
       (legacyByProduct[ws.product_id] || (legacyByProduct[ws.product_id] = [])).push(ws);
     });
 
-    const count = (type) => rows.filter((r) => r.type === type).length;
+    // Design combinations count per size like LXRTS, but are reported as designs.
+    const count = (type) => rows.filter((r) => r.type === type && !isDesignRow(r)).length;
+    const designRows = rows.filter(isDesignRow);
+    const designGroups = groupDesignRows(rows).filter((r) => r.isDesignGroup);
+    const trackedGrouped = groupDesignRows(tracked);
 
     return {
       rows,
       rowsById,
       tracked,
+      trackedGrouped,
+      rowsGrouped: groupDesignRows(rows),
       productsById,
       variantIndex,
       variantsByProduct,
@@ -88,7 +94,11 @@ export default function useStockRoomView(data, salesDays, ledger) {
         custom: count(TYPE_CUSTOM),
         mto: count(TYPE_MTO),
         trackedUnits: counted.reduce((a, r) => a + r.stock.total, 0),
-        lxrtsUnits: counted.filter((r) => r.type === TYPE_LXRTS).reduce((a, r) => a + r.stock.total, 0),
+        lxrtsUnits: counted.filter((r) => r.type === TYPE_LXRTS && !isDesignRow(r)).reduce((a, r) => a + r.stock.total, 0),
+        designModels: designGroups.length,
+        designCombos: designRows.length,
+        designUnits: designRows.reduce((a, r) => a + r.stock.total, 0),
+        designsWithStock: designGroups.filter((g) => g.stock.total > 0).length,
         customUnits: counted.filter((r) => r.type === TYPE_CUSTOM).reduce((a, r) => a + r.stock.total, 0),
         value: counted.reduce((a, r) => a + r.value, 0),
         out: counted.filter((r) => r.status === "out").length,
@@ -167,6 +177,10 @@ export default function useStockRoomView(data, salesDays, ledger) {
     const collectionsByProduct = {};
     (ledger.productCollections || []).forEach((pc) => {
       (collectionsByProduct[pc.product_id] || (collectionsByProduct[pc.product_id] = [])).push(pc.collection_id);
+    });
+    // A design's collections belong to each of its combination rows too.
+    base.rows.forEach((r) => {
+      if (isDesignRow(r) && collectionsByProduct[r.product.design_product_id]) collectionsByProduct[r.id] = collectionsByProduct[r.product.design_product_id];
     });
 
     let inTransitUnits = 0;

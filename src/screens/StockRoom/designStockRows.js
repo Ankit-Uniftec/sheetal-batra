@@ -6,9 +6,9 @@
 // each active combination of a design becomes one row of its own:
 //   id   = "<design id>~<combination id>"
 //   name = "Raha - Emerald Green, Velvet, Long Kurta, Palazzo, Light Dupatta"
-// Its stock is counted per size, like LXRTS (productType reads design_combo),
-// but it is never pulled from or pushed to Shopify from here (sync_enabled is
-// false on the row; the database marks its movements not_needed).
+// Its stock is counted per size, like LXRTS (productType reads design_combo).
+// A count change on a size linked to Shopify is sent to that exact variant
+// (r43_02 marks it pending; stockRoomShopify.js sends it with variation_id).
 //
 // Sending: the row id is split back into product_id + variation_id
 // (comboParts) — see stockRoomData.js toLines / adjustStock / assignSale.
@@ -50,9 +50,13 @@ export function expandDesignCatalogue({ products = [], variants = [], designIds 
   const isDesign = new Set([...(designIds || [])].map(String));
   if (!isDesign.size) return { products, variants };
   const colourName = Object.fromEntries((designColours || []).map((c) => [String(c.id), c.colour]));
+  // A combination switched off while it still holds ready pieces stays a row
+  // (marked switched_off) until they are sold or counted out: otherwise its
+  // units would silently drop out of every total.
+  const holding = new Set((variants || []).filter((r) => r && r.variation_id && Number(r.inventory) > 0).map((r) => String(r.variation_id)));
   const combosByDesign = {};
   (designVariations || []).forEach((v) => {
-    if (v && v.active !== false && isDesign.has(String(v.product_id))) {
+    if (v && (v.active !== false || holding.has(String(v.id))) && isDesign.has(String(v.product_id))) {
       (combosByDesign[v.product_id] || (combosByDesign[v.product_id] = [])).push(v);
     }
   });
@@ -75,10 +79,13 @@ export function expandDesignCatalogue({ products = [], variants = [], designIds 
       outProducts.push({
         ...p,
         id,
-        name: comboName(p.name, v, colourName[String(v.colour_id)]),
+        name: comboName(p.name, v, colourName[String(v.colour_id)]) + (v.active === false ? " (switched off)" : ""),
+        switched_off: v.active === false,
         sku_id: clean(v.sku) || p.sku_id,
         design_combo: true,
         design_product_id: p.id,
+        design_name: p.name,
+        design_sku: p.sku_id,
         design_colour: colourName[String(v.colour_id)] || "",
         variation_id: v.id,
         sync_enabled: false,          // never pulled from / pushed to Shopify from the Stock Room

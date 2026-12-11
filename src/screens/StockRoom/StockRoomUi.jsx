@@ -49,6 +49,7 @@ const BADGES = {
   out: ["sr-b-crit", "Out of stock"],
   unlimited: ["sr-b-gold", "Unlimited"],
   untracked: ["sr-b-plain", "Not tracked"],
+  mto: ["sr-b-plain", "Made to order"],
 };
 
 export function StockBadge({ status }) {

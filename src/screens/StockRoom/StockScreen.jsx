@@ -1,18 +1,71 @@
 import React, { useMemo, useState } from "react";
 import { Topline, Seg, SearchField, StockBadge, ProductCell, Icon, Badge, usePaged, SearchSelect } from "./StockRoomUi";
-import { formatUnits, formatInr, sortSizes, sizeLabel, TYPE_LXRTS, TYPE_CUSTOM } from "./stockRoomModel";
+import { formatUnits, formatInr, sortSizes, sizeLabel, TYPE_LXRTS, TYPE_CUSTOM, isDesignRow, comboLabel } from "./stockRoomModel";
 
+const TYPE_DESIGN = "design";
 const TYPE_OPTIONS = [
   { value: "all", label: "All tracked" },
+  { value: TYPE_DESIGN, label: "Designs" },
   { value: TYPE_LXRTS, label: "LXRTS" },
   { value: TYPE_CUSTOM, label: "Custom pieces" },
 ];
 
+// Designs: one row per design (its combinations summed, open it to see each one).
+// All combinations: every combination of every design as its own row.
+const SHOW_OPTIONS = [
+  { value: "designs", label: "Designs" },
+  { value: "combos", label: "All combinations" },
+];
+
 const STATUS_OPTIONS = [
   { value: "all", label: "Any stock" },
+  { value: "held", label: "In stock" },
   { value: "out", label: "Out of stock" },
   { value: "attention", label: "Out or low" },
 ];
+
+/** Type label of a row: Design, LXRTS or Custom piece. */
+const typeLabel = (r) => (r.isDesignGroup || isDesignRow(r) ? "Design" : r.type === TYPE_CUSTOM ? "Custom piece" : "LXRTS");
+
+/** Placement of a row; a design row adds up its combinations. */
+function placementOf(r, ledger) {
+  if (!ledger?.installed) return null;
+  if (!r.isDesignGroup) return ledger.placementById[r.id] || null;
+  const sum = { unassigned: 0, toAssign: 0 };
+  r.combos.forEach((c) => {
+    const p = ledger.placementById[c.id];
+    if (p) { sum.unassigned += p.unassigned || 0; sum.toAssign += p.toAssign || 0; }
+  });
+  return sum;
+}
+
+/** A design's combinations, each with its own stock and actions. */
+function DesignCombos({ group, view, warehousesById, openProduct, openAction, canWrite }) {
+  const [open, setOpen] = useState(null);
+  return (
+    <div className="sr-sl-detail">
+      <p className="sr-help" style={{ margin: 0 }}>
+        {formatUnits(group.combos.length)} combination{group.combos.length === 1 ? "" : "s"}
+        {group.withStock ? ` · ${formatUnits(group.withStock)} with ready pieces` : " · none with ready pieces: every order is made to order"}.
+        Open a combination to receive, sell, move or recount it.
+      </p>
+      {group.combos.map((c) => (
+        <div key={c.id} className={`sr-sl-item${open === c.id ? " is-open" : ""}`} style={{ marginLeft: 8 }}>
+          <button type="button" className="sr-sl-row" aria-expanded={open === c.id} onClick={() => setOpen(open === c.id ? null : c.id)}>
+            <span className="sr-caret"><Icon name="chevron" width={2} /></span>
+            <span className="sr-prodcell-text"><b title={c.product.name}>{comboLabel(c)}</b><em>{c.product.sku_id || "No SKU"}</em></span>
+            <span className="sr-sl-meta">
+              <SizeChips stock={c.stock} compact />
+              <span className="sr-sl-status"><StockBadge status={c.status} /></span>
+            </span>
+            <span className="n sr-sl-total">{formatUnits(c.stock.total)}</span>
+          </button>
+          {open === c.id && <StockDetail row={c} view={view} warehousesById={warehousesById} openProduct={openProduct} openAction={openAction} canWrite={canWrite} />}
+        </div>
+      ))}
+    </div>
+  );
+}
 
 const matches = (r, q) => {
   if (!q) return true;
@@ -181,6 +234,7 @@ function StockDetail({ row, view, warehousesById, openProduct, openAction, canWr
 export default function StockScreen({ view, warehousesById, initialStatus, openProduct, openAction, canWrite }) {
   const ledger = view.ledger;
   const [type, setType] = useState("all");
+  const [show, setShow] = useState("designs");
   const [status, setStatus] = useState(initialStatus || "all");
   const [locationId, setLocationId] = useState("");
   const [search, setSearch] = useState("");
@@ -191,15 +245,23 @@ export default function StockScreen({ view, warehousesById, initialStatus, openP
     ? [...STATUS_OPTIONS, { value: "unassigned", label: "Has unassigned" }, { value: "toassign", label: "Sold elsewhere" }]
     : STATUS_OPTIONS;
 
-  const rows = useMemo(() => view.tracked.filter((r) => {
-    if (type !== "all" && r.type !== type) return false;
+  const source = show === "designs" ? view.trackedGrouped : view.tracked;
+  const rows = useMemo(() => source.filter((r) => {
+    const design = r.isDesignGroup || isDesignRow(r);
+    if (type === TYPE_DESIGN && !design) return false;
+    if (type === TYPE_LXRTS && (design || r.type !== TYPE_LXRTS)) return false;
+    if (type === TYPE_CUSTOM && r.type !== TYPE_CUSTOM) return false;
+    if (status === "held" && !(r.stock.total > 0)) return false;
     if (status === "attention" && r.status !== "out" && r.status !== "low") return false;
     if (status === "out" && r.status !== "out") return false;
-    if (status === "unassigned" && !(ledger?.placementById[r.id]?.unassigned > 0)) return false;
-    if (status === "toassign" && !(ledger?.placementById[r.id]?.toAssign > 0)) return false;
-    if (locationId && !ledger?.index.byLocation[locationId]?.[r.id]) return false;
-    return matches(r, q);
-  }), [view.tracked, type, status, locationId, ledger, q]);
+    const p = placementOf(r, ledger);
+    if (status === "unassigned" && !(p?.unassigned > 0)) return false;
+    if (status === "toassign" && !(p?.toAssign > 0)) return false;
+    const ids = r.isDesignGroup ? r.combos.map((c) => c.id) : [r.id];
+    if (locationId && !ids.some((id) => ledger?.index.byLocation[locationId]?.[id])) return false;
+    if (!q) return true;
+    return matches(r, q) || (r.isDesignGroup && r.combos.some((c) => matches(c, q)));
+  }), [source, type, status, locationId, ledger, q]);
 
   const summary = useMemo(() => {
     const bySize = {};
@@ -215,12 +277,13 @@ export default function StockScreen({ view, warehousesById, initialStatus, openP
     return { bySize, sizes, units, value };
   }, [rows]);
 
-  const [visible, more] = usePaged(rows, 50, `${type}|${status}|${locationId}|${q}`);
+  const [visible, more] = usePaged(rows, 50, `${show}|${type}|${status}|${locationId}|${q}`);
   const toggle = (id) => setOpen((o) => ({ ...o, [id]: !o[id] }));
 
   const sub = ledger?.installed
     ? `${formatUnits(view.totals.trackedUnits)} units · ${formatUnits(ledger.totals.placedUnits)} placed · ${formatUnits(ledger.totals.unassignedUnits)} unassigned${ledger.totals.toAssignUnits ? ` · ${formatUnits(ledger.totals.toAssignUnits)} sold elsewhere` : ""}`
-    : `${formatUnits(view.totals.trackedUnits)} units across ${formatUnits(view.tracked.length)} designs · Made to order is not tracked`;
+    : `${formatUnits(view.totals.trackedUnits)} units across ${formatUnits(view.trackedGrouped.length)} designs · Made to order is not tracked`;
+  const noun = show === "designs" ? "designs" : "rows";
 
   return (
     <>
@@ -241,6 +304,7 @@ export default function StockScreen({ view, warehousesById, initialStatus, openP
           <div className="sr-card-head" style={{ marginBottom: 14 }}>
             <h2>Stock by design</h2>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+              <Seg label="Show" options={SHOW_OPTIONS} value={show} onChange={setShow} />
               <Seg label="Product type" options={TYPE_OPTIONS} value={type} onChange={setType} />
               <Seg label="Stock status" options={statusOptions} value={status} onChange={setStatus} />
               {ledger?.installed && (
@@ -254,7 +318,7 @@ export default function StockScreen({ view, warehousesById, initialStatus, openP
 
           {summary.sizes.length > 0 && (
             <div className="sr-sl-summary">
-              <span className="sr-label">LXRTS units by size</span>
+              <span className="sr-label">Units by size</span>
               {summary.sizes.map((s) => <span key={s} className="sr-szc">{s} <b>{formatUnits(summary.bySize[s])}</b></span>)}
             </div>
           )}
@@ -275,7 +339,8 @@ export default function StockScreen({ view, warehousesById, initialStatus, openP
                   <button type="button" className="sr-sl-row" aria-expanded={isOpen} onClick={() => toggle(r.id)}>
                     <span className="sr-caret"><Icon name="chevron" width={2} /></span>
                     <ProductCell product={r.product}
-                      meta={<>{r.product.sku_id || "No SKU"}<span className="sr-sl-type"><Badge tone="plain">{r.type === TYPE_CUSTOM ? "Custom piece" : "LXRTS"}</Badge></span></>} />
+                      meta={<>{r.product.sku_id || "No SKU"}<span className="sr-sl-type"><Badge tone="plain">{typeLabel(r)}</Badge></span>
+                        {r.isDesignGroup && <span className="sr-muted"> · {formatUnits(r.combos.length)} combination{r.combos.length === 1 ? "" : "s"}</span>}</>} />
                     {/* One group on narrow screens, two columns on wide ones (display: contents). */}
                     <span className="sr-sl-meta">
                       <SizeChips stock={r.stock} compact />
@@ -283,17 +348,19 @@ export default function StockScreen({ view, warehousesById, initialStatus, openP
                     </span>
                     <span className="n sr-sl-total">{r.stock.unlimited ? "∞" : formatUnits(r.stock.total)}</span>
                   </button>
-                  {isOpen && <StockDetail row={r} view={view} warehousesById={warehousesById} openProduct={openProduct} openAction={openAction} canWrite={canWrite} />}
+                  {isOpen && (r.isDesignGroup
+                    ? <DesignCombos group={r} view={view} warehousesById={warehousesById} openProduct={openProduct} openAction={openAction} canWrite={canWrite} />
+                    : <StockDetail row={r} view={view} warehousesById={warehousesById} openProduct={openProduct} openAction={openAction} canWrite={canWrite} />)}
                 </div>
               );
             })}
-            {!rows.length && <p className="sr-empty">{q ? "Nothing matches that search." : "No designs match these filters."}</p>}
+            {!rows.length && <p className="sr-empty">{q ? "Nothing matches that search." : `No ${noun} match these filters.`}</p>}
           </div>
           </div>
           {more}
           {rows.length > 0 && (
             <div className="sr-sl-totalbar">
-              <span>{rows.length === view.tracked.length ? "All tracked designs" : `${formatUnits(rows.length)} designs shown`}</span>
+              <span>{rows.length === source.length ? `All tracked ${noun}` : `${formatUnits(rows.length)} ${noun} shown`}</span>
               <span>{formatUnits(summary.units)} units · {formatInr(summary.value)}</span>
             </div>
           )}

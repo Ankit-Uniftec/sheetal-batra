@@ -47,7 +47,7 @@ const STOCK_SORTS = [
   { value: "most", label: "Most pieces" }, { value: "least", label: "Fewest pieces" },
   { value: "making", label: "Most being made" }, { value: "name", label: "Name, A to Z" },
 ];
-const LEVEL_WORD = { ok: "In stock", low: "Low", out: "Out of stock", unlimited: "Unlimited", untracked: "Made to order" };
+const LEVEL_WORD = { ok: "In stock", low: "Low", out: "Out of stock", unlimited: "Unlimited", untracked: "Made to order", mto: "Made to order (no ready piece)" };
 const PAGE = 15;
 const pcs = (r) => (r.stock.tracked && !r.stock.unlimited ? r.stock.total : 0);
 const sizeLine = (r) => (r.stock.bySize
