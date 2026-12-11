@@ -31,7 +31,7 @@ export const BULK_COLUMNS = [
   "channel", "order_ref", "production_head", "order_flag", "urgent_reason", "comments", "delivery_notes",
   "sku_id", "design", "size", "quantity", "color",
   "top", "top_color", "bottom", "bottom_color",
-  "includes_dupatta", "dupatta_color", "extras", "category",
+  "includes_dupatta", "dupatta_type", "dupatta_color", "design_extra", "extras", "category",
   "delivery_date", "notes",
 ];
 
@@ -101,6 +101,77 @@ export const parseExtras = (cell) => {
     return { name: clean(name), color: clean(rest.join(":")) };
   }).filter((e) => e.name !== "");
 };
+
+// ---- design combinations (11 Dec 2026) ----
+// A design's combinations are Stock Room rows with product.design_combo. One
+// listed per colour has its own SKU; one made in every colour carries the
+// design's SKU. A line names a combination by its own SKU, or by the design's
+// SKU (or name) plus colour, top, bottom, dupatta_type and design_extra.
+const NO_DUPATTA_WORDS = ["", "without dupatta", "no dupatta", "none", "na", "n/a"];
+export const comboHasDupatta = (v) => !NO_DUPATTA_WORDS.includes(clean(v).toLowerCase());
+const optionOf = (v) => (isAbsentOption(v) ? "" : clean(v).toLowerCase());
+const comboText = (c) => [c.top, c.bottom, comboHasDupatta(c.dupatta) ? c.dupatta : "no dupatta", c.extra].filter((x) => clean(x)).join(", ");
+
+/**
+ * Which row a line means.
+ * @returns {{ row?, design?: {sku, name, combos}, error? }}
+ */
+export function findLineRow(rows, raw) {
+  const all = rows || [];
+  const combos = all.filter((r) => r.product?.design_combo);
+  const old = all.filter((r) => !r.product?.design_combo);
+  if (!isBlank(raw.sku_id)) {
+    const own = combos.filter((r) => same(r.product.combo?.sku, raw.sku_id));
+    if (own.length === 1) return { row: own[0] };          // a combination's own SKU (wins over an old product with that SKU)
+    const ofDesign = combos.filter((r) => same(r.product.design_sku, raw.sku_id));
+    if (ofDesign.length) return { design: { sku: ofDesign[0].product.design_sku, name: ofDesign[0].product.design_name, combos: ofDesign } };
+    const hits = old.filter((r) => same(r.product.sku_id, raw.sku_id));
+    if (!hits.length) return { error: `no product with SKU "${clean(raw.sku_id)}".` };
+    return { row: hits[0] };
+  }
+  if (!isBlank(raw.design)) {
+    const ofDesign = combos.filter((r) => same(r.product.design_name, raw.design));
+    const designSkus = [...new Set(ofDesign.map((r) => r.product.design_sku))];
+    if (designSkus.length > 1) return { error: `design "${clean(raw.design)}" is the name of more than one design. Use the SKU.` };
+    if (ofDesign.length) return { design: { sku: designSkus[0], name: ofDesign[0].product.design_name, combos: ofDesign } };
+    const named = combos.filter((r) => same(r.product.name, raw.design));
+    if (named.length === 1) return { row: named[0] };
+    const hits = old.filter((r) => same(r.product.name, raw.design));
+    if (hits.length > 1) return { error: `design "${clean(raw.design)}" matches more than one product. Use the SKU.` };
+    if (!hits.length) return { error: notFound("design", raw.design, [...new Set([...combos.map((r) => r.product.design_name), ...old.map((r) => r.product.name)])]) };
+    return { row: hits[0] };
+  }
+  return { error: "give a sku_id (or a design name)." };
+}
+
+/** The combination of a design a line describes, by its values. */
+export function pickCombination(design, raw, colour) {
+  const wantDupatta = same(raw.includes_dupatta, "yes") || same(raw.includes_dupatta, "true");
+  const saidNo = same(raw.includes_dupatta, "no") || same(raw.includes_dupatta, "false");
+  const fits = design.combos.filter((r) => {
+    const c = r.product.combo || {};
+    if (optionOf(c.top) !== optionOf(raw.top)) return false;
+    if (optionOf(c.bottom) !== optionOf(raw.bottom)) return false;
+    if (optionOf(c.extra) !== optionOf(raw.design_extra)) return false;
+    if (!isBlank(raw.dupatta_type)) {
+      if (comboHasDupatta(raw.dupatta_type) ? !same(c.dupatta, raw.dupatta_type) : comboHasDupatta(c.dupatta)) return false;
+    } else if (wantDupatta && !comboHasDupatta(c.dupatta)) return false;
+    else if ((saidNo || isBlank(raw.includes_dupatta)) && comboHasDupatta(c.dupatta)) return false;
+    // its colour, or made in every colour
+    return !r.product.design_colour || same(r.product.design_colour, colour);
+  });
+  // the colour's own row wins over one made in every colour (as the order form)
+  const coloured = fits.filter((r) => r.product.design_colour);
+  const list = coloured.length ? coloured : fits;
+  if (list.length === 1) {
+    if (list[0].product.combo?.active === false) return { error: `${list[0].product.name.replace(/ \(switched off\)$/, "")} is switched off. Switch it on in the design form to order it.` };
+    return { row: list[0] };
+  }
+  if (list.length > 1) return { error: `${design.name} has ${list.length} combinations like this (${list.slice(0, 3).map((r) => comboText(r.product.combo || {})).join(" · ")}). Give dupatta_type and design_extra, or use the combination's SKU.` };
+  const listed = [...new Set(design.combos.filter((r) => r.product.combo?.active !== false && (!r.product.design_colour || same(r.product.design_colour, colour)))
+    .map((r) => comboText(r.product.combo || {})))];
+  return { error: `${design.name} in ${colour} has no listed combination ${[clean(raw.top), clean(raw.bottom), clean(raw.dupatta_type) || (wantDupatta ? "with dupatta" : "no dupatta"), clean(raw.design_extra)].filter(Boolean).join(", ")}. Listed: ${listed.slice(0, 6).join(" · ") || "none"}${listed.length > 6 ? " …" : ""}. A stock order makes listed combinations only.` };
+}
 
 /**
  * Validate one file and group it into orders.
@@ -222,20 +293,39 @@ export function validateBulkFile(parsed, ctx) {
       for (const { sourceRow, raw } of group.rows) {
         const err = (msg) => { lineErrors.push({ row: sourceRow, raw, error: `Row ${sourceRow}: ${msg}` }); };
 
-        // product, by SKU or by an exact design name
-        let row = null;
-        if (!isBlank(raw.sku_id)) {
-          row = (ctx.rows || []).find((r) => same(r.product.sku_id, raw.sku_id)) || null;
-          if (!row) { err(`no product with SKU "${clean(raw.sku_id)}".`); continue; }
-        } else if (!isBlank(raw.design)) {
-          const hits = (ctx.rows || []).filter((r) => same(r.product.name, raw.design));
-          if (hits.length > 1) { err(`design "${clean(raw.design)}" matches more than one product. Use the SKU.`); continue; }
-          if (!hits.length) { err(`${notFound("design", raw.design, (ctx.rows || []).map((r) => r.product.name))}`); continue; }
-          row = hits[0];
-        } else {
-          err("give a sku_id (or a design name)."); continue;
+        // product: an old product, a design combination by its own SKU, or a design + the combination's values
+        const found = findLineRow(ctx.rows, raw);
+        if (found.error) { err(found.error); continue; }
+        let row = found.row || null;
+        let lineColour = null;
+        if (found.design) {
+          // design SKU or name: the colour and values pick the combination
+          if (isBlank(raw.color)) { err("color is required."); continue; }
+          const designColours = found.design.combos[0].product.design_colours || [];
+          lineColour = matchExact(designColours.length ? designColours : colorNames, raw.color);
+          if (!lineColour) { err(`${found.design.name} is not made in "${clean(raw.color)}". Its colours: ${designColours.join(", ") || "none listed"}.`); continue; }
+          const pickedCombo = pickCombination(found.design, raw, lineColour);
+          if (pickedCombo.error) { err(pickedCombo.error); continue; }
+          row = pickedCombo.row;
+        } else if (row.product.design_combo) {
+          // a combination's own SKU: the row's values, if given, must be the combination's
+          const c = row.product.combo || {};
+          if (c.active === false) { err(`${row.product.name.replace(/ \(switched off\)$/, "")} is switched off. Switch it on in the design form to order it.`); continue; }
+          const clash = [["top", c.top], ["bottom", c.bottom], ["design_extra", c.extra]].find(([k, v]) => !isBlank(raw[k]) && optionOf(raw[k]) !== optionOf(v));
+          if (clash) { err(`SKU ${clean(raw.sku_id)} is ${row.product.name}: its ${clash[0].replace("_", " ")} is ${clash[1] || "none"}, not "${clean(raw[clash[0]])}". Leave it blank or match it.`); continue; }
+          if (!isBlank(raw.dupatta_type) && (comboHasDupatta(raw.dupatta_type) ? !same(raw.dupatta_type, c.dupatta) : comboHasDupatta(c.dupatta))) { err(`SKU ${clean(raw.sku_id)} is ${row.product.name}: its dupatta is ${c.dupatta || "none"}.`); continue; }
+          const own = row.product.design_colour;
+          if (own) {
+            if (!isBlank(raw.color) && !same(raw.color, own)) { err(`SKU ${clean(raw.sku_id)} is the ${own} combination, not ${clean(raw.color)}.`); continue; }
+            lineColour = own;
+          } else {
+            if (isBlank(raw.color)) { err("color is required."); continue; }
+            lineColour = matchExact(row.product.design_colours || [], raw.color);
+            if (!lineColour) { err(`${row.product.design_name} is not made in "${clean(raw.color)}".`); continue; }
+          }
         }
         const product = row.product;
+        const combo = product.design_combo ? (product.combo || {}) : null;
 
         // size — real sizes only, stock never consulted
         const sizes = sizesForProduct(row);
@@ -263,24 +353,29 @@ export function validateBulkFile(parsed, ctx) {
         }
         if (ctx.today && date < ctx.today) { err(`delivery date ${date} is in the past.`); continue; }
 
-        // colours — required on every line
-        if (isBlank(raw.color)) { err("color is required."); continue; }
-        const color = matchExact(colorNames, raw.color);
-        if (!color) { err(notFound("colour", raw.color, colorNames)); continue; }
+        // colours — required on every line (a combination's own SKU gives its colour)
+        if (!combo && isBlank(raw.color)) { err("color is required."); continue; }
+        const color = matchExact(colorNames, combo ? lineColour : raw.color);
+        if (!color) { err(notFound("colour", combo ? lineColour : raw.color, colorNames)); continue; }
 
         // garment options must belong to this design, and carry their colour
         const tops = asList(product.top_options);
         const bottoms = asList(product.bottom_options);
         let top = null, topColor = null, bottom = null, bottomColor = null;
 
-        if (!isAbsentOption(raw.top)) {
+        if (combo) {
+          // the combination's garments; their colours default to the line's colour, as on the order form
+          const pieceColour = (field) => (isBlank(raw[field]) ? color : matchExact(colorNames, raw[field]));
+          if (clean(combo.top)) { top = combo.top; topColor = pieceColour("top_color"); if (!topColor) { err(notFound("top colour", raw.top_color, colorNames)); continue; } }
+          if (clean(combo.bottom)) { bottom = combo.bottom; bottomColor = pieceColour("bottom_color"); if (!bottomColor) { err(notFound("bottom colour", raw.bottom_color, colorNames)); continue; } }
+        } else if (!isAbsentOption(raw.top)) {
           top = matchExact(tops, raw.top);
           if (!top) { err(`"${clean(raw.top)}" is not a top option for ${product.name}.${hintFor(tops, raw.top) ? ` Did you mean ${hintFor(tops, raw.top)}?` : ""}`); continue; }
           if (isBlank(raw.top_color)) { err("top_color is required when top is given."); continue; }
           topColor = matchExact(colorNames, raw.top_color);
           if (!topColor) { err(notFound("top colour", raw.top_color, colorNames)); continue; }
         }
-        if (!isAbsentOption(raw.bottom)) {
+        if (!combo && !isAbsentOption(raw.bottom)) {
           bottom = matchExact(bottoms, raw.bottom);
           if (!bottom) { err(`"${clean(raw.bottom)}" is not a bottom option for ${product.name}.${hintFor(bottoms, raw.bottom) ? ` Did you mean ${hintFor(bottoms, raw.bottom)}?` : ""}`); continue; }
           if (isBlank(raw.bottom_color)) { err("bottom_color is required when bottom is given."); continue; }
@@ -288,11 +383,17 @@ export function validateBulkFile(parsed, ctx) {
           if (!bottomColor) { err(notFound("bottom colour", raw.bottom_color, colorNames)); continue; }
         }
 
-        // dupatta — its own barcode, so it needs its own colour
-        const wantsDupatta = same(raw.includes_dupatta, "yes") || same(raw.includes_dupatta, "true");
-        if (!isBlank(raw.includes_dupatta) && !wantsDupatta
+        // dupatta — its own barcode, so it needs its own colour (a combination says whether it has one)
+        if (!isBlank(raw.includes_dupatta) && !same(raw.includes_dupatta, "yes") && !same(raw.includes_dupatta, "true")
             && !same(raw.includes_dupatta, "no") && !same(raw.includes_dupatta, "false")) {
           err("includes_dupatta must be yes or no."); continue;
+        }
+        const wantsDupatta = combo ? comboHasDupatta(combo.dupatta) : (same(raw.includes_dupatta, "yes") || same(raw.includes_dupatta, "true"));
+        if (combo && !isBlank(raw.includes_dupatta) && (same(raw.includes_dupatta, "yes") || same(raw.includes_dupatta, "true")) !== wantsDupatta) {
+          err(`${product.name} ${wantsDupatta ? "has" : "has no"} dupatta: includes_dupatta must be ${wantsDupatta ? "yes" : "no"} or blank.`); continue;
+        }
+        if (!combo && (!isBlank(raw.dupatta_type) || !isBlank(raw.design_extra))) {
+          err("dupatta_type and design_extra are for new designs only. Leave them blank for this product."); continue;
         }
         let dupattaColor = null;
         if (wantsDupatta) {
@@ -323,6 +424,12 @@ export function validateBulkFile(parsed, ctx) {
           source_row: sourceRow,
           sku_id: product.sku_id || null,
           design: product.sku_id ? null : product.name,
+          // a design combination: the server writes it on the order line so received pieces land on it
+          ...(combo ? {
+            sku_id: combo.sku || product.design_sku || null, design: null,
+            design_id: product.design_product_id, variation_id: product.variation_id,
+            dupatta_type: comboHasDupatta(combo.dupatta) ? combo.dupatta : null, design_extra: clean(combo.extra) || null,
+          } : {}),
           size,
           quantity: qty,
           color,
@@ -505,7 +612,10 @@ const listOf = (values, { limit = LIST_LIMIT } = {}) => {
  * built from the same catalogue the validation uses, so it cannot go stale.
  */
 export function guideRows(ctx = {}) {
-  const products = (ctx.rows || []).map((r) => r.product).filter(Boolean);
+  const products = (ctx.rows || []).map((r) => r.product).filter((p) => p && !p.design_combo);
+  const combos = (ctx.rows || []).map((r) => r.product).filter((p) => p && p.design_combo && p.combo?.active !== false);
+  const designSkus = [...new Set(combos.filter((p) => !p.combo?.sku).map((p) => `${p.design_sku} (${p.design_name})`))];
+  const ownSkus = combos.filter((p) => p.combo?.sku).map((p) => p.combo.sku);
   const sizes = (ctx.rows || []).flatMap((r) => sizesForProduct(r));
   const tops = products.flatMap((p) => asList(p.top_options));
   const bottoms = products.flatMap((p) => asList(p.bottom_options));
@@ -522,8 +632,15 @@ export function guideRows(ctx = {}) {
     "MUST MATCH A SYSTEM VALUE",
     `channel — required, one of: ${CHANNELS.map((c) => c.value).join(" | ")}`,
     `production_head — optional, one of: ${listOf((ctx.heads || []).map((h) => h.name))}. Leave blank to let the channel decide.`,
-    `sku_id — required (or design). Accepted: ${listOf(products.map((p) => p.sku_id))}`,
-    `design — only when sku_id is blank. Must be one design's exact name: ${listOf(products.map((p) => p.name))}`,
+    "sku_id — required (or design). Three kinds:",
+    `   • a design combination's own SKU — the combination is fixed by it; color / top / bottom may be left blank: ${listOf(ownSkus)}`,
+    `   • a design's SKU — then color, top, bottom, dupatta_type and design_extra say which listed combination: ${listOf(designSkus)}`,
+    `   • an old product's SKU (the old catalogue): ${listOf(products.map((p) => p.sku_id))}`,
+    "   A SKU that is both a combination's and an old product's means the combination.",
+    `design — only when sku_id is blank. A design's exact name (then as a design's SKU) or an old product's: ${listOf([...new Set(combos.map((p) => p.design_name)), ...products.map((p) => p.name)])}`,
+    "dupatta_type — design lines: the combination's dupatta (e.g. Light Dupatta, Without Dupatta). Blank: includes_dupatta yes / no decides, if that leaves one combination.",
+    "design_extra — design lines: the combination's extra (e.g. Jacket). Blank means none.",
+    "Design lines: top_color and bottom_color may be left blank, and then take the line's color (as on the order form).",
     `size — must be one of that design's own sizes. In use across the catalogue: ${listOf(sizes)}`,
     `color — required on every line. Accepted: ${listOf((ctx.colors || []).map((c) => c.name))}`,
     `top — optional, must be a top of that design. In use: ${listOf(tops)}`,
@@ -564,8 +681,8 @@ export const templateRows = (sample = {}) => [{
   size: sample.size || "M",
   quantity: 2,
   color: sample.color || "Ivory",
-  top: "", top_color: "", bottom: "", bottom_color: "",
-  includes_dupatta: "no", dupatta_color: "",
+  top: sample.top || "", top_color: "", bottom: sample.bottom || "", bottom_color: "",
+  includes_dupatta: sample.dupattaType ? "" : "no", dupatta_type: sample.dupattaType || "", dupatta_color: "", design_extra: sample.extra || "",
   extras: "",
   category: "Women",
   delivery_date: sample.date || "",
@@ -581,7 +698,17 @@ export function referenceRows(ctx) {
   const rows = [];
   CHANNELS.forEach((c) => rows.push({ kind: "channel", value: c.value, belongs_to: c.label }));
   (ctx.heads || []).forEach((h) => rows.push({ kind: "production_head", value: h.name, belongs_to: h.designation }));
-  (ctx.rows || []).forEach((r) => {
+  // design combinations: what to write in sku_id, color, top, bottom, dupatta_type, design_extra
+  (ctx.rows || []).filter((r) => r.product?.design_combo && r.product.combo?.active !== false).forEach((r) => {
+    const p = r.product;
+    const c = p.combo || {};
+    rows.push({
+      kind: c.sku ? "combination_sku" : "design_sku",
+      value: c.sku || p.design_sku,
+      belongs_to: `${p.design_name} | color ${p.design_colour || (p.design_colours || []).join(" / ")} | top ${c.top || "-"} | bottom ${c.bottom || "-"} | dupatta_type ${c.dupatta || "-"} | design_extra ${c.extra || "-"} | sizes ${sizesForProduct(r).join(" ")}`,
+    });
+  });
+  (ctx.rows || []).filter((r) => !r.product?.design_combo).forEach((r) => {
     const p = r.product;
     rows.push({ kind: "sku_id", value: p.sku_id || "(none)", belongs_to: p.name });
     sizesForProduct(r).forEach((s) => rows.push({ kind: "size", value: s, belongs_to: `${p.sku_id || p.name}` }));

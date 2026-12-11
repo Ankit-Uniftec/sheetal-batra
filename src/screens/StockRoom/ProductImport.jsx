@@ -1,21 +1,17 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { FormModal, Badge, Seg } from "./StockRoomUi";
 import { FormSection, PField, DropZone } from "./ProductFormUi";
-import {
-  loadProductFormOptions, loadLiveProductNames, loadAllSkus, importProducts, placeStock, newRequestId,
-} from "./stockRoomData";
-import {
-  CSV_COLUMNS, TEMPLATE_DEMO_ROWS, parseCsv, buildCsv, downloadCsv, validateRow, checkDuplicateName,
-} from "../../components/AddProduct/csvHelpers";
-import { formatUnits, sizeLabel, sortSizes, TYPE_CUSTOM, TYPE_LXRTS } from "./stockRoomModel";
+import { loadAllSkus, placeStock, newRequestId, checkStockRoomLogin, setProductCollections } from "./stockRoomData";
+import { parseCsv, buildCsv, downloadCsv } from "../../components/AddProduct/csvHelpers";
+import { formatUnits, formatInr, sizeLabel, sortSizes, TYPE_CUSTOM, TYPE_LXRTS } from "./stockRoomModel";
+import { DESIGN_COLUMNS, DESIGN_TEMPLATE_ROWS, designGuideRows, readDesignFile, optionIndex } from "./designCsv";
+import { loadDesignOptions, loadOptionValuesWithAliases, saveDesign, setDesignOnSale } from "../../utils/catalogue/designData";
 
 // ============================================================
 // Stock Room — CSV imports.
 //
-//   products  new made-to-order / custom products, using the SAME column
-//             schema and row validation as the Add Product CSV import
-//             (components/AddProduct/csvHelpers.js), so a file that imports
-//             there imports here and vice versa.
+//   products  new designs (11 Dec 2026; the old-product import was here),
+//             one row per design colour — rules in designCsv.js.
 //   opening   place unassigned stock into locations in bulk. The template is
 //             pre-filled with every design and size that still has
 //             unassigned units — only the location needs filling in.
@@ -23,9 +19,9 @@ import { formatUnits, sizeLabel, sortSizes, TYPE_CUSTOM, TYPE_LXRTS } from "./st
 
 const OPENING_COLUMNS = ["sku_id", "design", "size", "unassigned_now", "location", "units"];
 
-// ---------------- products ----------------
+// ---------------- designs (11 Dec 2026: Add product makes designs) ----------------
 
-function ProductsImport({ onDone, setError, setSubmit }) {
+function DesignsImport({ view, user, onDone, setError, setSubmit }) {
   const [file, setFile] = useState(null);
   const [checked, setChecked] = useState(null);
   const [checking, setChecking] = useState(false);
@@ -36,34 +32,17 @@ function ProductsImport({ onDone, setError, setSubmit }) {
     setError("");
     setChecking(true);
     try {
-      const { headers, data } = parseCsv(f.text);
-      const missing = ["name", "base_price"].filter((h) => !headers.includes(h));
-      if (missing.length) throw new Error(`The file is missing the ${missing.join(" and ")} column${missing.length > 1 ? "s" : ""}. Download the template to see the expected columns.`);
-      if (!data.length) throw new Error("The file has no rows.");
-      const [opts, live, skus] = await Promise.all([loadProductFormOptions(), loadLiveProductNames(), loadAllSkus()]);
-      const seenNames = [...live];
-      const seenSkus = new Set();
-      const rows = data.map((raw, i) => {
-        const v = validateRow(raw, i + 2, opts.dupattaColors);
-        const errors = v.ok ? [] : [...v.errors];
-        let normalized = v.ok ? { ...v.normalized } : null;
-        if (normalized) {
-          const dup = checkDuplicateName(normalized.name, normalized.store_category, seenNames);
-          if (!dup.ok) errors.push(dup.error);
-          else {
-            if (dup.renameTo) normalized.name = dup.renameTo;
-            seenNames.push({ name: normalized.name, store_category: normalized.store_category });
-          }
-          const sku = normalized.sku_id ? normalized.sku_id.toUpperCase() : null;
-          if (sku && (skus.has(sku) || seenSkus.has(sku))) errors.push(`SKU ${normalized.sku_id} is already used.`);
-          if (sku) seenSkus.add(sku);
-          normalized = { ...normalized, sync_enabled: false };
-          // A custom piece holds real stock; "MTO" on one would hide it from every stock total.
-          if (normalized.is_custom_piece && normalized.inventory === 9999) errors.push("A custom piece needs a real stock count, not MTO.");
-        }
-        return { line: i + 2, raw, normalized, errors, renamed: normalized && normalized.name !== (raw.name || "").trim() };
+      const parsed = parseCsv(f.text);
+      const [optionRows, formOpts, skus] = await Promise.all([loadOptionValuesWithAliases(), loadDesignOptions(), loadAllSkus()]);
+      const res = readDesignFile(parsed, {
+        options: optionIndex(optionRows),
+        colours: formOpts.colors.map((c) => c.name),
+        designNames: formOpts.designNames,
+        skus,
+        collections: view.ledger?.collections || [],
       });
-      setChecked(rows);
+      if (res.fileErrors.length) throw new Error(res.fileErrors[0]);
+      setChecked(res.designs);
     } catch (e) {
       setError(e.message);
     } finally {
@@ -71,55 +50,67 @@ function ProductsImport({ onDone, setError, setSubmit }) {
     }
   };
 
-  const valid = (checked || []).filter((r) => !r.errors.length);
+  const valid = (checked || []).filter((d) => !d.errors.length);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => setSubmit({
-    label: valid.length ? `Import ${valid.length} Valid Row${valid.length === 1 ? "" : "s"}` : "Import Valid Rows",
+    label: valid.length ? `Import ${valid.length} Design${valid.length === 1 ? "" : "s"}` : "Import Designs",
     disabled: !valid.length,
     run: async () => {
-      const { saved, failed } = await importProducts(valid.map((r) => r.normalized));
+      await checkStockRoomLogin(user?.email);
+      const saved = [];
+      const failed = [];
+      for (const d of valid) {
+        try {
+          const r = await saveDesign(d.draft, user?.email);
+          if (d.onSale) await setDesignOnSale(r.id, true);
+          if (d.collectionIds.length && view.ledger?.installed) await setProductCollections(r.id, d.collectionIds, []);
+          saved.push(`${d.name} (${r.sku})`);
+        } catch (e) {
+          failed.push(`${d.name}: ${e.message}`);
+        }
+      }
       onDone({
-        text: `${saved.length} product${saved.length === 1 ? "" : "s"} imported${failed.length ? `; ${failed.length} failed: ${failed.slice(0, 3).join("; ")}` : ""}.`,
+        text: `${saved.length} design${saved.length === 1 ? "" : "s"} imported${saved.length ? `: ${saved.slice(0, 4).join(", ")}${saved.length > 4 ? "…" : ""}` : ""}.${failed.length ? ` ${failed.length} failed: ${failed.slice(0, 3).join("; ")}` : ""}`,
         tone: failed.length ? "crit" : "ok",
       });
     },
   }));
 
-  const useSample = () => check({ name: "sample-row.csv", size: 0, text: buildCsv(CSV_COLUMNS, TEMPLATE_DEMO_ROWS) });
+  const template = () => buildCsv(DESIGN_COLUMNS, [...DESIGN_TEMPLATE_ROWS, ...designGuideRows()]);
 
   return (
     <>
       <FormSection title="Choose File"
-        note="Header row must match the export. Use | between multiple values, and MTO for unlimited stock. LXRTS designs need a Shopify ID and sizes, so add those with Add Product." />
+        note="One row per colour of a design. Values must match the design form's lists exactly; nothing is created or guessed. The template ends with a short guide (lines starting with #), ignored on upload." />
       <PField label="CSV File"
         actions={(
           <>
-            <button type="button" className="sr-linkbtn" onClick={useSample}>Use Sample Row</button>
-            <button type="button" className="sr-linkbtn" onClick={() => downloadCsv("stock-room-products-template.csv", buildCsv(CSV_COLUMNS, TEMPLATE_DEMO_ROWS))}>Download Template</button>
+            <button type="button" className="sr-linkbtn" onClick={() => check({ name: "example.csv", size: 0, text: template() })}>Try the Example</button>
+            <button type="button" className="sr-linkbtn" onClick={() => downloadCsv("designs-template.csv", template())}>Download Template</button>
           </>
         )}
-        help="Leave sku_id empty to number new designs automatically.">
+        help="New designs only, numbered automatically. Saved as drafts unless on_sale is yes. Change an existing design in its form.">
         <DropZone file={file} rows={checked ? checked.length : null} onFile={check} onClear={() => { setFile(null); setChecked(null); setError(""); }} />
       </PField>
       {checking && <p className="sr-help">Checking the file…</p>}
       {checked && (
-        <PField label="Preview" actions={<span className="sr-help" style={{ marginTop: 0 }}>{valid.length} of {checked.length} rows will import</span>}>
+        <PField label="Preview" actions={<span className="sr-help" style={{ marginTop: 0 }}>{valid.length} of {checked.length} designs will import</span>}>
           <div className="sr-grid-scroll" style={{ maxHeight: 420, overflowY: "auto" }}>
             <table className="sr-grid-table">
-              <thead><tr><th>Row</th><th>Design</th><th>Type</th><th>Sizes</th><th className="n">Price</th><th className="n">Stock</th><th>Status</th></tr></thead>
+              <thead><tr><th>Rows</th><th>Design</th><th>Colours</th><th>Combinations</th><th>Sizes</th><th className="n">From</th><th>Status</th></tr></thead>
               <tbody>
-                {checked.map((r) => (
-                  <tr key={r.line} className={r.errors.length ? "is-off" : undefined}>
-                    <td className="sr-g-size">{r.line}</td>
-                    <td>{r.normalized?.name || r.raw.name || <span className="sr-muted">no name</span>}</td>
-                    <td>{r.normalized ? (r.normalized.is_custom_piece ? "Custom Piece" : "Made to Order") : "—"}</td>
-                    <td>{r.normalized?.available_size?.join(" ") || "—"}</td>
-                    <td className="n">{r.normalized?.base_price ?? r.raw.base_price ?? "—"}</td>
-                    <td className="n">{r.normalized ? (r.normalized.inventory === 9999 ? "MTO" : formatUnits(r.normalized.inventory)) : (r.raw.inventory || "—")}</td>
-                    <td>
-                      {r.errors.length
-                        ? <Badge tone="crit">{r.errors[0]}</Badge>
-                        : <Badge tone={r.renamed ? "low" : "ok"}>{r.renamed ? "Renamed for store" : "Ready"}</Badge>}
+                {checked.map((d) => (
+                  <tr key={d.key} className={d.errors.length ? "is-off" : undefined}>
+                    <td className="sr-g-size">{d.rows.length > 1 ? `${d.rows[0]}–${d.rows[d.rows.length - 1]}` : d.rows[0]}</td>
+                    <td>{d.name || <span className="sr-muted">no name</span>}{d.onSale ? " · on sale" : " · draft"}</td>
+                    <td>{d.draft?.colours.map((c) => c.colour).join(", ") || "—"}</td>
+                    <td>{d.draft ? `${d.combos} on` : "—"}</td>
+                    <td>{d.draft?.sizes.join(" ") || "—"}</td>
+                    <td className="n">{d.draft && Number(d.draft.basePrice) > 0 ? formatInr(d.draft.basePrice) : "—"}</td>
+                    <td style={{ whiteSpace: "normal" }}>
+                      {d.errors.length
+                        ? <><Badge tone="crit">{d.errors.length} to fix</Badge> <span className="sr-help" style={{ display: "block" }}>{d.errors.join(" · ")}</span></>
+                        : <><Badge tone="ok">Ready</Badge>{d.notes.length > 0 && <span className="sr-help" style={{ display: "block" }}>{d.notes.join(" · ")}</span>}</>}
                     </td>
                   </tr>
                 ))}
@@ -139,11 +130,19 @@ function OpeningImport({ view, onDone, setError, setSubmit }) {
   const [file, setFile] = useState(null);
   const [checked, setChecked] = useState(null);
 
+  // A design's combinations can share the design's SKU: then the design column (as in the template) tells them apart.
   const bySku = useMemo(() => {
     const map = {};
-    view.tracked.forEach((r) => { if (r.product.sku_id) map[String(r.product.sku_id).trim().toUpperCase()] = r; });
+    view.tracked.forEach((r) => { if (r.product.sku_id) (map[String(r.product.sku_id).trim().toUpperCase()] || (map[String(r.product.sku_id).trim().toUpperCase()] = [])).push(r); });
     return map;
   }, [view.tracked]);
+  const findRow = (raw) => {
+    const list = bySku[String(raw.sku_id || "").trim().toUpperCase()] || [];
+    if (list.length <= 1) return { row: list[0] || null };
+    const name = String(raw.design || "").trim().toLowerCase();
+    const hit = list.find((r) => r.product.name.trim().toLowerCase() === name);
+    return hit ? { row: hit } : { row: null, shared: list.length };
+  };
   const locationByName = useMemo(() => {
     const map = {};
     ledger.locations.forEach((l) => { map[l.name.trim().toLowerCase()] = l; });
@@ -178,11 +177,11 @@ function OpeningImport({ view, onDone, setError, setSubmit }) {
         .filter((raw) => String(raw.location || "").trim() || String(raw.units || "").trim())
         .map((raw, i) => {
           const errors = [];
-          const row = bySku[String(raw.sku_id || "").trim().toUpperCase()];
+          const { row, shared } = findRow(raw);
           const location = locationByName[String(raw.location || "").trim().toLowerCase()];
           const units = Number(String(raw.units || "").trim());
           let size = String(raw.size || "").trim();
-          if (!row) errors.push(`SKU ${raw.sku_id || "(empty)"} is not a tracked design.`);
+          if (!row) errors.push(shared ? `SKU ${raw.sku_id} belongs to ${shared} combinations: keep the design column exactly as in the template.` : `SKU ${raw.sku_id || "(empty)"} is not a tracked design.`);
           if (!location) errors.push(`No location called "${raw.location || ""}".`);
           if (!Number.isInteger(units) || units <= 0) errors.push("Units must be a whole number above zero.");
           let key = null;
@@ -285,7 +284,7 @@ function OpeningImport({ view, onDone, setError, setSubmit }) {
   );
 }
 
-export default function ProductImport({ mode: initialMode = "products", view, onClose, onDone }) {
+export default function ProductImport({ mode: initialMode = "products", view, user, onClose, onDone }) {
   const [mode, setMode] = useState(initialMode);
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -320,24 +319,24 @@ export default function ProductImport({ mode: initialMode = "products", view, on
   const switchMode = (next) => {
     setMode(next);
     setError("");
-    submitRef.current = { label: next === "products" ? "Import Valid Rows" : "Place Stock", disabled: true, run: null };
+    submitRef.current = { label: next === "products" ? "Import Designs" : "Place Stock", disabled: true, run: null };
   };
 
   return (
-    <FormModal title={mode === "products" ? "Import Products" : "Import Opening Stock"} submitInHead width={1280}
+    <FormModal title={mode === "products" ? "Import Designs" : "Import Opening Stock"} submitInHead width={1280}
       sub={mode === "products"
-        ? "Every row is checked before anything is written. Nothing imports until the whole file has been read."
+        ? "Every row is checked before anything is written. A design with a mistake is skipped; the others import."
         : "Place unassigned stock into locations in bulk. Every row is checked first."}
       onClose={onClose} onSubmit={run} submitLabel={submitRef.current.label}
       disabled={submitRef.current.disabled} submitting={submitting} error={error}>
       {ledgerReady && (
         <div style={{ marginBottom: 18 }}>
           <Seg label="What to import" value={mode} onChange={switchMode}
-            options={[{ value: "products", label: "New Products" }, { value: "opening", label: "Opening Stock by Location" }]} />
+            options={[{ value: "products", label: "New Designs" }, { value: "opening", label: "Opening Stock by Location" }]} />
         </div>
       )}
       {mode === "products"
-        ? <ProductsImport key="products" onDone={onDone} setError={setError} setSubmit={setSubmit} />
+        ? <DesignsImport key="products" view={view} user={user} onDone={onDone} setError={setError} setSubmit={setSubmit} />
         : <OpeningImport key="opening" view={view} onDone={onDone} setError={setError} setSubmit={setSubmit} />}
     </FormModal>
   );

@@ -55,14 +55,36 @@ test("Stock: Designs shows one row per design; All combinations shows each", () 
   expect(screen.getByText("Old Kurta")).toBeInTheDocument();
 });
 
-test("Products: Designs opens the design form; All combinations lists each combination", () => {
+test("Products: a design opens its overview; All combinations lists each combination", () => {
   const view = makeView();
-  const openDesign = jest.fn();
+  const openDesignView = jest.fn();
   const openProduct = jest.fn();
-  render(<ProductsScreen view={view} openDesign={openDesign} openProduct={openProduct} canEditProducts={false} openEditor={() => {}} openImport={() => {}} />);
+  render(<ProductsScreen view={view} openDesign={() => {}} openDesignView={openDesignView} openProduct={openProduct} canEditProducts={false} openImport={() => {}} />);
   fireEvent.click(screen.getByText("Raha"));
-  expect(openDesign).toHaveBeenCalledWith("d1");
+  expect(openDesignView).toHaveBeenCalledWith("d1");
   fireEvent.click(screen.getByRole("button", { name: "All combinations" }));
   fireEvent.click(screen.getByText("Raha - Green, Kurta, Palazzo, Without Dupatta"));
   expect(openProduct).toHaveBeenCalledWith("d1~v2");
+});
+
+test("Design overview: totals, colours, combinations and actions on the chosen combination", () => {
+  // eslint-disable-next-line global-require
+  const DesignDetail = require("./DesignDetail").default;
+  const view = makeView();
+  const group = view.rowsGrouped.find((r) => r.isDesignGroup);
+  const openAction = jest.fn();
+  const openProduct = jest.fn();
+  const openEditor = jest.fn();
+  render(<DesignDetail group={group} view={view} onClose={() => {}} openAction={openAction} openProduct={openProduct}
+    openEditor={openEditor} openLabels={() => {}} canWrite canEditProducts />);
+  expect(screen.getByText("1 colour · 2 combinations")).toBeInTheDocument();
+  expect(screen.getByText("in 2 of 2 combinations")).toBeInTheDocument();
+  // every action is there; the form lists only this design's combinations (designId)
+  ["Print labels", "Recount", "Transfer", "Mark sold"].forEach((name) => expect(screen.getByRole("button", { name })).toBeInTheDocument());
+  fireEvent.click(screen.getByRole("button", { name: /Receive/ }));
+  expect(openAction).toHaveBeenCalledWith("receive", expect.objectContaining({ designId: "d1" }));
+  fireEvent.click(screen.getByRole("button", { name: /Edit design/ }));
+  expect(openEditor).toHaveBeenCalledWith("d1");
+  fireEvent.click(screen.getByText("Green, Kurta, Palazzo, Light Dupatta"));
+  expect(openProduct).toHaveBeenCalledWith("d1~v1");
 });

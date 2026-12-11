@@ -1,8 +1,11 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   Topline, SearchField, FilterButton, FilterDrawer, Facet, ActiveFilters, ProductCell, StockBadge, usePaged, SizeSummary,
-  Icon, SearchSelect, FormModal, Seg,
+  Icon, SearchSelect, FormModal, Seg, Modal,
 } from "./StockRoomUi";
+import { AdvanceSettingsCard } from "./DesignsScreen";
+import { listDraftDesigns, loadDesignsForExport } from "../../utils/catalogue/designData";
+import { DESIGN_COLUMNS, COMBINATION_COLUMNS, designExportRows, combinationExportRows } from "./designCsv";
 import { FormSection, PField, FieldRow, Combo } from "./ProductFormUi";
 import { formatUnits, formatInr, sizeLabel, SIZE_SCALE, CUSTOM_SIZE, TYPE_LABELS, TYPE_LXRTS, TYPE_CUSTOM, TYPE_MTO, collectionLabel, isDesignRow, comboLabel } from "./stockRoomModel";
 import { loadProductsForExport } from "./stockRoomData";
@@ -103,32 +106,52 @@ function ExportProductsForm({ view, onClose, onDone }) {
   const [colour, setColour] = useState("");
   const [size, setSize] = useState("");
   const [stock, setStock] = useState("");
+  // Which file (11 Dec 2026): designs (re-importable), combinations (for stock orders) or the old catalogue.
+  const [file, setFile] = useState("designs");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
 
-  const colours = useMemo(() => Array.from(new Set(view.rows.map((r) => (r.product.default_color || "").trim()).filter(Boolean))).sort(), [view.rows]);
+  const colourOf = (r) => (r.product.design_colour || r.product.default_color || "").trim();
+  const colours = useMemo(() => Array.from(new Set(view.rows.map(colourOf).filter(Boolean))).sort(), [view.rows]);
 
-  const matches = useMemo(() => view.rows.filter((r) => {
+  const matches = useMemo(() => view.rows.filter((r) => (file === "old" ? !isDesignRow(r) : isDesignRow(r))).filter((r) => {
     if (collection && !(ledger?.collectionsByProduct?.[r.id] || []).includes(collection)) return false;
     if (year && !inCollectionYear(ledger, r.id, year)) return false;
     if (type && r.type !== type) return false;
-    if (colour && (r.product.default_color || "").trim() !== colour) return false;
+    if (colour && colourOf(r) !== colour) return false;
     if (size && !r.stock.sizes.some((s) => sizeLabel(s) === size)) return false;
     if (stock === "held" && !(r.stock.tracked && !r.stock.unlimited && r.stock.total > 0)) return false;
     if (stock === "mto" && r.type !== TYPE_MTO) return false;
     if (["ok", "low", "out"].includes(stock) && r.status !== stock) return false;
     return true;
-  }), [view.rows, ledger, collection, year, type, colour, size, stock]);
+  }), [view.rows, ledger, collection, year, type, colour, size, stock, file]);
+  const designIds = useMemo(() => [...new Set(matches.map((r) => r.product.design_product_id).filter(Boolean))], [matches]);
+  const count = file === "designs" ? designIds.length : matches.length;
+  const noun = file === "designs" ? "design" : file === "combinations" ? "combination" : "product";
+  const stamp = new Date().toISOString().slice(0, 10);
 
   const yearOptions = collectionYearOptions(ledger);
 
   const submit = async () => {
-    if (!matches.length) { setError("No design matches those filters — widen one of them."); return; }
+    if (!matches.length) { setError("Nothing matches those filters — widen one of them."); return; }
     setSubmitting(true);
     setError("");
     try {
-      const n = await downloadProductsCsv(view, matches);
-      onDone(`${formatUnits(n)} design${n === 1 ? "" : "s"} exported.`);
+      let n;
+      if (file === "old") {
+        n = await downloadProductsCsv(view, matches);
+      } else if (file === "combinations") {
+        const rows = combinationExportRows(matches);
+        downloadCsv(`combinations-${stamp}.csv`, buildCsv(COMBINATION_COLUMNS, rows));
+        n = rows.length;
+      } else {
+        const designs = await loadDesignsForExport(designIds);
+        const named = designs.map((d) => ({ ...d, collections: collectionsOf(ledger, d.product.id).map((c) => c.name) }))
+          .sort((a, b) => a.product.name.localeCompare(b.product.name));
+        downloadCsv(`designs-${stamp}.csv`, buildCsv(DESIGN_COLUMNS, designExportRows(named)));
+        n = named.length;
+      }
+      onDone(`${formatUnits(n)} ${noun}${n === 1 ? "" : "s"} exported.`);
     } catch (e) {
       setError(e.message);
       setSubmitting(false);
@@ -136,9 +159,22 @@ function ExportProductsForm({ view, onClose, onDone }) {
   };
 
   return (
-    <FormModal title="Export Products" sub="Choose what to include. The file uses the same columns the importer expects."
+    <FormModal title="Export Products" sub="Choose the file and what to include."
       onClose={onClose} onSubmit={submit} submitLabel="Download CSV" submitting={submitting} error={error} width={940} submitInHead>
-      <FormSection title="Filters" note="Leave everything on All to export the whole catalogue." />
+      <FormSection title="File" />
+      <div style={{ marginBottom: 6 }}>
+        <Seg label="File" value={file} onChange={setFile} options={[
+          { value: "designs", label: "Designs" },
+          { value: "combinations", label: "Combinations" },
+          { value: "old", label: "Old products" },
+        ]} />
+      </div>
+      <p className="sr-help" style={{ marginBottom: 16 }}>
+        {file === "designs" && "One row per design colour, in the columns the designs import reads (sizes, options, switched-off combinations, price rules)."}
+        {file === "combinations" && "One row per design combination: its SKU, colour, top, bottom, dupatta type and extra (the values a bulk stock order names it by), sizes and stock on hand."}
+        {file === "old" && "The old catalogue (products not yet moved to designs), in the old Add Product columns."}
+      </p>
+      <FormSection title="Filters" note="Leave everything on All to export everything." />
       <FieldRow>
         <PField label="Collection" htmlFor="ex-col">
           <Combo id="ex-col" value={collection} onChange={setCollection}
@@ -170,7 +206,7 @@ function ExportProductsForm({ view, onClose, onDone }) {
         </PField>
         <div />
       </FieldRow>
-      <PField label="Matching Designs" actions={<span className="sr-help" style={{ marginTop: 0 }}>{formatUnits(matches.length)} of {formatUnits(view.rows.length)} designs · {CSV_COLUMNS.length + 3} columns</span>}>
+      <PField label="Matching" actions={<span className="sr-help" style={{ marginTop: 0 }}>{formatUnits(count)} {noun}{count === 1 ? "" : "s"}{file === "designs" ? ` (${formatUnits(matches.length)} combinations)` : ""}</span>}>
         {matches.length ? (
           <div className="sr-grid-scroll">
             <table className="sr-grid-table">
@@ -189,14 +225,18 @@ function ExportProductsForm({ view, onClose, onDone }) {
             </table>
           </div>
         ) : <div className="sr-form-err">Nothing matches those filters.</div>}
-        {matches.length > 12 && <div className="sr-help">Showing the first 12 · all {formatUnits(matches.length)} will be exported.</div>}
+        {matches.length > 12 && <div className="sr-help">Showing the first 12 rows · all {formatUnits(count)} {noun}s will be exported.</div>}
       </PField>
     </FormModal>
   );
 }
 
-export default function ProductsScreen({ view, openProduct, openDesign, canEditProducts, openEditor, openImport, onBulkDone }) {
+export default function ProductsScreen({ view, openProduct, openDesign, openDesignView, canEditProducts, openImport, onBulkDone, user }) {
   const [show, setShow] = useState("designs");
+  const [advance, setAdvance] = useState(false);
+  // Draft designs are not in the live catalogue (not on the order form yet): listed here so they can be finished.
+  const [drafts, setDrafts] = useState([]);
+  useEffect(() => { let off = false; listDraftDesigns().then((d) => { if (!off) setDrafts(d); }); return () => { off = true; }; }, [view]);
   const [bulkNoDiscount, setBulkNoDiscount] = useState(false);
   const ledger = view.ledger;
   const [search, setSearch] = useState("");
@@ -276,7 +316,8 @@ export default function ProductsScreen({ view, openProduct, openDesign, canEditP
           <>
             <button type="button" className="sr-btn" onClick={() => openImport("products")}><Icon name="upload" width={1.7} />Import CSV</button>
             <button type="button" className="sr-btn" onClick={() => setBulkNoDiscount(true)}>No-discount amounts</button>
-            <button type="button" className="sr-btn sr-btn-primary" onClick={() => openEditor(null)}><Icon name="plus" width={2} />Add product</button>
+            <button type="button" className="sr-btn" onClick={() => setAdvance(true)}>Advance setting</button>
+            <button type="button" className="sr-btn sr-btn-primary" onClick={() => openDesign(null)}><Icon name="plus" width={2} />Add product</button>
           </>
         )}
       </Topline>
@@ -306,6 +347,18 @@ export default function ProductsScreen({ view, openProduct, openDesign, canEditP
             { key: "dupatta", label: "Dupatta", value: dupatta, display: dupatta === "yes" ? "Yes" : "No", onClear: () => setDupatta("") },
             { key: "data", label: "Data", value: dataState, display: DATA_STATES.find((d) => d.value === dataState)?.label, onClear: () => setDataState("") },
           ]} />
+          {show === "designs" && drafts.length > 0 && (
+            <p className="sr-callout is-info" style={{ margin: "0 0 12px" }}>
+              <span style={{ flex: 1 }}>
+                <b>{drafts.length} draft design{drafts.length === 1 ? "" : "s"}</b>, not on the order form yet:{" "}
+                {drafts.map((d, i) => (
+                  <React.Fragment key={d.id}>{i > 0 && ", "}
+                    <button type="button" className="sr-linkbtn" onClick={() => openDesign(d.id)}>{d.name}</button>
+                  </React.Fragment>
+                ))}. Open one and switch on "On sale" to offer it.
+              </span>
+            </p>
+          )}
           <div className="sr-scroller">
             <table className="sr-table sr-rtable" style={{ "--sr-table-min": "1000px" }}>
               <thead>
@@ -321,7 +374,7 @@ export default function ProductsScreen({ view, openProduct, openDesign, canEditP
                     : r.type === TYPE_LXRTS
                       ? <span title={sid || "No Shopify ID"}>LXRTS{!sid && <span className="sr-muted"> · no Shopify ID</span>}</span>
                       : TYPE_LABELS[r.type];
-                  const open = () => (r.isDesignGroup && openDesign ? openDesign(r.id) : openProduct(r.id));
+                  const open = () => (r.isDesignGroup && openDesignView ? openDesignView(r.id) : openProduct(r.id));
                   const cellProduct = isDesignRow(r) ? { ...p, name: `${p.design_name || ""} - ${comboLabel(r)}` } : p;
                   return (
                     <tr key={r.id} className="is-link" onClick={open}>
@@ -329,7 +382,7 @@ export default function ProductsScreen({ view, openProduct, openDesign, canEditP
                       <td data-label="Type">{typeCell}</td>
                       <td data-label="Store" className="is-optional">{(p.store_category || "").trim() || "All Stores"}</td>
                       <td data-label="On hand" className="n">{!r.stock.tracked ? "—" : r.stock.unlimited ? "Unlimited" : formatUnits(r.stock.total)}</td>
-                      <td data-label="Sizes" className="is-wide"><SizeSummary sizes={r.stock.sizes} stock={r.type === TYPE_LXRTS ? r.stock : null} /></td>
+                      <td data-label="Sizes" className="is-wide"><SizeSummary sizes={r.stock.sizes} stock={isDesign(r) ? (r.stock.total > 0 ? r.stock : null) : r.type === TYPE_LXRTS ? r.stock : null} /></td>
                       <td data-label="Sold 90d" className="n">{formatUnits(r.sold90)}</td>
                       <td data-label="Price" className="n is-optional">{r.price ? formatInr(r.price) : "—"}</td>
                       <td data-label="Status"><StockBadge status={r.status} /></td>
@@ -371,6 +424,11 @@ export default function ProductsScreen({ view, openProduct, openDesign, canEditP
           )}
           {yearOptions.length > 0 && <Facet label="Collection year" options={yearOptions} value={collectionYear} onChange={setCollectionYear} />}
         </FilterDrawer>
+      )}
+      {advance && (
+        <Modal title="Minimum advance" onClose={() => setAdvance(false)}>
+          <AdvanceSettingsCard user={user} canSave={canEditProducts} />
+        </Modal>
       )}
       {bulkNoDiscount && (
         <NoDiscountBulk view={view} onClose={() => setBulkNoDiscount(false)}

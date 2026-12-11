@@ -63,7 +63,7 @@ function FactsPivot({ facts, rowsBy, locationOrder }) {
 
 // openLabels: Stock Room only — print piece labels (Release 35).
 // piece: a scanned label (SA dashboard, Release 35) — shown above the details.
-export default function ProductDetail({ row, view, warehousesById, salesDays = 90, onClose, openAction, canWrite, canEditProducts, openEditor, openLabels, piece }) {
+export default function ProductDetail({ row, view, warehousesById, salesDays = 90, onClose, openAction, canWrite, canEditProducts, openEditor, openLabels, openDesignView, piece }) {
   const p = row.product;
   const ledger = view.ledger;
   // Price / no-discount amount history (Release 39).
@@ -179,17 +179,25 @@ export default function ProductDetail({ row, view, warehousesById, salesDays = 9
                   lines: [{ ...product, size: row.type === TYPE_CUSTOM ? (row.stock.sizes[0] || "") : (sortSizes(Object.keys(placement.unassignedBySize))[0] || ""), qty: 1 }],
                 })}>Place</button>
               )}
-              {locationRows.length > 0 && (
+              {locationRows.length > 0 ? (
                 <>
                   <button type="button" className="sr-btn" onClick={() => openAction("transfer", { fromId: locationRows[0].l.id, lines: [{ ...product, size: sortSizes(Object.keys(locationRows[0].bySize))[0], qty: 1 }] })}>Transfer</button>
                   <button type="button" className="sr-btn" onClick={() => openAction("sell", { locationId: locationRows[0].l.id, lines: [{ ...product, size: sortSizes(Object.keys(locationRows[0].bySize))[0], qty: 1 }] })}>Mark sold</button>
+                </>
+              ) : (
+                <>
+                  <button type="button" className="sr-btn" disabled title="Nothing of this in a location yet">Transfer</button>
+                  <button type="button" className="sr-btn" disabled title="Nothing of this in a location yet">Mark sold</button>
                 </>
               )}
               <button type="button" className="sr-btn" onClick={() => openAction("adjust", { locationId: "", lines: [{ ...product, size: row.type === TYPE_CUSTOM ? "" : (row.stock.sizes.find((s) => !row.stock.invalidSizes.includes(s)) || "") }] })}>Recount</button>
             </>
           )}
+          {p.design_combo && openDesignView && (
+            <button type="button" className="sr-btn" onClick={() => openDesignView(p.design_product_id)}>Design overview</button>
+          )}
           {canEditProducts && (
-            <button type="button" className="sr-btn" onClick={() => openEditor(row.id)}><Icon name="edit" width={1.7} />Edit product</button>
+            <button type="button" className="sr-btn" onClick={() => openEditor(row.id)}><Icon name="edit" width={1.7} />{p.design_combo ? "Edit design" : "Edit product"}</button>
           )}
         </div>
       )}

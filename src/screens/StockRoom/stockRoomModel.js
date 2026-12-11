@@ -745,7 +745,7 @@ export function groupDesignRows(rows, designNames = {}) {
       const name = designNames[id] || r.product.design_name || String(r.product.name || "").split(" - ")[0];
       g = groups[id] = {
         id, isDesignGroup: true, type: r.type, combos: [],
-        product: { ...r.product, id, name, design_combo: false, design_group: true, sku_id: r.product.design_sku || r.product.sku_id },
+        product: { ...r.product, id, name, design_combo: false, design_group: true, sku_id: r.product.design_sku || r.product.sku_id, image_url: r.product.design_image || r.product.image_url },
         stock: { type: r.type, tracked: true, unlimited: false, total: 0, bySize: {}, sizes: [], invalidSizes: [] },
         sold90: 0, value: 0, price: r.price,
       };
