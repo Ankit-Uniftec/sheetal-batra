@@ -18,7 +18,16 @@ import { readShopifyProduct, refreshShopifyColour, shopifyNumber } from "../../u
 
 const short = (gid) => shopifyNumber(gid) || "";
 
+// 7XL and 8XL both read "Custom" elsewhere; here they are separate sizes, so a label that two sizes share shows the size itself.
+const labelFor = (sizes) => {
+  const n = {};
+  sizes.forEach((s) => { n[sizeLabel(s)] = (n[sizeLabel(s)] || 0) + 1; });
+  return (s) => (n[sizeLabel(s)] > 1 ? s : sizeLabel(s));
+};
+const sameSize = (a, b) => String(a || "").trim().toLowerCase() === String(b || "").trim().toLowerCase();
+
 function ColourLinker({ colour, sizes, canSave, onSaved }) {
+  const showSize = useMemo(() => labelFor(sizes), [sizes]);
   const [productId, setProductId] = useState(short(colour.shopifyLink?.shopify_product_id));
   const [reading, setReading] = useState(false);
   const [shop, setShop] = useState(null); // { product, variants }
@@ -29,7 +38,7 @@ function ColourLinker({ colour, sizes, canSave, onSaved }) {
 
   // Current links, so an unchanged colour shows what is stored without reading Shopify.
   const stored = useMemo(() => colour.combos.flatMap((c) => sizes.map((size) => {
-    const row = c.sizes.find((r) => sizeLabel(r.size) === sizeLabel(size));
+    const row = c.sizes.find((r) => sameSize(r.size, size)) || c.sizes.find((r) => sizeLabel(r.size) === sizeLabel(size) && !sizes.some((x) => sameSize(x, r.size)));
     return { variationId: c.id, size, variantId: row?.link || "", count: row ? Number(row.inventory) || 0 : 0, synced: row?.last_synced_at || null };
   })), [colour, sizes]);
 
@@ -60,7 +69,7 @@ function ColourLinker({ colour, sizes, canSave, onSaved }) {
     if (dup.size) { setError("One Shopify variant is picked for two sizes. Each Shopify variant can count one size only."); return; }
     setSaving(true);
     try {
-      const res = await saveDesignShopify(colour.id, shopifyNumber(shop.product.id), rows, variantsById);
+      const res = await saveDesignShopify(colour.id, shopifyNumber(shop.product.id), rows, variantsById, colour);
       let text = `Saved: ${formatUnits(res.linked)} size${res.linked === 1 ? "" : "s"} linked to Shopify.`;
       if (res.colour_link) {
         const c = await refreshShopifyColour(res.colour_link);
@@ -78,7 +87,8 @@ function ColourLinker({ colour, sizes, canSave, onSaved }) {
   const unlink = async () => {
     setError(""); setNote(""); setSaving(true);
     try {
-      await saveDesignShopify(colour.id, "", stored.map((s) => ({ ...s, variantId: "" })));
+      const shared = new Set(colour.combos.filter((c) => c.template).map((c) => c.id));
+      await saveDesignShopify(colour.id, "", stored.filter((s) => !shared.has(s.variationId)).map((s) => ({ ...s, variantId: "" })));
       setShop(null); setRows(null); setProductId("");
       setNote("Shopify link removed. Ready counts stay as they are; Shopify no longer changes them.");
       onSaved();
@@ -126,7 +136,7 @@ function ColourLinker({ colour, sizes, canSave, onSaved }) {
                   return (
                     <tr key={`${r.variationId}|${r.size}`} style={r.why || dup.has(r.variantId) ? { background: "rgba(213,184,90,.12)" } : undefined}>
                       <td>{comboName(r.variationId)}</td>
-                      <td className="sr-g-size">{sizeLabel(r.size)}</td>
+                      <td className="sr-g-size">{showSize(r.size)}</td>
                       <td>
                         <select className="sr-input" value={r.variantId} onChange={(e) => setPick(i, e.target.value)} aria-label={`Shopify variant for ${comboName(r.variationId)} ${r.size}`}>
                           <option value="">Not on Shopify (made to order)</option>
@@ -155,7 +165,7 @@ function ColourLinker({ colour, sizes, canSave, onSaved }) {
       {!shop && colour.combos.length > 0 && (
         <div className="sr-grid-scroll" style={{ marginTop: 8 }}>
           <table className="sr-grid-table">
-            <thead><tr><th>Combination</th>{sizes.map((s) => <th key={s} className="n">{sizeLabel(s)}</th>)}<th className="n">Total</th></tr></thead>
+            <thead><tr><th>Combination</th>{sizes.map((s) => <th key={s} className="n">{showSize(s)}</th>)}<th className="n">Total</th></tr></thead>
             <tbody>
               {colour.combos.map((c) => {
                 const cells = stored.filter((x) => x.variationId === c.id);
