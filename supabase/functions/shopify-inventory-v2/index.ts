@@ -113,10 +113,10 @@ const LEVEL_FIELDS = LOCATION_ID
   : `inventoryLevels(first: 3) { nodes { location { id } quantities(names: ["available"]) { name quantity } } }`;
 
 const VARIANT_QUERY = `query variantStock($id: ID!) {
-  productVariant(id: $id) { id inventoryItem { id ${LEVEL_FIELDS} } }
+  productVariant(id: $id) { id inventoryItem { id tracked ${LEVEL_FIELDS} } }
 }`;
 
-const VARIANT_FIELDS = `id price selectedOptions { name value } inventoryItem { id ${LEVEL_FIELDS} }`;
+const VARIANT_FIELDS = `id price selectedOptions { name value } inventoryItem { id tracked ${LEVEL_FIELDS} }`;
 
 const PRODUCTS_QUERY = `query productsStock($ids: [ID!]!) {
   nodes(ids: $ids) {
@@ -173,6 +173,7 @@ async function readVariant(variantGid: string) {
   if (r.errors?.length) throw new Error(r.errors[0]?.message || "Shopify read failed");
   const item = r.data?.productVariant?.inventoryItem;
   if (!item?.id) throw new Error("Shopify has no inventory item for this size.");
+  if (item.tracked === false) throw new Error("Shopify does not track stock for this size (made to order): nothing to change.");
   const picked = pickLevel(LOCATION_ID, item.inventoryLevel, item.inventoryLevels?.nodes);
   if ("error" in picked) throw new Error(picked.error);
   return { inventoryItemId: item.id as string, locationId: picked.locationId, available: picked.available };

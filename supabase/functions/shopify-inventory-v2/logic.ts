@@ -121,7 +121,11 @@ export function readingsFromProduct(product: any, configuredLocation: string) {
     const size = sizeOf(v);
     if (!size || size.toLowerCase().includes("custom")) continue;
     const item = v.inventoryItem || {};
-    const picked = pickLevel(configuredLocation, item.inventoryLevel, item.inventoryLevels?.nodes);
+    // A size Shopify does not track (made to order) still keeps an old stored number, e.g. 100:
+    // it is not stock, so it is never copied into the app (11 Dec 2026, Aashina).
+    const picked = item.tracked === false
+      ? { error: "not tracked on Shopify (made to order): not stock" }
+      : pickLevel(configuredLocation, item.inventoryLevel, item.inventoryLevels?.nodes);
     const price = Number.parseFloat(v.price);
     out.push({
       variantId: v.id,
