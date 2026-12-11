@@ -312,3 +312,59 @@ describe("the file as a whole", () => {
     expect(counts).toMatchObject({ rows: 3, orders: 1, lines: 2, units: 4, failedRows: 1, failedOrders: 1 });
   });
 });
+
+// ---- new designs (11 Dec 2026) ----
+describe("design combinations", () => {
+  const design = (over) => ({
+    product: {
+      name: "Aabish - Kurta, Dhoti", sku_id: "SKU-4138", design_combo: true, design_product_id: "d1", design_name: "Aabish", design_sku: "SKU-4138",
+      design_colour: "", design_colours: ["Ivory", "Gold"], available_size: ["S", "M"], top_options: ["Kurta"], bottom_options: ["Dhoti", "Salwar"],
+      sync_enabled: false, ...over,
+    },
+  });
+  const combos = [
+    design({ id: "d1~v1", variation_id: "v1", name: "Aabish - Kurta, Dhoti, Without Dupatta", combo: { top: "Kurta", bottom: "Dhoti", dupatta: "Without Dupatta", extra: "", sku: "", active: true } }),
+    design({ id: "d1~v2", variation_id: "v2", name: "Aabish - Kurta, Dhoti, Light Dupatta", combo: { top: "Kurta", bottom: "Dhoti", dupatta: "Light Dupatta", extra: "", sku: "", active: true } }),
+    design({ id: "d1~v3", variation_id: "v3", name: "Aabish - Kurta, Salwar (switched off)", combo: { top: "Kurta", bottom: "Salwar", dupatta: "Without Dupatta", extra: "", sku: "", active: false } }),
+    // a one-colour combination with its own SKU, which an old product also still carries
+    design({ id: "d1~v4", variation_id: "v4", name: "Aabish - Gold, Kurta, Salwar, Light Dupatta", design_colour: "Gold", sku_id: "SB-2201",
+      combo: { top: "Kurta", bottom: "Salwar", dupatta: "Light Dupatta", extra: "", sku: "SB-2201", active: true } }),
+  ];
+  const dctx = { ...ctx, rows: [...ctx.rows, ...combos] };
+  const H = [...HEADERS, "dupatta_type", "design_extra"];
+  const drun = (rows) => validateBulkFile({ headers: H, data: rows }, dctx);
+  const drow = (over) => row({ sku_id: "SKU-4138", size: "M", quantity: "1", top: "Kurta", bottom: "Dhoti", ...over });
+
+  it("finds the combination from the design's SKU and the line's values", () => {
+    const { orders, failures } = drun([drow({ dupatta_type: "Light Dupatta", dupatta_color: "Midnight Blue" })]);
+    expect(failures).toEqual([]);
+    const line = toRpcOrders(orders)[0].lines[0];
+    expect(line).toMatchObject({ variation_id: "v2", design_id: "d1", sku_id: "SKU-4138", top: "Kurta", top_color: "Ivory", bottom_color: "Ivory", includes_dupatta: true, dupatta_type: "Light Dupatta" });
+  });
+
+  it("includes_dupatta no picks the combination without a dupatta", () => {
+    const { orders } = drun([drow({ includes_dupatta: "no" })]);
+    expect(orders[0].lines[0]).toMatchObject({ variation_id: "v1", includes_dupatta: false, dupatta_type: null });
+  });
+
+  it("refuses an unlisted or switched-off combination, and a colour the design is not made in", () => {
+    expect(drun([drow({ bottom: "Sharara" })]).failures[0].error).toMatch(/has no listed combination/);
+    expect(drun([drow({ bottom: "Salwar" })]).failures[0].error).toMatch(/is switched off/);
+    expect(drun([drow({ color: "Red" })]).failures[0].error).toMatch(/is not made in "Red"/);
+  });
+
+  it("a combination's own SKU means the combination, even when an old product has it too", () => {
+    const { orders, failures } = drun([row({ sku_id: "SB-2201", color: "", size: "M", dupatta_color: "Midnight Blue" })]);
+    expect(failures).toEqual([]);
+    expect(orders[0].lines[0]).toMatchObject({ variation_id: "v4", color: "Gold", bottom: "Salwar", includes_dupatta: true });
+  });
+
+  it("an own-SKU line must not contradict its combination", () => {
+    expect(drun([row({ sku_id: "SB-2201", color: "Ivory", size: "M" })]).failures[0].error).toMatch(/is the Gold combination/);
+    expect(drun([row({ sku_id: "SB-2201", color: "", top: "Choga", size: "M" })]).failures[0].error).toMatch(/its top is Kurta/);
+  });
+
+  it("dupatta_type and design_extra are refused on an old product", () => {
+    expect(drun([row({ sku_id: "SB-3310", size: "M", dupatta_type: "Light Dupatta" })]).failures[0].error).toMatch(/new designs only/);
+  });
+});

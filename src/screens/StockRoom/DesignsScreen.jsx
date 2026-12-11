@@ -16,7 +16,7 @@ import { loadCatalogueSettings, saveCatalogueSettings } from "../../utils/catalo
 /** Roles that may change the default advance percentages (matches r40_01 is_catalogue_manager). */
 export const SETTINGS_ROLES = ["admin", "gm", "coo", "ceo"];
 
-function AdvanceSettingsCard({ user, canSave }) {
+export function AdvanceSettingsCard({ user, canSave }) {
   const [s, setS] = useState(null);
   const [form, setForm] = useState({ standard: "", custom: "" });
   const [msg, setMsg] = useState(null);

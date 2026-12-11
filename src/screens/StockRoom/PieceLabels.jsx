@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { supabase } from "../../lib/supabaseClient";
 import { FormModal, Field, Seg, Badge } from "./StockRoomUi";
-import { sortSizes, sizeLabel, canonicalSize, TYPE_LXRTS, TYPE_CUSTOM } from "./stockRoomModel";
+import { sortSizes, sizeLabel, canonicalSize, TYPE_LXRTS, TYPE_CUSTOM, comboLabel } from "./stockRoomModel";
 import { loadPieces, pieceLetters } from "../../utils/stockPieces";
 import { openPieceLabels } from "../../utils/pdfLazy";
 
@@ -22,7 +22,8 @@ const STATUS_TONE = { available: "gold", held: "plain", sold: "plain", void: "pl
 const time = (iso) => (iso ? new Date(iso).toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) : "");
 
 // canCancel: Stock Room only (SAs print and reprint, but cannot cancel a label).
-export default function PieceLabels({ row, onClose, notify, canCancel = true }) {
+// combos / onPickCombo: opened from a design's overview, pick which combination to print for.
+export default function PieceLabels({ row, onClose, notify, canCancel = true, combos, onPickCombo }) {
   const p = row.product;
   const sizes = useMemo(() => sortSizes(row.stock.sizes || p.available_size || []).filter((sz) => /^[A-Za-z0-9]+$/.test(sizeLabel(sz))), [row, p]);
   const [colours, setColours] = useState([]);
@@ -122,6 +123,13 @@ export default function PieceLabels({ row, onClose, notify, canCancel = true }) 
   return (
     <FormModal title={`Print labels · ${p.name}`} sub={<span>50 × 50 mm, one label per garment · {combo ? "Design ready piece: scanning holds it and fills this combination and size; the order lowers its stock" : row.type === TYPE_LXRTS ? "LXRTS: scanning holds the piece and lowers Shopify" : row.type === TYPE_CUSTOM ? "Custom piece: scanning holds the piece" : "Made to order: a scan only fills the order form"}</span>}
       onClose={onClose} onSubmit={print} submitLabel={busy ? "Printing…" : `Print ${n > 0 ? n : ""} label${n === 1 ? "" : "s"}`} submitting={busy} error={error} width={760}>
+      {combos && combos.length > 1 && (
+        <Field label="Combination">
+          <select className="sr-input" value={row.id} onChange={(e) => onPickCombo(e.target.value)} aria-label="Combination">
+            {combos.map((c) => <option key={c.id} value={c.id}>{comboLabel(c)}</option>)}
+          </select>
+        </Field>
+      )}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 16 }}>
         <Field label="Colour" hint={p.default_color ? `Design colour: ${p.default_color}` : undefined}>
           <input className="sr-input" list="sr-piece-colours" value={colour} onChange={(e) => setColour(e.target.value)} placeholder="e.g. Red" disabled={combo} />

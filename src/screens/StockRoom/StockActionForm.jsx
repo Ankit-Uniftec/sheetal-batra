@@ -5,7 +5,7 @@ import {
   placeStock, transferStock, sellStock, receiveStock, adjustStock, assignSale, newRequestId,
 } from "./stockRoomData";
 import { settleShopify, pullShopifyStock, SHOPIFY_SYNC_ON, exactTargets } from "./stockRoomShopify";
-import { formatUnits, formatInr, sizeLabel, sortSizes, orderPrefix, formatDay, TYPE_LXRTS, TYPE_CUSTOM } from "./stockRoomModel";
+import { formatUnits, formatInr, sizeLabel, sortSizes, orderPrefix, formatDay, TYPE_LXRTS, TYPE_CUSTOM, comboLabel } from "./stockRoomModel";
 
 // ============================================================
 // Stock Room — one form for every stock action.
@@ -104,7 +104,9 @@ export default function StockActionForm({ mode, initial = {}, view, onClose, onD
   };
 
   const productOptions = useMemo(() => {
-    const rows = view.tracked.filter((r) => !r.stock.unlimited).filter((r) => {
+    // Opened from a design's overview: only that design's combinations (initial.designId).
+    const rows = view.tracked.filter((r) => !r.stock.unlimited)
+      .filter((r) => !initial.designId || r.product.design_product_id === initial.designId).filter((r) => {
       if (mode === "receive" || mode === "adjust") return true;
       if (mode === "assign") return !!ledger.placementById[r.id]?.toAssign;
       const p = ledger.placementById[r.id];
@@ -112,8 +114,8 @@ export default function StockActionForm({ mode, initial = {}, view, onClose, onD
       if (sourceId) return !!ledger.index.byLocation[sourceId]?.[r.id];
       return p.unassigned > 0;
     });
-    return rows.map((r) => ({ value: r.id, label: `${r.product.name} · ${r.product.sku_id || "no SKU"}` }));
-  }, [view.tracked, ledger, mode, sourceId]);
+    return rows.map((r) => ({ value: r.id, label: initial.designId ? `${comboLabel(r)} · ${r.product.sku_id || "no SKU"}` : `${r.product.name} · ${r.product.sku_id || "no SKU"}` }));
+  }, [view.tracked, ledger, mode, sourceId, initial.designId]);
 
   const sizeOptions = (row, source) => {
     if (!row) return [];
@@ -336,7 +338,7 @@ export default function StockActionForm({ mode, initial = {}, view, onClose, onD
         <button type="button" className="sr-rowbtn" onClick={() => setLines((ls) => [...ls, makeLine({ qty: 1 })])}>+ Add line</button>
       </div>
       <table className="sr-plines-table">
-        <thead><tr><th>Design</th><th>Size</th><th className="n">Units</th><th /></tr></thead>
+        <thead><tr><th>{initial.designId ? "Combination" : "Design"}</th><th>Size</th><th className="n">Units</th><th /></tr></thead>
         <tbody>
           {lines.map((line) => {
             const c = lineCheck(line);
@@ -351,7 +353,7 @@ export default function StockActionForm({ mode, initial = {}, view, onClose, onD
             return (
               <tr key={line.key}>
                 <td>
-                  <Combo options={productOptions} value={line.productId} placeholder="Type a design name" ariaLabel="Design"
+                  <Combo options={productOptions} value={line.productId} placeholder={initial.designId ? "Pick the combination" : "Type a design name"} ariaLabel={initial.designId ? "Combination" : "Design"}
                     onChange={(v) => {
                       const r = view.rowsById[v];
                       const first = r ? sizeOptions(r, source).find((s) => mode === "receive" || capacity(r, s.value, source) > 0)?.value ?? sizeOptions(r, source)[0]?.value ?? "" : "";
@@ -453,7 +455,7 @@ export default function StockActionForm({ mode, initial = {}, view, onClose, onD
         <PField label="Location" htmlFor="sa-loc" help={locationId ? null : "Leave on the design total to correct the stock count itself."}>
           {locationCombo("sa-loc", locationId, setLocationId, { allowUnassigned: true, unassignedLabel: "The design's total (all stock)" })}
         </PField>
-        <PField label="Design" htmlFor="sa-design">
+        <PField label={initial.designId ? "Combination" : "Design"} htmlFor="sa-design">
           <Combo id="sa-design" options={productOptions} value={single.productId} placeholder="Type a design name"
             onChange={(v) => { const r = view.rowsById[v]; updateLine(single.key, { productId: v, size: r ? (r.type === TYPE_LXRTS ? r.stock.sizes.find((s) => !r.stock.invalidSizes.includes(s)) || r.stock.sizes[0] || "" : r.stock.sizes[0] || "") : "" }); }} />
         </PField>

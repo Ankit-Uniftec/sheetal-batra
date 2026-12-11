@@ -50,6 +50,10 @@ export function expandDesignCatalogue({ products = [], variants = [], designIds 
   const isDesign = new Set([...(designIds || [])].map(String));
   if (!isDesign.size) return { products, variants };
   const colourName = Object.fromEntries((designColours || []).map((c) => [String(c.id), c.colour]));
+  const colourPhoto = Object.fromEntries((designColours || []).map((c) => [String(c.id), c.image_url]));
+  // Each design's colours (a combination with no colour of its own is made in any of them).
+  const coloursOf = {};
+  (designColours || []).forEach((c) => { if (c.product_id && c.active !== false && clean(c.colour)) (coloursOf[c.product_id] || (coloursOf[c.product_id] = [])).push(clean(c.colour)); });
   // A combination switched off while it still holds ready pieces stays a row
   // (marked switched_off) until they are sold or counted out: otherwise its
   // units would silently drop out of every total.
@@ -87,7 +91,12 @@ export function expandDesignCatalogue({ products = [], variants = [], designIds 
         design_name: p.name,
         design_sku: p.sku_id,
         design_colour: colourName[String(v.colour_id)] || "",
+        design_image: p.image_url,
+        image_url: colourPhoto[String(v.colour_id)] || p.image_url,  // each combination shows its colour's photo
         variation_id: v.id,
+        // the combination itself (bulk files name it by these values)
+        combo: { colour_id: v.colour_id || null, fabric: clean(v.fabric), top: clean(v.top), bottom: clean(v.bottom), dupatta: clean(v.dupatta), extra: clean(v.extra), sku: clean(v.sku), active: v.active !== false },
+        design_colours: coloursOf[p.id] || [],
         sync_enabled: false,          // never pulled from / pushed to Shopify from the Stock Room
         is_custom_piece: false,
         shopify_product_id: null,

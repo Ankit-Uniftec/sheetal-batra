@@ -182,6 +182,8 @@ const GARMENT_CATEGORY = {
     "long choga": "KurtaChogaKaftan",
     "short choga": "KurtaChogaKaftan",
     "chauga": "KurtaChogaKaftan",
+    "long chauga": "KurtaChogaKaftan",
+    "short chauga": "KurtaChogaKaftan",
     "kaftan": "KurtaChogaKaftan",
     "blouse": "Blouse",
     "anarkali": "Anarkali",

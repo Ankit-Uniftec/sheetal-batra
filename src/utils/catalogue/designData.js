@@ -33,7 +33,7 @@ export async function listDesigns() {
     .select("id, sku_id, name, store_category, base_price, image_url, is_draft, is_archived, created_at")
     .eq("is_design", true).order("created_at", { ascending: false })));
   if (!products.length) return [];
-  const colours = await must("colours", supabase.from("design_colours").select("product_id").eq("active", true).in("product_id", products.map((p) => p.id)));
+  const colours = await must("colours", fetchAllRows("design_colours", (q) => q.select("product_id").eq("active", true).in("product_id", products.map((p) => p.id)).order("id")));
   const count = {};
   colours.forEach((c) => { count[c.product_id] = (count[c.product_id] || 0) + 1; });
   return products.map((p) => ({ ...p, colourCount: count[p.id] || 0 }));
@@ -273,11 +273,13 @@ export async function loadDesignsByIds(ids) {
 async function assembleDesigns(products) {
   if (!products?.length) return {};
   const ids = products.map((p) => p.id);
+  // Paged (fetchAllRows): every design together has more than 1000 combinations and size rows, and an
+  // unpaged read stops at 1000 (before 11 Dec 2026 half the designs lost their combinations and ready stock here).
   const [colours, variations, rules, stock] = await Promise.all([
-    must("colours", supabase.from("design_colours").select("*").in("product_id", ids).eq("active", true).order("sort_order")),
-    must("combinations", supabase.from("design_variations").select("*").in("product_id", ids).eq("active", true)),
-    must("price rules", supabase.from("design_price_rules").select("*").in("product_id", ids).eq("active", true)),
-    must("stock", supabase.from("product_variants").select("id, product_id, variation_id, size, inventory, price").in("product_id", ids).not("variation_id", "is", null)),
+    must("colours", fetchAllRows("design_colours", (q) => q.select("*").in("product_id", ids).eq("active", true).order("sort_order").order("id"))),
+    must("combinations", fetchAllRows("design_variations", (q) => q.select("*").in("product_id", ids).eq("active", true).order("id"))),
+    must("price rules", fetchAllRows("design_price_rules", (q) => q.select("*").in("product_id", ids).eq("active", true).order("id"))),
+    must("stock", fetchAllRows("product_variants", (q) => q.select("id, product_id, variation_id, size, inventory, price").in("product_id", ids).not("variation_id", "is", null).order("id"))),
   ]);
   const out = {};
   products.forEach((p) => { out[p.id] = { product: p, colours: [], variations: [], rules: [], stock: [] }; });
@@ -381,4 +383,48 @@ export async function findCustomPieceByCode(code) {
   const { data, error } = await supabase.from("design_custom_pieces").select("*").eq("code", c).maybeSingle();
   if (error) throw new Error(/does not exist|schema cache|42P01/i.test(error.message) ? "Custom pieces are not set up yet." : error.message);
   return data || null;
+}
+
+/** Put a design on sale (shown on the order form) or back to draft (11 Dec 2026). */
+export async function setDesignOnSale(productId, onSale) {
+  const { error } = await supabase.from("products").update({ is_draft: !onSale }).eq("id", productId);
+  if (error) throw new Error(`Could not ${onSale ? "put the design on sale" : "set the design back to draft"}: ${error.message}`);
+}
+
+/** Draft designs (not on the order form, so not in the Stock Room's live catalogue). */
+export async function listDraftDesigns() {
+  try {
+    const { data, error } = await supabase.from("products")
+      .select("id, sku_id, name, store_category, base_price, image_url, created_at")
+      .eq("is_design", true).eq("is_draft", true).not("is_archived", "is", true).order("created_at", { ascending: false });
+    return error ? [] : data || [];
+  } catch (e) {
+    return [];
+  }
+}
+
+/** Designs with their colours, combinations and price rules, for the designs export (100 at a time). */
+export async function loadDesignsForExport(ids) {
+  const out = [];
+  for (let i = 0; i < ids.length; i += 100) {
+    const part = ids.slice(i, i + 100);
+    const [products, colours, variations, rules] = await Promise.all([
+      must("designs", supabase.from("products").select("*").in("id", part)),
+      must("colours", fetchAllRows("design_colours", (q) => q.select("*").in("product_id", part).order("id"))),
+      must("combinations", fetchAllRows("design_variations", (q) => q.select("*").in("product_id", part).order("id"))),
+      must("price rules", fetchAllRows("design_price_rules", (q) => q.select("*").in("product_id", part).order("id"))),
+    ]);
+    const by = (list) => list.reduce((m, r) => { (m[r.product_id] || (m[r.product_id] = [])).push(r); return m; }, {});
+    const c = by(colours); const v = by(variations); const r = by(rules);
+    products.forEach((p) => out.push({ product: p, colours: c[p.id] || [], variations: v[p.id] || [], rules: r[p.id] || [] }));
+  }
+  return out;
+}
+
+/** Option values with their old spellings (aliases), for the designs import. */
+export async function loadOptionValuesWithAliases() {
+  const { data, error } = await supabase.from("option_values").select("kind, value, aliases, active");
+  if (!error) return data || [];
+  // before the aliases column existed
+  return must("option lists", supabase.from("option_values").select("kind, value, active"));
 }

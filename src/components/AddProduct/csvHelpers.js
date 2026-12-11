@@ -17,7 +17,7 @@ export const CSV_COLUMNS = [
   "name",            // required
   "image_url",
   "base_price",      // required (number)
-  "top_options",     // pipe-separated, e.g. "Kurta|Choga"
+  "top_options",     // pipe-separated, e.g. "Kurta|Chauga"
   "bottom_options",  // pipe-separated
   "default_top",
   "default_bottom",
@@ -37,9 +37,9 @@ export const TEMPLATE_DEMO_ROWS = [
     name: "Hafsa - Burnt Orange Chauga with Salwar (DEMO - DELETE BEFORE IMPORT)",
     image_url: "https://cdn.shopify.com/s/files/1/0398/9382/7751/files/example.jpg",
     base_price: "45500",
-    top_options: "Choga|Anarkali|Kurta",
+    top_options: "Chauga|Anarkali|Kurta",
     bottom_options: "Salwar|Lehenga|Sharara",
-    default_top: "Choga",
+    default_top: "Chauga",
     default_bottom: "Salwar",
     default_color: "Burnt Orange",
     store_category: "All Stores",
@@ -134,7 +134,7 @@ export const downloadCsv = (filename, csvText) => {
   URL.revokeObjectURL(url);
 };
 
-// Pipe-separated list helper. "Kurta|Choga" → ["Kurta", "Choga"]. Empty → [].
+// Pipe-separated list helper. "Kurta|Chauga" → ["Kurta", "Chauga"]. Empty → [].
 const splitPipes = (s) =>
   (s || "")
     .split("|")

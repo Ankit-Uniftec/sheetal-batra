@@ -93,13 +93,18 @@ export default function BulkStockOrderImport({ view, user, onClose, onDone }) {
   // listing exactly which values each checked column accepts. Those lines are
   // ignored on upload, so the file can be filled in and sent back as it is.
   const downloadTemplate = () => {
-    const first = (ctx?.rows || [])[0];
+    // the example line is a design combination named by its design (new catalogue), else the first product
+    const design = (ctx?.rows || []).find((r) => r.product?.design_combo && r.product.combo?.active !== false && !r.product.combo?.sku);
+    const first = design || (ctx?.rows || [])[0];
     const sizes = first ? sizesForProduct(first) : [];
+    const c = design?.product.combo || {};
     const rows = [
       ...templateRows({
-        sku: first?.product?.sku_id,
+        sku: design ? design.product.design_sku : first?.product?.sku_id,
         size: sizes[0] || "",
-        color: ctx?.colors?.[0]?.name,
+        color: design ? (design.product.design_colours || [])[0] : ctx?.colors?.[0]?.name,
+        top: c.top, bottom: c.bottom, extra: c.extra,
+        dupattaType: design ? (c.dupatta || "") : "",
         head: ctx?.heads?.[0]?.name,
         date: ctx?.today,
       }),

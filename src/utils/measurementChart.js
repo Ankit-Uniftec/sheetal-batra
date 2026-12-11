@@ -79,7 +79,9 @@ export function groupKind(key) {
 const GARMENTS = {
   KurtaChogaKaftan: [
     "Kurta", "Short Kurta", "Long Kurta", "Short A-Line Kurta", "A-line Kurta", "Straight Kurta", "Princess - Cut Kurta",
-    "Front Open Straight Kurta", "Peplum", "Chauga", "Kalidaar Chauga", "Choga", "Short Choga", "Long Choga",
+    "Front Open Straight Kurta", "Peplum", "Peplum Kurta", "Chauga", "Kalidaar Chauga", "Long Chauga", "Short Chauga",
+    // old spellings (orders placed before the 11 Dec 2026 clean-up)
+    "Choga", "Short Choga", "Long Choga",
     "Kaftan", "Dress", "Princess - Cut Dress", "Jacket", "A-line Front Open Jacket", "Suit",
   ],
   Blouse: ["Blouse", "Choli"],
@@ -111,7 +113,8 @@ export const GARMENT_GROUP = new Proxy({}, { get: (_t, name) => (typeof name ===
 // plus the two separate pieces. The order form also offers every top / bottom
 // any catalogue product already uses, so nothing an old product needs is lost.
 export const CLIENT_TOPS = ["Angrakha", "Blouse", "Chauga", "Choli", "Dress", "Jacket", "Kaftan", "Kurta", "Long Anarkali", "Short Anarkali", "Separate Top"];
-export const CLIENT_BOTTOMS = ["Chooridar", "Dhoti", "Drape Saree", "Garara", "Lehenga", "Palazzo", "Pant", "Salwar", "Saree", "Sharara", "Skirt", "Separate Bottom"];
+// One spelling each (11 Dec 2026): Churidar (not Chooridar / Churidaar), Gharara (not Garara), Pants (not Pant).
+export const CLIENT_BOTTOMS = ["Churidar", "Dhoti", "Drape Saree", "Gharara", "Lehenga", "Palazzo", "Pants", "Salwar", "Saree", "Sharara", "Skirt", "Separate Bottom"];
 
 /** Every option once (case-insensitive), sorted, without NA-style blanks. */
 export function mergeOptions(...lists) {

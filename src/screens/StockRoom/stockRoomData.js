@@ -176,9 +176,11 @@ async function loadDesignCombos() {
   const ids = await supabase.from("products").select("id").eq("is_design", true);
   if (ids.error || !ids.data?.length) return { designIds: [], designVariations: [], designColours: [] };
   const designIds = ids.data.map((r) => r.id);
+  // Paged (fetchAllRows): there are more than 1000 combinations, and an unpaged read stops at 1000
+  // (before 11 Dec 2026 about half the designs were missing from the Stock Room).
   const [vars, cols] = await Promise.all([
-    supabase.from("design_variations").select("id, product_id, colour_id, fabric, top, bottom, dupatta, extra, sku, active").in("product_id", designIds),
-    supabase.from("design_colours").select("id, colour").in("product_id", designIds),
+    fetchAllRows("design_variations", (q) => q.select("id, product_id, colour_id, fabric, top, bottom, dupatta, extra, sku, active").in("product_id", designIds).order("id")),
+    fetchAllRows("design_colours", (q) => q.select("id, product_id, colour, image_url, active").in("product_id", designIds).order("id")),
   ]);
   if (vars.error) throw new Error(`Could not load design combinations: ${vars.error.message}`);
   return { designIds, designVariations: vars.data || [], designColours: cols.data || [] };

@@ -24,7 +24,7 @@ import StockActionForm from "./StockActionForm";
 import ProductEditor from "./ProductEditor";
 import { comboParts } from "./designStockRows";
 import DesignEditor from "./DesignEditor";
-import DesignsScreen from "./DesignsScreen";
+import DesignDetail from "./DesignDetail";
 import ProductImport from "./ProductImport";
 import BulkStockOrderImport from "./BulkStockOrderImport";
 import HalfMadeTab from "../InventoryDashboard/HalfMadeTab";
@@ -61,9 +61,8 @@ const NAV = [
     { id: "halfmade", label: "Half Made", icon: "stock", roles: ["inventory"] },
   ] },
   { group: "Catalogue", items: [
+    // One catalogue menu (11 Dec 2026): designs and the old products together; Add product opens the design form.
     { id: "products", label: "Products", icon: "products", tag: (v) => formatUnits(v.rowsGrouped.length) },
-    // Catalogue upgrade (Release 40): new-style designs, drafts until steps 4-5.
-    { id: "designs", label: "Designs (new)", icon: "products" },
     { id: "integrity", label: "Integrity", icon: "integrity", tag: (v) => v.integrityTotal + (v.ledger?.shopifyUnsent?.length ? 1 : 0), alert: true },
   ] },
 ];
@@ -224,7 +223,7 @@ export default function StockRoom() {
   const allowed = (i) => (!i.needsLedger || ledgerInstalled) && (!i.roles || i.roles.includes(user?.role));
   const screen = SCREENS.includes(requested)
     && allowed(NAV.flatMap((g) => g.items).find((i) => i.id === requested) || {})
-    ? requested : "overview";
+    ? requested : requested === "designs" ? "products" : "overview"; // the old Designs menu is now part of Products
 
   const go = useCallback((id, opts = {}) => {
     setProductId(null);
@@ -248,7 +247,8 @@ export default function StockRoom() {
     setDialog(variationId ? { kind: "design", productId: pid } : { kind: "product", productId: id });
   }, []);
   const openDesign = useCallback((id) => { setProductId(null); setDialog({ kind: "design", productId: id }); }, []);
-  const [designsKey, setDesignsKey] = useState(0);
+  // A design's overview (like an old product's detail), with its actions and combinations.
+  const openDesignView = useCallback((id) => { setProductId(null); setDialog({ kind: "designView", designId: id }); }, []);
   const openImport = useCallback((mode = "products") => setDialog({ kind: "import", mode }), []);
   const openBulkOrders = useCallback(() => setDialog({ kind: "bulkOrders" }), []);
   const editLocation = useCallback((location) => setDialog({ kind: "location", location }), []);
@@ -430,8 +430,7 @@ export default function StockRoom() {
         {screen === "movements" && <MovementsScreen {...screenProps} />}
         {screen === "transfers" && <TransfersScreen key={screenOpts.nonce} {...screenProps} initialStatus={screenOpts.status} />}
         {screen === "halfmade" && <div className="sr-body"><HalfMadeTab /></div>}
-        {screen === "products" && <ProductsScreen {...screenProps} openDesign={openDesign} onBulkDone={finishDialog} />}
-        {screen === "designs" && <DesignsScreen user={user} canEditProducts={canEditProducts} openDesign={openDesign} reloadKey={designsKey} />}
+        {screen === "products" && <ProductsScreen {...screenProps} openDesign={openDesign} openDesignView={openDesignView} onBulkDone={finishDialog} />}
         {screen === "integrity" && <IntegrityScreen {...screenProps} onShopifyRetried={finishDialog} />}
       </main>
 
@@ -443,10 +442,25 @@ export default function StockRoom() {
         <ProductDetail row={productRow} view={view} warehousesById={warehousesById} salesDays={salesDays} onClose={() => setProductId(null)}
           openAction={(mode, initial) => { setProductId(null); openAction(mode, initial); }}
           canWrite={canWriteStock} canEditProducts={canEditProducts} openEditor={openEditor}
+          openDesignView={openDesignView}
           openLabels={(id) => { setProductId(null); setDialog({ kind: "labels", productId: id }); }} />
       )}
+      {dialog?.kind === "designView" && (() => {
+        const group = view.rowsGrouped.find((r) => r.isDesignGroup && r.id === dialog.designId);
+        if (!group) return null;
+        return (
+          <DesignDetail group={group} view={view} onClose={() => setDialog(null)}
+            openAction={(mode, initial) => openAction(mode, initial)}
+            openProduct={(id) => { setDialog(null); setProductId(id); }}
+            openEditor={openDesign}
+            openLabels={(id) => setDialog({ kind: "labels", productId: id, designId: group.id })}
+            canWrite={canWriteStock} canEditProducts={canEditProducts} />
+        );
+      })()}
       {dialog?.kind === "labels" && view.rowsById[dialog.productId] && (
-        <PieceLabels row={view.rowsById[dialog.productId]} onClose={() => setDialog(null)} notify={(text) => setToast({ text })} />
+        <PieceLabels key={dialog.productId} row={view.rowsById[dialog.productId]} onClose={() => setDialog(null)} notify={(text) => setToast({ text })}
+          combos={dialog.designId ? view.rowsGrouped.find((r) => r.isDesignGroup && r.id === dialog.designId)?.combos : undefined}
+          onPickCombo={(id) => setDialog((d) => ({ ...d, productId: id }))} />
       )}
 
       {dialog?.kind === "action" && (
@@ -457,10 +471,10 @@ export default function StockRoom() {
       )}
       {dialog?.kind === "design" && (
         <DesignEditor productId={dialog.productId} user={user} canSave={canEditProducts} ledger={view.ledger} onClose={() => setDialog(null)}
-          onDone={(result) => { setDialog(null); if (result?.text) setToast(result); setDesignsKey((k) => k + 1); }} />
+          onDone={finishDialog} />
       )}
       {dialog?.kind === "import" && (
-        <ProductImport mode={dialog.mode} view={view} onClose={() => setDialog(null)} onDone={finishDialog} />
+        <ProductImport mode={dialog.mode} view={view} user={user} onClose={() => setDialog(null)} onDone={finishDialog} />
       )}
       {dialog?.kind === "bulkOrders" && (
         <BulkStockOrderImport view={view} user={user} onClose={() => setDialog(null)} onDone={finishDialog} />

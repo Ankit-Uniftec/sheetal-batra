@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { FormModal } from "./StockRoomUi";
-import { PField, FieldRow, Combo, MultiSelect, Pills, SelectAllLink } from "./ProductFormUi";
+import { PField, FieldRow, Combo, MultiSelect, Pills, SelectAllLink, Switch } from "./ProductFormUi";
 import { checkStockRoomLogin, createCollection, setProductCollections, setCollectionYears } from "./stockRoomData";
 import { collectionLabel } from "./stockRoomModel";
 import { SIZE_OPTIONS } from "../../components/AddProduct/csvHelpers";
@@ -11,7 +11,7 @@ import {
 } from "../../utils/catalogue/designModel";
 import { advancePctFor } from "../../utils/catalogue/designPrice";
 import { loadCatalogueSettings } from "../../utils/catalogue/catalogueSettings";
-import { loadDesign, loadDesignOptions, saveDesign } from "../../utils/catalogue/designData";
+import { loadDesign, loadDesignOptions, saveDesign, setDesignOnSale } from "../../utils/catalogue/designData";
 import CustomPiecesPanel from "./CustomPiecesPanel";
 import DesignShopifyPanel from "./DesignShopifyPanel";
 
@@ -76,6 +76,9 @@ export default function DesignEditor({ productId, user, canSave, ledger, onClose
   const [saving, setSaving] = useState(false);
   const [showAllPrices, setShowAllPrices] = useState(false);
   const [step, setStep] = useState("design");
+  // On sale = offered on the order form (products.is_draft false). A new design starts as a draft.
+  const [onSale, setOnSale] = useState(false);
+  const [savedOnSale, setSavedOnSale] = useState(false);
   const [comboQuery, setComboQuery] = useState("");
   const [lastCombo, setLastCombo] = useState(null);
 
@@ -91,7 +94,11 @@ export default function DesignEditor({ productId, user, canSave, ledger, onClose
         setColors(opts.colors);
         setDesignNames(opts.designNames);
         setSettings(s);
-        if (saved) setDraft(draftFromRows(saved.product, saved.colours, saved.variations, saved.rules));
+        if (saved) {
+          setDraft(draftFromRows(saved.product, saved.colours, saved.variations, saved.rules));
+          setOnSale(saved.product.is_draft !== true);
+          setSavedOnSale(saved.product.is_draft !== true);
+        }
       } catch (e) {
         if (alive) setLoadError(e.message);
       } finally {
@@ -176,6 +183,7 @@ export default function DesignEditor({ productId, user, canSave, ledger, onClose
     try {
       await checkStockRoomLogin(user?.email);
       const saved = await saveDesign(draft, user?.email);
+      if (onSale !== savedOnSale || (!isEdit && onSale)) await setDesignOnSale(saved.id, onSale);
       let collectionNote = "";
       if (ledger?.installed) {
         try {
@@ -186,7 +194,7 @@ export default function DesignEditor({ productId, user, canSave, ledger, onClose
           collectionNote = ` ${e.message}. Open the design again to set the collection.`;
         }
       }
-      onDone({ text: `${draft.name.trim()} saved${isEdit ? "" : " as a draft"} (${saved.sku}).${isEdit ? "" : " It is not offered on the order form yet."}${collectionNote}`, tone: collectionNote ? "crit" : "ok" });
+      onDone({ text: `${draft.name.trim()} saved (${saved.sku}). ${onSale ? "It is on sale on the order form." : "It is a draft: not offered on the order form yet."}${collectionNote}`, tone: collectionNote ? "crit" : "ok" });
     } catch (e) {
       setErrors([e.message]);
     } finally {
@@ -260,7 +268,7 @@ export default function DesignEditor({ productId, user, canSave, ledger, onClose
   return (
     <FormModal
       title={isEdit ? `Edit design · ${draft.name || ""}` : "New design"}
-      sub={`${draft.sku ? `${draft.sku} · ` : ""}${isEdit ? "" : "Draft · not on the order form yet · "}price ${priceRange}`}
+      sub={`${draft.sku ? `${draft.sku} · ` : ""}${onSale ? "On sale" : "Draft · not on the order form yet"} · price ${priceRange}`}
       onClose={onClose} onSubmit={submit} submitLabel="Save design" submitting={saving} width={980}
       nav={nav} foot={foot}
       error={errors.length ? (errors.length === 1 ? errors[0] : `Please fix ${errors.length} things: ${errors.join(" · ")}`) : ""}>
@@ -278,6 +286,9 @@ export default function DesignEditor({ productId, user, canSave, ledger, onClose
               </select>
             </PField>
           </FieldRow>
+          <PField label="On sale" help={onSale ? "Offered on the order form once saved." : "Draft: saved, but not offered on the order form until switched on."}>
+            <Switch on={onSale} onChange={setOnSale} label="On sale on the order form" />
+          </PField>
           {ledger?.installed && (
             <FieldRow>
               <MultiSelect id="de-collections" label="Collections" placeholder="Choose collections"
