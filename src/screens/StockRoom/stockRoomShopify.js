@@ -1,6 +1,7 @@
 import { supabase } from "../../lib/supabaseClient";
 import { isProdEnvironment } from "../../utils/appEnvironment";
 import { adjustShopifyInventory, fetchShopifyInventory, loadShopifySyncState, setShopifyStock } from "../../utils/shopifyInventory";
+import { comboId } from "./designStockRows";
 
 // ============================================================
 // Stock Room — the ONLY place in the Stock Room allowed to talk to Shopify,
@@ -68,6 +69,8 @@ export async function settleShopify(movements, exact = {}) {
 }
 
 const sizeKey = (productId, size) => `${productId}|${String(size || "").trim().toLowerCase()}`;
+// A design combination's movement carries product_id + variation_id; its Stock Room row id joins the two.
+const rowOf = (m) => (m.variation_id ? comboId(m.product_id, m.variation_id) : m.product_id);
 
 /**
  * Exact Shopify targets for a stock action. Only a FULL recount (no location)
@@ -97,10 +100,12 @@ async function sendToShopify(rows, exact = {}) {
     // cannot push Shopify wrong). Everything else is a change: adjust's
     // positive quantity lowers stock, so a sale (legacy_delta -1) sends +1.
     // Retries carry no exact target and are sent as the recorded change.
-    const target = exact[sizeKey(m.product_id, m.size)];
+    // A design combination goes to its own Shopify variant (variation_id, catalogue step 6).
+    const target = exact[sizeKey(rowOf(m), m.size)];
+    const opts = { source: "stock-room", variationId: m.variation_id || undefined };
     const res = target !== undefined
-      ? await setShopifyStock(m.product_id, m.size, target, { source: "stock-room" })
-      : await adjustShopifyInventory(m.product_id, m.size, -m.legacy_delta, { source: "stock-room" });
+      ? await setShopifyStock(m.product_id, m.size, target, opts)
+      : await adjustShopifyInventory(m.product_id, m.size, -m.legacy_delta, opts);
     if (res.ok) {
       sent.push(m.id);
     } else {

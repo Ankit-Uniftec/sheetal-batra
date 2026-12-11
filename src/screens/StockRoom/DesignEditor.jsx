@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { FormModal } from "./StockRoomUi";
-import { FormSection, PField, FieldRow, Combo, MultiSelect, Switch, Pills } from "./ProductFormUi";
+import { PField, FieldRow, Combo, MultiSelect, Pills, SelectAllLink } from "./ProductFormUi";
 import { checkStockRoomLogin, createCollection, setProductCollections, setCollectionYears } from "./stockRoomData";
 import { collectionLabel } from "./stockRoomModel";
 import { SIZE_OPTIONS } from "../../components/AddProduct/csvHelpers";
@@ -13,6 +13,7 @@ import { advancePctFor } from "../../utils/catalogue/designPrice";
 import { loadCatalogueSettings } from "../../utils/catalogue/catalogueSettings";
 import { loadDesign, loadDesignOptions, saveDesign } from "../../utils/catalogue/designData";
 import CustomPiecesPanel from "./CustomPiecesPanel";
+import DesignShopifyPanel from "./DesignShopifyPanel";
 
 // ============================================================
 // Stock Room — the new-style design editor (catalogue upgrade, step 3).
@@ -31,6 +32,27 @@ const TABLE_LIMIT = 150;
 const money = (n) => `₹${formatIndianNumber(Math.round(Number(n) || 0))}`;
 
 const colourValue = (c) => (c ? c.name : "");
+
+// The form in steps (11 Dec 2026): one part at a time instead of one long page.
+const STEPS = [
+  { id: "design", label: "Design", intro: <>Name, store listing, collection, <b>starting price</b> and the <b>sizes</b> it is made in. Colours and garments come next and are added to the name.</> },
+  { id: "colours", label: "Colours", intro: <>Each colour of this design. Picking a colour fills the <b>top, bottom and dupatta</b> colours; change any of them if they differ.</> },
+  { id: "options", label: "Options", intro: <>Tick what this design is sold in. Every <b>combination</b> is then listed: untick any that is not sold.</> },
+  { id: "prices", label: "Prices", intro: <>Optional. <b>Add</b> rules add to the starting price (all matching ones add up); a <b>Fixed</b> rule sets an exact price. The table shows every resulting price.</> },
+  { id: "advance", label: "Advance", intro: <>Optional. Leave empty to use the setting; fill in only if this design needs its own minimum advance.</> },
+  { id: "stock", label: "Stock & Shopify", intro: <>Ready pieces per combination and size, and each colour's <b>Shopify product</b>. Receive, move, sell and recount pieces in the Stock Room.</> },
+  { id: "custom", label: "Custom pieces", intro: <>Ready pieces made in a combination that is not listed (a client's custom order kept as stock).</> },
+];
+
+/** Which step a validation message belongs to. */
+function stepOfError(text) {
+  if (/price rule|₹0 or less/i.test(text)) return "prices";
+  if (/advance/i.test(text)) return "advance";
+  if (/design name|called|name/i.test(text)) return "design";
+  if (/colour/i.test(text)) return "colours";
+  if (/top|combination/i.test(text)) return "options";
+  return "design";
+}
 
 // Collection years offered (as the product form): next year's can be set up early, back to 2015.
 const NEXT_YEAR = new Date().getFullYear() + 1;
@@ -53,6 +75,9 @@ export default function DesignEditor({ productId, user, canSave, ledger, onClose
   const [errors, setErrors] = useState([]);
   const [saving, setSaving] = useState(false);
   const [showAllPrices, setShowAllPrices] = useState(false);
+  const [step, setStep] = useState("design");
+  const [comboQuery, setComboQuery] = useState("");
+  const [lastCombo, setLastCombo] = useState(null);
 
   useEffect(() => {
     let alive = true;
@@ -125,6 +150,12 @@ export default function DesignEditor({ productId, user, canSave, ledger, onClose
     if (!draft.options[kind].some((x) => x.toLowerCase() === v.toLowerCase())) setOption(kind, [...draft.options[kind], v]);
   };
   const toggleCombo = (key, on) => set({ off: on ? draft.off.filter((k) => k !== key) : [...draft.off, key] });
+  // Several at once: Shift-click sets every combination between the last one clicked and this one.
+  const setCombos = (keys, on) => {
+    const off = new Set(draft.off);
+    keys.forEach((k) => (on ? off.delete(k) : off.add(k)));
+    set({ off: [...off] });
+  };
 
   // ── rules ──
   const setRule = (i, patch) => set({ rules: draft.rules.map((r, j) => (j === i ? { ...r, ...patch } : r)) });
@@ -139,7 +170,7 @@ export default function DesignEditor({ productId, user, canSave, ledger, onClose
   const submit = async () => {
     const problems = validateDesign(draft, { existingNames: sameListing, colourNames: colors.map((c) => c.name) });
     setErrors(problems);
-    if (problems.length) return;
+    if (problems.length) { setStep(stepOfError(problems[0])); return; }
     if (!canSave) { setErrors(["Saving designs is switched off on this copy of the app."]); return; }
     setSaving(true);
     try {
@@ -174,198 +205,274 @@ export default function DesignEditor({ productId, user, canSave, ledger, onClose
   const stdDefault = advancePctFor(null, settings, true);
   const custDefault = advancePctFor(null, settings, false);
 
+  const activeCombos = combos.filter((c) => c.active).length;
+  const namedColours = draft.colours.filter((c) => String(c.colour || "").trim()).length;
+  const errorSteps = new Set(errors.map(stepOfError));
+  const steps = STEPS.filter((st) => isEdit || (st.id !== "stock" && st.id !== "custom"));
+  const stepState = {
+    design: { done: !!draft.name.trim() && Number(draft.basePrice) > 0 && draft.sizes.length > 0, note: draft.sizes.length ? `${draft.sizes.length} sizes` : "name, price, sizes" },
+    colours: { done: namedColours > 0, note: namedColours ? `${namedColours} colour${namedColours === 1 ? "" : "s"}` : "add colours" },
+    options: { done: draft.options.top.length > 0 && activeCombos > 0, note: draft.options.top.length ? `${activeCombos} of ${combos.length} sold` : "tick options" },
+    prices: { optional: true, note: priceRange },
+    advance: { optional: true, note: draft.advanceStandard || draft.advanceCustom ? "own %" : "setting" },
+    stock: { optional: true, note: "per colour" },
+    custom: { optional: true, note: "optional" },
+  };
+  const at = steps.findIndex((st) => st.id === step);
+  const current = steps[at] || steps[0];
+  const go = (i) => { setStep(steps[Math.max(0, Math.min(steps.length - 1, i))].id); document.querySelector(".sr-form-modal .sr-modal-body")?.scrollTo?.(0, 0); };
+
+  const nav = (
+    <nav className="sr-steps" aria-label="Design form steps">
+      {steps.map((st, i) => {
+        const state = stepState[st.id];
+        const err = errorSteps.has(st.id);
+        return (
+          <button key={st.id} type="button" className={`sr-step${state.done ? " is-done" : ""}${err ? " is-error" : ""}`}
+            aria-current={st.id === current.id ? "step" : undefined} onClick={() => go(i)}>
+            <span className="sr-step-n">{err ? "!" : state.done ? "✓" : i + 1}</span>
+            <span className="sr-step-t"><b>{st.label}</b><small>{err ? "needs a fix" : state.note}</small></span>
+          </button>
+        );
+      })}
+    </nav>
+  );
+  const foot = (
+    <div className="sr-foot-steps">
+      <button type="button" className="sr-btn" onClick={at > 0 ? () => go(at - 1) : onClose} disabled={saving}>{at > 0 ? "← Back" : "Cancel"}</button>
+      <span className="sr-foot-pos">Step {at + 1} of {steps.length} · {current.label}</span>
+      {at < steps.length - 1 && <button type="button" className="sr-btn" onClick={() => go(at + 1)}>Next: {steps[at + 1].label} →</button>}
+      <button type="submit" className="sr-btn sr-btn-primary" disabled={saving}>{saving ? "Saving…" : "Save design"}</button>
+    </div>
+  );
+
+  const q = comboQuery.trim().toLowerCase();
+  const shownCombos = q ? combos.filter((c) => comboLabel(c).toLowerCase().includes(q)) : combos;
+  const allShownOn = shownCombos.length > 0 && shownCombos.every((c) => c.active);
+  const clickCombo = (c, e) => {
+    const i = shownCombos.findIndex((x) => x.key === c.key);
+    const j = lastCombo ? shownCombos.findIndex((x) => x.key === lastCombo) : -1;
+    if (e.shiftKey && j >= 0) setCombos(shownCombos.slice(Math.min(i, j), Math.max(i, j) + 1).map((x) => x.key), !c.active);
+    else toggleCombo(c.key, !c.active);
+    setLastCombo(c.key);
+  };
+
   return (
     <FormModal
       title={isEdit ? `Edit design · ${draft.name || ""}` : "New design"}
-      sub={`${draft.sku ? `${draft.sku} · ` : ""}Draft · not on the order form yet · price ${priceRange}`}
+      sub={`${draft.sku ? `${draft.sku} · ` : ""}${isEdit ? "" : "Draft · not on the order form yet · "}price ${priceRange}`}
       onClose={onClose} onSubmit={submit} submitLabel="Save design" submitting={saving} width={980}
+      nav={nav} foot={foot}
       error={errors.length ? (errors.length === 1 ? errors[0] : `Please fix ${errors.length} things: ${errors.join(" · ")}`) : ""}>
+      <p className="sr-step-intro">{current.intro}</p>
 
-      {/* 1. Design */}
-      <FormSection title="1. Design" note="The design only. Colour, garments and dupatta are chosen below and added to the name." />
-      <FieldRow>
-        <PField label="Design name" htmlFor="de-name" help={draft.name ? `Example name: ${table[0]?.name || draft.name}` : "e.g. Raha"}>
-          <input id="de-name" className="sr-input" value={draft.name} onChange={(e) => set({ name: e.target.value })} placeholder="Raha" />
-        </PField>
-        <PField label="Store listing" htmlFor="de-store">
-          <select id="de-store" className="sr-input" value={draft.storeCategory} onChange={(e) => set({ storeCategory: e.target.value })}>
-            {STORE_CATEGORIES.map((s) => <option key={s} value={s}>{s}</option>)}
-          </select>
-        </PField>
-      </FieldRow>
-      {ledger?.installed && (
-        <MultiSelect id="de-collections" label="Collection Name" placeholder="Search collections"
-          options={collections.map((c) => ({ value: c.id, label: collectionLabel(c) }))}
-          values={collectionIds} onChange={setCollectionIds}
-          createLabel="Create Collection" onCreate={addCollection}
-          help="A design can belong to several collections." />
-      )}
-      {ledger?.installed && hasYears && (
-        <FieldRow>
-          {chosenCollections.map((c) => (
-            <PField key={c.id} label={chosenCollections.length > 1 ? `Collection Year: ${c.name}` : "Collection Year"} htmlFor={`de-year-${c.id}`}
-              help={`The year ${c.name} was launched. It applies to every design in this collection.`}>
-              <Combo id={`de-year-${c.id}`} value={yearOf(c)} onChange={(v) => setYears((y) => ({ ...y, [c.id]: v }))}
-                options={[{ value: "", label: "Not set" },
-                  ...[...new Set([...YEARS, ...(c.year ? [c.year] : [])])].map((y) => ({ value: String(y), label: String(y) }))]} />
+      {current.id === "design" && (
+        <>
+          <FieldRow>
+            <PField label="Design name" htmlFor="de-name" help={draft.name ? `Example name: ${table[0]?.name || draft.name}` : "e.g. Raha"}>
+              <input id="de-name" className="sr-input" value={draft.name} onChange={(e) => set({ name: e.target.value })} placeholder="Raha" autoFocus={!isEdit} />
             </PField>
-          ))}
-          {!chosenCollections.length && (
-            <PField label="Collection Year" htmlFor="de-year" help="Choose a collection first.">
-              <Combo id="de-year" value="" disabled options={[{ value: "", label: "Not set" }]} onChange={() => {}} />
+            <PField label="Store listing" htmlFor="de-store">
+              <select id="de-store" className="sr-input" value={draft.storeCategory} onChange={(e) => set({ storeCategory: e.target.value })}>
+                {STORE_CATEGORIES.map((st) => <option key={st} value={st}>{st}</option>)}
+              </select>
             </PField>
+          </FieldRow>
+          {ledger?.installed && (
+            <FieldRow>
+              <MultiSelect id="de-collections" label="Collections" placeholder="Choose collections"
+                options={collections.map((c) => ({ value: c.id, label: collectionLabel(c) }))}
+                values={collectionIds} onChange={setCollectionIds}
+                createLabel="Create collection" onCreate={addCollection}
+                help="A design can belong to several collections." />
+              {hasYears && chosenCollections.length <= 1 && (
+                <PField label="Collection year" htmlFor="de-year"
+                  help={chosenCollections.length ? `The year ${chosenCollections[0].name} was launched. It applies to every design in it.` : "Choose a collection first."}>
+                  {chosenCollections.length
+                    ? <Combo id="de-year" value={yearOf(chosenCollections[0])} onChange={(v) => setYears((y) => ({ ...y, [chosenCollections[0].id]: v }))}
+                        options={[{ value: "", label: "Not set" }, ...[...new Set([...YEARS, ...(chosenCollections[0].year ? [chosenCollections[0].year] : [])])].map((y) => ({ value: String(y), label: String(y) }))]} />
+                    : <Combo id="de-year" value="" disabled options={[{ value: "", label: "Not set" }]} onChange={() => {}} />}
+                </PField>
+              )}
+              {!hasYears && <div />}
+            </FieldRow>
           )}
-          {chosenCollections.length % 2 === (chosenCollections.length ? 1 : 0) && <div />}
+          {ledger?.installed && hasYears && chosenCollections.length > 1 && (
+            <FieldRow three>
+              {chosenCollections.map((c) => (
+                <PField key={c.id} label={`Year: ${c.name}`} htmlFor={`de-year-${c.id}`}>
+                  <Combo id={`de-year-${c.id}`} value={yearOf(c)} onChange={(v) => setYears((y) => ({ ...y, [c.id]: v }))}
+                    options={[{ value: "", label: "Not set" }, ...[...new Set([...YEARS, ...(c.year ? [c.year] : [])])].map((y) => ({ value: String(y), label: String(y) }))]} />
+                </PField>
+              ))}
+            </FieldRow>
+          )}
+          <FieldRow three>
+            <PField label="Starting price (₹, incl. GST)" htmlFor="de-price">
+              <input id="de-price" className="sr-input" type="number" min="0" value={draft.basePrice} onChange={(e) => set({ basePrice: e.target.value })} />
+            </PField>
+            <PField label="No-discount amount (₹)" htmlFor="de-nd" help="Part of the price that % discount codes leave out.">
+              <input id="de-nd" className="sr-input" type="number" min="0" value={draft.noDiscount} onChange={(e) => set({ noDiscount: e.target.value })} />
+            </PField>
+            <PField label="Main photo link (optional)" htmlFor="de-img" help="Each colour can have its own photo.">
+              <input id="de-img" className="sr-input" value={draft.imageUrl} onChange={(e) => set({ imageUrl: e.target.value })} placeholder="https://…" />
+            </PField>
+          </FieldRow>
+          <PField label={`Sizes offered (${draft.sizes.length} of ${SIZES.length})`}
+            actions={<SelectAllLink all={SIZES} values={draft.sizes} onChange={(v) => set({ sizes: v })} />}>
+            <Pills options={SIZES} values={draft.sizes}
+              onToggle={(sz) => set({ sizes: draft.sizes.includes(sz) ? draft.sizes.filter((x) => x !== sz) : SIZES.filter((x) => x === sz || draft.sizes.includes(x)) })} />
+          </PField>
+        </>
+      )}
+
+      {current.id === "colours" && (
+        <>
+          {draft.colours.map((c, i) => (
+            <div key={c.id || `new-${i}`} className="sr-colour-card">
+              <div className="sr-colour-card-head">
+                <b>Colour {i + 1}{c.colour ? ` · ${c.colour}` : ""}</b>
+                {draft.colours.length > 1 && <button type="button" className="sr-linkbtn" onClick={() => removeColour(i)}>Remove</button>}
+              </div>
+              <FieldRow>
+                <PField label="Colour">
+                  <Combo options={colourOptions} value={c.colour} onChange={(v) => pickColour(i, v)} placeholder="Choose or type a colour"
+                    createLabel="Use colour" onCreate={(t) => t && pickColour(i, t)} ariaLabel={`Colour ${i + 1}`} />
+                </PField>
+                <PField label="Photo link (optional)">
+                  <input className="sr-input" value={c.imageUrl} onChange={(e) => setColour(i, { imageUrl: e.target.value })} placeholder="https://…" aria-label={`Photo link for colour ${i + 1}`} />
+                </PField>
+              </FieldRow>
+              <FieldRow three>
+                {[["topColor", "Top colour"], ["bottomColor", "Bottom colour"], ["dupattaColor", "Dupatta colour"]].map(([k, l]) => (
+                  <PField key={k} label={l}>
+                    <Combo options={colourOptions} value={colourValue(c[k])} onChange={(v) => setColour(i, { [k]: colourByName.get(v) || { name: v, hex: null } })}
+                      placeholder="Same as colour" ariaLabel={`${l} for colour ${i + 1}`} />
+                  </PField>
+                ))}
+              </FieldRow>
+            </div>
+          ))}
+          <button type="button" className="sr-btn" onClick={addColour}>＋ Add colour</button>
+        </>
+      )}
+
+      {current.id === "options" && (
+        <>
+          <FieldRow three>
+            {OPTION_KINDS.map((k) => (
+              <MultiSelect key={k} id={`de-opt-${k}`} label={OPTION_LABELS[k]} options={lists[k].map((v) => ({ value: v, label: v }))}
+                values={draft.options[k]} onChange={(v) => setOption(k, v)} placeholder={`Choose ${OPTION_LABELS[k].toLowerCase()}`}
+                createLabel={k === "dupatta" ? undefined : `Add ${OPTION_LABELS[k].toLowerCase()}`} onCreate={k === "dupatta" ? undefined : (t) => createOption(k, t)}
+                help={k === "dupatta" ? "Also tick Without Dupatta if it is sold without." : undefined} />
+            ))}
+          </FieldRow>
+          <PField label={`Combinations: ${activeCombos} of ${combos.length} sold`}
+            help="A ticked combination takes the standard advance; anything else a client asks for takes the custom advance. Shift-click to tick or untick a range.">
+            {combos.length ? (
+              <div className="sr-combos">
+                <div className="sr-combos-tools">
+                  <input className="sr-input" value={comboQuery} onChange={(e) => setComboQuery(e.target.value)} placeholder="Filter, e.g. Palazzo" aria-label="Filter combinations" />
+                  <button type="button" className="sr-linkbtn" onClick={() => setCombos(shownCombos.map((c) => c.key), !allShownOn)}>
+                    {allShownOn ? (q ? `Untick all ${shownCombos.length} shown` : "Untick all") : (q ? `Tick all ${shownCombos.length} shown` : "Tick all")}
+                  </button>
+                  {q && <span className="sr-help" style={{ margin: 0 }}>{shownCombos.length} of {combos.length} shown</span>}
+                </div>
+                <div className="sr-combos-list">
+                  {shownCombos.map((c) => (
+                    <label key={c.key} className={`sr-combo-row${c.active ? "" : " is-off"}`} onMouseDown={(e) => { if (e.shiftKey) e.preventDefault(); }}>
+                      <input type="checkbox" checked={c.active} onChange={() => {}} onClick={(e) => clickCombo(c, e)} aria-label={`Sold: ${comboLabel(c)}`} />
+                      <span>{comboLabel(c)}</span>
+                    </label>
+                  ))}
+                  {!shownCombos.length && <div className="sr-combo-empty">No combination matches.</div>}
+                </div>
+              </div>
+            ) : <p className="sr-help">Tick at least one top above; the combinations appear here.</p>}
+          </PField>
+        </>
+      )}
+
+      {current.id === "prices" && (
+        <>
+          {draft.rules.map((r, i) => (
+            <div key={r.id || `rule-${i}`} className="sr-rule-card">
+              <div className="sr-colour-card-head">
+                <b>Rule {i + 1} · {r.kind === "add" ? "adds to the price" : "fixed price"}</b>
+                <button type="button" className="sr-linkbtn" onClick={() => removeRule(i)}>Remove</button>
+              </div>
+              <FieldRow three>
+                <PField label="Type">
+                  <select className="sr-input" value={r.kind} onChange={(e) => setRule(i, { kind: e.target.value })} aria-label={`Rule ${i + 1} type`}>
+                    <option value="add">Add to the price</option>
+                    <option value="fixed">Fixed price</option>
+                  </select>
+                </PField>
+                <PField label={r.kind === "add" ? "Amount to add (₹)" : "Price (₹)"}>
+                  <input className="sr-input" type="number" value={r.amount} onChange={(e) => setRule(i, { amount: e.target.value })} aria-label={`Rule ${i + 1} amount`} />
+                </PField>
+                <PField label={r.kind === "add" ? "No-discount to add (₹, optional)" : "No-discount (₹, optional)"}>
+                  <input className="sr-input" type="number" value={r.discountExempt} onChange={(e) => setRule(i, { discountExempt: e.target.value })} aria-label={`Rule ${i + 1} no-discount amount`} />
+                </PField>
+              </FieldRow>
+              <PField label="Applies when (leave Any for all)">
+                <div className="sr-rule-match">
+                  {RULE_KEYS.filter((k) => choices[k].length).map((k) => (
+                    <select key={k} className="sr-input" value={r.match?.[k] || ""} onChange={(e) => setRuleValue(i, k, e.target.value)} aria-label={`Rule ${i + 1} ${RULE_KEY_LABELS[k]}`}>
+                      <option value="">{RULE_KEY_LABELS[k]}: Any</option>
+                      {choices[k].map((v) => <option key={v} value={v}>{RULE_KEY_LABELS[k]}: {v}</option>)}
+                    </select>
+                  ))}
+                </div>
+              </PField>
+            </div>
+          ))}
+          <div style={{ display: "flex", gap: 8, marginBottom: 16 }}>
+            <button type="button" className="sr-btn" onClick={() => addRule("add")}>＋ Add amount rule</button>
+            <button type="button" className="sr-btn" onClick={() => addRule("fixed")}>＋ Fixed price rule</button>
+          </div>
+          <PField label={`Price table · ${table.length} combination${table.length === 1 ? "" : "s"} · ${priceRange}`} help="Every price this design can be sold at, before discounts and the kids percentage.">
+            <div style={{ maxHeight: 340, overflow: "auto", border: "1px solid #eee", borderRadius: 8 }}>
+              <table className="sr-table" style={{ width: "100%" }}>
+                <thead><tr><th>Name on the order</th>{table.some((r) => r.size) && <th>Size</th>}<th style={{ textAlign: "right" }}>Price</th><th style={{ textAlign: "right" }}>No-discount</th><th>How</th></tr></thead>
+                <tbody>
+                  {(showAllPrices ? table : table.slice(0, TABLE_LIMIT)).map((r, i) => (
+                    <tr key={i} style={r.clash ? { background: "#fdecea" } : undefined}>
+                      <td style={{ whiteSpace: "normal" }}>{r.name}</td>
+                      {table.some((x) => x.size) && <td>{r.size}</td>}
+                      <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>{money(r.price)}</td>
+                      <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>{money(r.discountExempt)}</td>
+                      <td style={{ fontSize: 12, color: "#666", whiteSpace: "normal" }}>{r.parts.map((pt) => `${pt.label} ${money(pt.amount)}`).join(" + ")}{r.clash ? " · two fixed prices clash" : ""}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {table.length > TABLE_LIMIT && !showAllPrices && (
+              <button type="button" className="sr-linkbtn" onClick={() => setShowAllPrices(true)}>Show all {table.length}</button>
+            )}
+          </PField>
+        </>
+      )}
+
+      {current.id === "advance" && (
+        <FieldRow>
+          <PField label="Standard: a listed combination (%)" htmlFor="de-adv-s" help={`Empty = setting (${stdDefault}%).`}>
+            <input id="de-adv-s" className="sr-input" type="number" min="0" max="100" placeholder={`${stdDefault} (setting)`} value={draft.advanceStandard}
+              onChange={(e) => set({ advanceStandard: e.target.value })} />
+          </PField>
+          <PField label="Custom: anything else (%)" htmlFor="de-adv-c" help={`Empty = setting (${custDefault}%).`}>
+            <input id="de-adv-c" className="sr-input" type="number" min="0" max="100" placeholder={`${custDefault} (setting)`} value={draft.advanceCustom}
+              onChange={(e) => set({ advanceCustom: e.target.value })} />
+          </PField>
         </FieldRow>
       )}
-      <FieldRow three>
-        <PField label="Starting price (₹, incl. GST)" htmlFor="de-price">
-          <input id="de-price" className="sr-input" type="number" min="0" value={draft.basePrice} onChange={(e) => set({ basePrice: e.target.value })} />
-        </PField>
-        <PField label="No-discount amount (₹)" htmlFor="de-nd" help="Part of the price % discount codes leave out. Rules can add to it.">
-          <input id="de-nd" className="sr-input" type="number" min="0" value={draft.noDiscount} onChange={(e) => set({ noDiscount: e.target.value })} />
-        </PField>
-        <PField label="Main photo link (optional)" htmlFor="de-img" help="Each colour can have its own photo.">
-          <input id="de-img" className="sr-input" value={draft.imageUrl} onChange={(e) => set({ imageUrl: e.target.value })} placeholder="https://…" />
-        </PField>
-      </FieldRow>
-      <PField label="Sizes offered">
-        <Pills options={SIZES} values={draft.sizes}
-          onToggle={(s) => set({ sizes: draft.sizes.includes(s) ? draft.sizes.filter((x) => x !== s) : SIZES.filter((x) => x === s || draft.sizes.includes(x)) })} />
-      </PField>
 
-      {/* 2. Colours */}
-      <FormSection title="2. Colours" note="Each colour fills the top, bottom and dupatta colours. Staff can still change them on a made-to-order piece." />
-      {draft.colours.map((c, i) => (
-        <div key={c.id || `new-${i}`} className="sr-frow is-3" style={{ alignItems: "end", borderBottom: "1px solid #eee", paddingBottom: 8, marginBottom: 8 }}>
-          <PField label={`Colour ${i + 1}`}>
-            <Combo options={colourOptions} value={c.colour} onChange={(v) => pickColour(i, v)} placeholder="Choose or type a colour"
-              createLabel="Use colour" onCreate={(t) => t && pickColour(i, t)} ariaLabel={`Colour ${i + 1}`} />
-          </PField>
-          <PField label="Top · Bottom · Dupatta colour">
-            <div style={{ display: "flex", gap: 6 }}>
-              {["topColor", "bottomColor", "dupattaColor"].map((k) => (
-                <Combo key={k} options={colourOptions} value={colourValue(c[k])} onChange={(v) => setColour(i, { [k]: colourByName.get(v) || { name: v, hex: null } })}
-                  placeholder={k.replace("Color", "")} ariaLabel={`${k} for colour ${i + 1}`} />
-              ))}
-            </div>
-          </PField>
-          <PField label="Photo link" actions={draft.colours.length > 1 && <button type="button" className="sr-linkbtn" onClick={() => removeColour(i)}>Remove</button>}>
-            <input className="sr-input" value={c.imageUrl} onChange={(e) => setColour(i, { imageUrl: e.target.value })} placeholder="https://…" />
-          </PField>
-        </div>
-      ))}
-      <button type="button" className="sr-btn" onClick={addColour}>＋ Add colour</button>
-
-      {/* 3. Options */}
-      <FormSection title="3. Options" note="Tick what this design is sold in. Every combination is listed below; switch off any that is not sold." />
-      <FieldRow>
-        {OPTION_KINDS.slice(0, 2).map((k) => (
-          <MultiSelect key={k} id={`de-opt-${k}`} label={OPTION_LABELS[k]} options={lists[k].map((v) => ({ value: v, label: v }))}
-            values={draft.options[k]} onChange={(v) => setOption(k, v)} createLabel={`Add ${OPTION_LABELS[k].toLowerCase()}`} onCreate={(t) => createOption(k, t)} />
-        ))}
-      </FieldRow>
-      <FieldRow three>
-        {OPTION_KINDS.slice(2).map((k) => (
-          <MultiSelect key={k} id={`de-opt-${k}`} label={OPTION_LABELS[k]} options={lists[k].map((v) => ({ value: v, label: v }))}
-            values={draft.options[k]} onChange={(v) => setOption(k, v)}
-            createLabel={k === "dupatta" ? undefined : `Add ${OPTION_LABELS[k].toLowerCase()}`} onCreate={k === "dupatta" ? undefined : (t) => createOption(k, t)}
-            help={k === "dupatta" ? "Pick Without Dupatta too if it is also sold without." : undefined} />
-        ))}
-      </FieldRow>
-      <PField label={`Combinations (${combos.filter((c) => c.active).length} of ${combos.length} sold)`}
-        help="A combination listed here takes the standard advance; anything else a client asks for takes the custom advance.">
-        <div style={{ maxHeight: 220, overflow: "auto", border: "1px solid #eee", borderRadius: 8 }}>
-          {combos.map((c) => (
-            <div key={c.key} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "6px 10px", borderBottom: "1px solid #f3f3f3" }}>
-              <span style={{ opacity: c.active ? 1 : 0.5 }}>{comboLabel(c)}</span>
-              <Switch on={c.active} onChange={(on) => toggleCombo(c.key, on)} label={`Sold: ${comboLabel(c)}`} />
-            </div>
-          ))}
-        </div>
-      </PField>
-
-      {/* 4. Prices */}
-      <FormSection title="4. Prices" note="Add: adds to the starting price (all matching ones add up). Fixed: this exact price, replacing everything else; the rule naming most values wins." />
-      {draft.rules.map((r, i) => (
-        <div key={r.id || `rule-${i}`} style={{ border: "1px solid #eee", borderRadius: 8, padding: 10, marginBottom: 8 }}>
-          <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-            <strong>Rule {i + 1}</strong>
-            <select className="sr-input" style={{ width: 120 }} value={r.kind} onChange={(e) => setRule(i, { kind: e.target.value })} aria-label={`Rule ${i + 1} type`}>
-              <option value="add">Add</option>
-              <option value="fixed">Fixed price</option>
-            </select>
-            <input className="sr-input" style={{ width: 130 }} type="number" placeholder={r.kind === "add" ? "+ amount ₹" : "price ₹"} value={r.amount}
-              onChange={(e) => setRule(i, { amount: e.target.value })} aria-label={`Rule ${i + 1} amount`} />
-            <input className="sr-input" style={{ width: 170 }} type="number" placeholder={r.kind === "add" ? "+ no-discount ₹ (optional)" : "no-discount ₹ (optional)"} value={r.discountExempt}
-              onChange={(e) => setRule(i, { discountExempt: e.target.value })} aria-label={`Rule ${i + 1} no-discount amount`} />
-            <button type="button" className="sr-linkbtn" onClick={() => removeRule(i)}>Remove</button>
-          </div>
-          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 8 }}>
-            {RULE_KEYS.filter((k) => choices[k].length).map((k) => (
-              <label key={k} style={{ display: "flex", flexDirection: "column", fontSize: 12 }}>
-                {RULE_KEY_LABELS[k]}
-                <select className="sr-input" style={{ minWidth: 120 }} value={r.match?.[k] || ""} onChange={(e) => setRuleValue(i, k, e.target.value)}>
-                  <option value="">Any</option>
-                  {choices[k].map((v) => <option key={v} value={v}>{v}</option>)}
-                </select>
-              </label>
-            ))}
-          </div>
-        </div>
-      ))}
-      <div style={{ display: "flex", gap: 8, marginBottom: 12 }}>
-        <button type="button" className="sr-btn" onClick={() => addRule("add")}>＋ Add amount rule</button>
-        <button type="button" className="sr-btn" onClick={() => addRule("fixed")}>＋ Fixed price rule</button>
-      </div>
-      <PField label={`Price table · ${table.length} combination${table.length === 1 ? "" : "s"} · ${priceRange}`} help="Every price this design can be sold at, before discounts and the kids percentage.">
-        <div style={{ maxHeight: 320, overflow: "auto", border: "1px solid #eee", borderRadius: 8 }}>
-          <table className="sr-table" style={{ width: "100%" }}>
-            <thead><tr><th>Name on the order</th>{table.some((r) => r.size) && <th>Size</th>}<th style={{ textAlign: "right" }}>Price</th><th style={{ textAlign: "right" }}>No-discount</th><th>How</th></tr></thead>
-            <tbody>
-              {(showAllPrices ? table : table.slice(0, TABLE_LIMIT)).map((r, i) => (
-                <tr key={i} style={r.clash ? { background: "#fdecea" } : undefined}>
-                  <td>{r.name}</td>
-                  {table.some((x) => x.size) && <td>{r.size}</td>}
-                  <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>{money(r.price)}</td>
-                  <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>{money(r.discountExempt)}</td>
-                  <td style={{ fontSize: 12, color: "#666" }}>{r.parts.map((p) => `${p.label} ${money(p.amount)}`).join(" + ")}{r.clash ? " · two fixed prices clash" : ""}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        {table.length > TABLE_LIMIT && !showAllPrices && (
-          <button type="button" className="sr-linkbtn" onClick={() => setShowAllPrices(true)}>Show all {table.length}</button>
-        )}
-      </PField>
-
-      {/* 5. Advance */}
-      <FormSection title="5. Minimum advance" note={`Leave empty to use the setting (now ${stdDefault}% standard, ${custDefault}% custom). Fill in to give this design its own.`} />
-      <FieldRow>
-        <PField label="Standard: a listed combination (%)" htmlFor="de-adv-s">
-          <input id="de-adv-s" className="sr-input" type="number" min="0" max="100" placeholder={`${stdDefault} (setting)`} value={draft.advanceStandard}
-            onChange={(e) => set({ advanceStandard: e.target.value })} />
-        </PField>
-        <PField label="Custom: anything else (%)" htmlFor="de-adv-c">
-          <input id="de-adv-c" className="sr-input" type="number" min="0" max="100" placeholder={`${custDefault} (setting)`} value={draft.advanceCustom}
-            onChange={(e) => set({ advanceCustom: e.target.value })} />
-        </PField>
-      </FieldRow>
-
-      {/* 6. Stock and Shopify */}
-      <FormSection title="6. Ready stock (standard)" />
-      <p className="sr-help">
-        Standard ready pieces are counted per combination and size: each combination of this design is its own row in the Stock Room
-        (Receive, Place, Move, Sell, Count). The order form shows them as soon as they are recorded. Shopify products are linked per
-        colour in step 6 of the catalogue upgrade.
-      </p>
-
-      {/* 7. Custom pieces (Release 40, plan 14.3) */}
-      <FormSection title="7. Custom pieces" />
-      {isEdit
-        ? <CustomPiecesPanel productId={productId} draft={draft} sizes={draft.sizes?.length ? draft.sizes : SIZES} canSave={canSave} />
-        : <p className="sr-help">Save the design first, then add its custom pieces here.</p>}
+      {current.id === "stock" && isEdit && <DesignShopifyPanel productId={productId} sizes={draft.sizes?.length ? draft.sizes : SIZES} canSave={canSave} />}
+      {current.id === "custom" && isEdit && <CustomPiecesPanel productId={productId} draft={draft} sizes={draft.sizes?.length ? draft.sizes : SIZES} canSave={canSave} />}
+      {!isEdit && at === steps.length - 1 && (
+        <p className="sr-help">After saving, open the design again to link Shopify and add custom pieces.</p>
+      )}
     </FormModal>
   );
 }

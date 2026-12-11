@@ -55,3 +55,9 @@ describe("jobIsHealthy — skip the page's own Shopify read while the job runs",
     expect(jobIsHealthy(null, now)).toBe(false);
   });
 });
+
+describe("design combinations", () => {
+  it("a full recount of a combination row keys on the row id (design + combination)", () => {
+    expect(exactTargets({ mode: "adjust", locationId: "", productId: "d1~v1", size: "M", counted: 2 })).toEqual({ "d1~v1|m": 2 });
+  });
+});

@@ -766,6 +766,27 @@ Deno.serve(async (req) => {
       return json(result, result.success ? 200 : 400);
     }
 
+    // Catalogue step 6: the design form reads one Shopify product to link a colour's sizes (read only).
+    if (action === "product") {
+      if (!SET_ROLES.includes(user.role)) return json({ error: "You are not allowed to read Shopify products." }, 403);
+      const gid = toGid(body.shopify_product_id, "Product");
+      if (!gid.startsWith("gid://shopify/Product/")) return json({ error: "That is not a Shopify product id." }, 400);
+      const r = await shopify(`query one($id: ID!) { product(id: $id) { id title status } }`, { id: gid });
+      if (r.errors?.length) return json({ error: r.errors[0]?.message || "Shopify read failed" }, 400);
+      if (!r.data?.product) return json({ error: "Shopify has no product with that id." }, 404);
+      const { byProduct } = await readProducts([gid]);
+      return json({ success: true, product: { id: gid, title: r.data.product.title, status: r.data.product.status },
+        variants: (byProduct.get(gid) || []).map((x) => ({ variant_id: x.variantId, size: x.size, style: x.style, available: x.available, inventory_item_id: x.inventoryItemId, error: x.error })) });
+    }
+
+    // After linking a colour: copy its Shopify counts now instead of waiting for the rotation.
+    if (action === "refresh_colour") {
+      if (!SET_ROLES.includes(user.role)) return json({ error: "You are not allowed to refresh Shopify stock." }, 403);
+      if (!body.colour_link_id) return json({ error: "colour_link_id is required" }, 400);
+      const { results } = await refreshDesignColours([String(body.colour_link_id)], dryRun);
+      return json({ success: true, result: results[String(body.colour_link_id)] || null, dry_run: dryRun });
+    }
+
     if (action === "catalogue") {
       if (!SET_ROLES.includes(user.role)) return json({ error: "You are not allowed to read the Shopify catalogue." }, 403);
       return json({ success: true, ...(await readCatalogue(body.cursor ? String(body.cursor) : null)) });
@@ -796,7 +817,7 @@ Deno.serve(async (req) => {
       return json(result, result.success ? 200 : 400);
     }
 
-    return json({ error: "Unknown action. Use fetch, adjust, set, retry, hold, release, catalogue or sync." }, 400);
+    return json({ error: "Unknown action. Use fetch, adjust, set, retry, hold, release, catalogue, product, refresh_colour or sync." }, 400);
   } catch (e) {
     console.error("shopify-inventory-v2:", (e as Error).message);
     return json({ error: (e as Error).message }, 500);

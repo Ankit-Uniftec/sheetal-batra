@@ -124,10 +124,11 @@ export default function ProductDetail({ row, view, warehousesById, salesDays = 9
   const meta = (
     <>
       <span>{p.sku_id || "No SKU"}</span>
-      <Badge tone="plain">{TYPE_LABELS[row.type]}</Badge>
+      <Badge tone="plain">{p.design_combo ? "Design" : TYPE_LABELS[row.type]}</Badge>
       <Badge tone="plain">{(p.store_category || "").trim() || "All Stores"}</Badge>
       <StockBadge status={row.status} />
-      {row.type === TYPE_LXRTS && <span className="sr-mono">{p.shopify_product_id ? `Shopify ${shopifyNumber(p.shopify_product_id)}` : "No Shopify ID"}</span>}
+      {row.type === TYPE_LXRTS && !p.design_combo && <span className="sr-mono">{p.shopify_product_id ? `Shopify ${shopifyNumber(p.shopify_product_id)}` : "No Shopify ID"}</span>}
+      {p.design_combo && <span className="sr-muted">Design combination{p.switched_off ? " · switched off, still holding stock" : ""} · Shopify links are set per colour in the design form (step 6)</span>}
       {Number(p.discount_exempt_amount) > 0 && (
         <Badge tone="plain">No discount on ₹{Math.round(Number(p.discount_exempt_amount)).toLocaleString("en-IN")}</Badge>
       )}
@@ -317,7 +318,7 @@ export default function ProductDetail({ row, view, warehousesById, salesDays = 9
         </>
       )}
 
-      {row.type === TYPE_LXRTS && variants.length > 0 && (
+      {row.type === TYPE_LXRTS && !p.design_combo && variants.length > 0 && (
         <>
           <div className="sr-section-head"><h3>Sizes and Shopify variants</h3></div>
           <div className="sr-scroller" style={{ marginBottom: 20 }}>

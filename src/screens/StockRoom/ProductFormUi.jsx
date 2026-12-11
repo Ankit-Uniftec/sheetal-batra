@@ -132,36 +132,118 @@ export function Combo({ id, options, value, onChange, placeholder = "Type to sea
   );
 }
 
-/** Chips for the chosen values, a search box for the rest, and optional Select All / Clear All. */
-export function MultiSelect({ id, label, options, values, onChange, selectAll = false, placeholder, createLabel, onCreate, help }) {
-  const all = options.map((o) => o.value);
-  const every = all.length > 0 && all.every((v) => values.includes(v));
-  const remaining = options.filter((o) => !values.includes(o.value));
+/**
+ * Several values from a list, as a dropdown of checkboxes (11 Dec 2026).
+ * The field stays one line tall whatever is chosen (the choices are summed up
+ * in it), so fields side by side stay aligned. Inside: search, Select all /
+ * Clear (for what the search shows), tick boxes (Shift-click ticks a range),
+ * and "+ Add" for a value not in the list.
+ * `selectAll` is accepted for older callers; Select all is always offered.
+ */
+export function MultiSelect({ id, label, options, values, onChange, placeholder, createLabel, onCreate, help }) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const wrapRef = useRef(null);
+  const searchRef = useRef(null);
+  const lastRef = useRef(null);
+  const listId = useRef(`sr-msel-${Math.random().toString(36).slice(2, 9)}`).current;
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const onDown = (e) => { if (wrapRef.current && !wrapRef.current.contains(e.target)) setOpen(false); };
+    document.addEventListener("mousedown", onDown);
+    setTimeout(() => searchRef.current?.focus(), 0);
+    return () => document.removeEventListener("mousedown", onDown);
+  }, [open]);
+
   const byValue = (v) => options.find((o) => o.value === v) || { value: v, label: String(v) };
+  // Chosen values not in the list (an old value) are still shown and can be unticked.
+  const all = [...options, ...values.filter((v) => !options.some((o) => o.value === v)).map(byValue)];
+  const q = query.trim().toLowerCase();
+  const shown = q ? all.filter((o) => String(o.label).toLowerCase().includes(q)) : all;
+  const shownValues = shown.map((o) => o.value);
+  const everyShown = shown.length > 0 && shownValues.every((v) => values.includes(v));
+  const exact = q && all.some((o) => String(o.label).toLowerCase() === q);
+
+  // Keep the list's order, so the summary reads the same way each time.
+  const ordered = (set) => all.map((o) => o.value).filter((v) => set.has(v));
+  const toggle = (v, e) => {
+    const next = new Set(values);
+    const on = !next.has(v);
+    const i = shownValues.indexOf(v);
+    const j = lastRef.current == null ? -1 : shownValues.indexOf(lastRef.current);
+    if (e?.shiftKey && j >= 0 && i >= 0) {
+      shownValues.slice(Math.min(i, j), Math.max(i, j) + 1).forEach((x) => (on ? next.add(x) : next.delete(x)));
+    } else if (on) next.add(v); else next.delete(v);
+    lastRef.current = v;
+    onChange(ordered(next));
+  };
+  const selectShown = () => {
+    const next = new Set(values);
+    shownValues.forEach((v) => (everyShown ? next.delete(v) : next.add(v)));
+    onChange(ordered(next));
+  };
+  const create = () => { if (onCreate && query.trim()) { onCreate(query.trim()); setQuery(""); } };
+
+  const labels = values.map((v) => byValue(v).label);
+  const summary = !values.length ? (placeholder || "Choose…")
+    : labels.length <= 2 ? labels.join(", ") : `${labels.slice(0, 2).join(", ")} +${labels.length - 2} more`;
 
   return (
     <PField label={label} htmlFor={id} help={help}
-      actions={selectAll && all.length > 0 && (
-        <button type="button" className="sr-linkbtn" onClick={() => onChange(every ? [] : all)}>{every ? "Clear All" : "Select All"}</button>
-      )}>
-      {values.length > 0 && (
-        <div className="sr-chips">
-          {values.map((v) => {
-            const o = byValue(v);
-            return (
-              <span key={v} className="sr-chip">
-                {o.hex !== undefined && <ColourDot hex={o.hex} />}
-                {o.label}
-                <button type="button" className="sr-chip-x" aria-label={`Remove ${o.label}`} onClick={() => onChange(values.filter((x) => x !== v))}>×</button>
-              </span>
-            );
-          })}
-        </div>
-      )}
-      <Combo id={id} options={remaining} value={undefined} clearOnPick placeholder={placeholder}
-        createLabel={createLabel} onCreate={onCreate} onChange={(v) => onChange([...values, v])} />
+      actions={values.length > 0 && <span className="sr-msel-count">{values.length} of {all.length}</span>}>
+      <div className="sr-msel" ref={wrapRef}>
+        <button id={id} type="button" className={`sr-input sr-msel-btn${values.length ? "" : " is-empty"}`}
+          aria-haspopup="listbox" aria-expanded={open} aria-controls={listId} title={labels.join(", ")}
+          onClick={() => setOpen((o) => !o)}
+          onKeyDown={(e) => { if (e.key === "Escape" && open) { e.stopPropagation(); setOpen(false); } }}>
+          <span className="sr-msel-sum">{summary}</span>
+          <span className="sr-msel-caret" aria-hidden="true">▾</span>
+        </button>
+        {open && (
+          <div className="sr-msel-panel" id={listId}
+            onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setOpen(false); } }}>
+            <input ref={searchRef} className="sr-input sr-msel-search" value={query} placeholder="Search…" aria-label={`Search ${label || ""}`}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); if (!exact && createLabel) create(); else if (shown.length === 1) toggle(shown[0].value); } }} />
+            <div className="sr-msel-acts">
+              <button type="button" className="sr-linkbtn" onClick={selectShown} disabled={!shown.length}>
+                {everyShown ? (q ? "Untick shown" : "Clear all") : (q ? `Tick all ${shown.length} shown` : "Select all")}
+              </button>
+              {values.length > 0 && !everyShown && <button type="button" className="sr-linkbtn" onClick={() => onChange([])}>Clear all</button>}
+              <span className="sr-msel-tip">Shift-click to tick a range</span>
+            </div>
+            <div className="sr-msel-list" role="listbox" aria-multiselectable="true">
+              {shown.map((o) => {
+                const on = values.includes(o.value);
+                return (
+                  <label key={String(o.value)} className={`sr-msel-item${on ? " is-on" : ""}`} role="option" aria-selected={on}
+                    onMouseDown={(e) => { if (e.shiftKey) e.preventDefault(); }}>
+                    <input type="checkbox" checked={on} onChange={() => {}} onClick={(e) => toggle(o.value, e)} />
+                    {o.hex !== undefined && <ColourDot hex={o.hex} />}
+                    <span>{o.label}</span>
+                  </label>
+                );
+              })}
+              {!shown.length && <div className="sr-combo-empty">No match</div>}
+            </div>
+            {createLabel && q && !exact && (
+              <button type="button" className="sr-msel-create" onClick={create}>＋ {createLabel} “{query.trim()}”</button>
+            )}
+            <div className="sr-msel-foot">
+              <button type="button" className="sr-btn" onClick={() => setOpen(false)}>Done</button>
+            </div>
+          </div>
+        )}
+      </div>
     </PField>
   );
+}
+
+/** Tick-all helper for a row of pills / a list: "Select all" or "Clear all". */
+export function SelectAllLink({ all, values, onChange }) {
+  const every = all.length > 0 && all.every((v) => values.includes(v));
+  return <button type="button" className="sr-linkbtn" onClick={() => onChange(every ? [] : all)}>{every ? "Clear all" : "Select all"}</button>;
 }
 
 /** Yes / No switch. */

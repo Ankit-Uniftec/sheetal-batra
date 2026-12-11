@@ -596,7 +596,7 @@ export function CalendarPage({ ctx }) {
 // a total) and made-to-order designs (no stock) are shown apart.
 const STOCK_LEVELS = [{ value: "ok", label: "In Stock" }, { value: "low", label: "Low Stock" }, { value: "out", label: "Out of Stock" }];
 const STOCKED_TYPES = [{ value: TYPE_LXRTS, label: TYPE_LABELS[TYPE_LXRTS] }, { value: "custom", label: TYPE_LABELS.custom }];
-const LEVEL_PILL = { ok: ["ok", "In stock"], low: ["warn", "Low"], out: ["crit", "Out"] };
+const LEVEL_PILL = { ok: ["ok", "In stock"], low: ["warn", "Low"], out: ["crit", "Out"], mto: ["gold", "Made to order"] };
 const sizeLine = (r) => {
   const by = r.stock.bySize;
   if (!by || !Object.keys(by).length) return r.type === TYPE_LXRTS ? "No sizes set up" : "One total, no sizes";

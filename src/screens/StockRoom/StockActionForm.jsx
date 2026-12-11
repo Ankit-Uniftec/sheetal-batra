@@ -533,7 +533,7 @@ export default function StockActionForm({ mode, initial = {}, view, onClose, onD
           <Icon name="alert" width={1.8} />
           <span>
             {SHOPIFY_SYNC_ON
-              ? "LXRTS lines will also update Shopify, so the order form shows the new stock."
+              ? "LXRTS lines, and design sizes linked to a Shopify variant, will also update Shopify, so the order form shows the new stock."
               : "Shopify will not be updated from this environment. LXRTS changes are saved here and listed under Integrity as not sent."}
           </span>
         </p>
