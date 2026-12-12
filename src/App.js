@@ -1,6 +1,7 @@
 import { lazy, Suspense } from "react";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import UpdateBanner from "./components/UpdateBanner";
+import EnvironmentBanner from "./components/EnvironmentBanner";
 import PrivateRoute from "./components/PrivateRoute";
 import ErrorBoundary from "./components/ErrorBoundary";
 
@@ -72,6 +73,8 @@ function App() {
     <BrowserRouter>
       {/* Long-running tabs get a refresh prompt when a new build is deployed. */}
       <UpdateBanner />
+      {/* Red "STAGING" tag on any build not pointed at the live database. */}
+      <EnvironmentBanner />
       <ErrorBoundary>
         <Suspense fallback={routeFallback}>
           <Routes>
