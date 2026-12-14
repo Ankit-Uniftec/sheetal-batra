@@ -146,7 +146,6 @@ export default function SaDashboard() {
         return;
       }
       setSp(me);
-      localStorage.setItem("sp_email", user.email);
       if ((/exhib/i.test(me.store_name || "") || /exhib/i.test(me.designation || "")) && activeTab === "today") setActiveTab("exhibitions");
       const now = new Date(); const y = now.getFullYear(); const m = now.getMonth() + 1;
       const target = supabase.from("sa_monthly_targets").select("target_amount, year, month")

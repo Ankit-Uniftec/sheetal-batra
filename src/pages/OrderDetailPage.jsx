@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { supabase } from "../lib/supabaseClient";
+import { staffEmail } from "../lib/tabLogin";
 import { useAuth } from "../context/AuthContext";
 import { useNavigate, useParams, useLocation } from "react-router-dom";
 import formatPhoneNumber from "../utils/formatPhoneNumber";
@@ -519,7 +520,7 @@ export default function OrderDetailPage() {
             {/* Payment proofs (meeting point 26): staff only, never on a customer's own order page,
                 because a proof is usually a screenshot of someone's bank or UPI app. */}
             {fromAssociate && (
-              <PaymentProofsPanel order={order} showPopup={showPopup} uploadedBy={localStorage.getItem("sp_email") || user?.email || null} className="of-card ov-proofs" />
+              <PaymentProofsPanel order={order} showPopup={showPopup} uploadedBy={staffEmail() || user?.email || null} className="of-card ov-proofs" />
             )}
 
             <Section title="Delivery">

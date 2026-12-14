@@ -1,6 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 import config from "../config/config";
 import { supabase } from "../lib/supabaseClient";
+import { newestLogin, shareRenewed } from "../lib/tabLogin";
 
 // ============================================================
 // Release 35 — act as the SALES ASSOCIATE during an order.
@@ -39,6 +40,7 @@ async function refreshParked(saved) {
   if (!res.ok || !body.access_token) throw new Error(body.error_description || body.msg || "Could not refresh the SA login.");
   const next = { ...saved, access_token: body.access_token, refresh_token: body.refresh_token || saved.refresh_token };
   sessionStorage.setItem(KEY, JSON.stringify(next));
+  shareRenewed(next);
   return next.access_token;
 }
 
@@ -46,6 +48,7 @@ async function refreshParked(saved) {
 export async function getStaffToken() {
   let saved = null;
   try { saved = JSON.parse(sessionStorage.getItem(KEY) || "null"); } catch { saved = null; }
+  if (saved) saved = newestLogin(saved); // another tab of the same person may have renewed it
   const { data: { session: live } } = await supabase.auth.getSession();
   const liveEmail = String(live?.user?.email || "").toLowerCase();
   // The live session is still the SA (no OTP step in this order): use it, and

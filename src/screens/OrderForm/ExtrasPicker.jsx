@@ -3,18 +3,20 @@ import formatIndianNumber from "../../utils/formatIndianNumber";
 import { SearchableSelect } from "../../components/SearchableSelect";
 
 // ============================================================
-// Extras, in place: every extra is a button, one tap adds it in the outfit's
+// Extras, in place: each extra the product is sold with is a button, one tap adds it in the outfit's
 // colour. The colour can be changed on its row; a second tap adds another one.
 // ============================================================
 const NONE = { name: "", hex: "" };
 
-export default function ExtrasPicker({ all = [], value = [], onChange, colours = [], defaultColour, disabled }) {
+export default function ExtrasPicker({ all = [], value = [], onChange, colours = [], defaultColour, disabled, needed = "" }) {
   const add = (x) => onChange([...value, { name: x.name, color: defaultColour?.name ? defaultColour : NONE, price: Number(x.price) || 0 }]);
   const options = colours.map((c) => ({ label: c.name, value: c.name, hex: c.hex }));
   if (disabled && !value.length) return null;
   return (
     <div className="of-xp">
-      {!disabled && (
+      {!disabled && !all.length && !value.length && <p className="of-muted">This product has no extras.</p>}
+      {!disabled && needed && <p className="of-note" role="status"><span>This outfit is sold with <b>{needed}</b>. Tap it to add it.</span></p>}
+      {!disabled && all.length > 0 && (
         <div className="of-xp-all" role="group" aria-label="Add extras">
           {all.map((x) => {
             const n = value.filter((v) => v.name === x.name).length;

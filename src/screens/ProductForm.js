@@ -28,7 +28,7 @@ import { fetchShopifyInventory } from "../utils/shopifyInventory";
 import { isOrderMode } from "../utils/orderMode";
 import { STOCK_HEAD_OPTIONS, isValidStockHeadDesignation } from "../utils/stockProductionHead";
 import { chartValueSet, measurementsForSize } from "../utils/b2bSizeChart";
-import { useBarcodeScanner } from "../hooks/useBarcodeScanner";
+import useLabelGun from "../hooks/useLabelGun";
 import useStockHoldKeepAlive from "../hooks/useStockHoldKeepAlive";
 import { holdStockPiece, releaseStockPiece } from "../utils/shopifyInventory";
 import { scanProblem, writeHeldCodes, isCustomPieceCode } from "../utils/stockPieces";
@@ -48,7 +48,9 @@ import { readExchangeContext, clearExchangeContext } from "../utils/exchange";
 import { loadCatalogueSettings } from "../utils/catalogue/catalogueSettings";
 import { designLineFields, isDesignLine, repriceDesignLine, readyCount, designColour, designChoiceLists, defaultDesignColour, designPhoto, variationFor, choiceOfLine } from "../utils/catalogue/designOrderLine";
 import { hasDupatta } from "../utils/catalogue/designPrice";
+import { combinationExtra, extraStillNeeded, extrasOnOffer, startingExtras } from "../utils/catalogue/productExtras";
 import { NO_DUPATTA } from "../utils/catalogue/designModel";
+import useOrderStep from "../hooks/useOrderStep";
 
 // Release 40: add design products not already in the list (by id), sorted by name.
 const withDesignProducts = (list, extra) => {
@@ -254,6 +256,7 @@ export default function ProductForm() {
   // Exchange (r42): opened from an order's Exchange button for a different
   // product. Any other way into the form drops a leftover exchange, so a normal
   // order can never become an exchange order by accident.
+  const orderStep = useOrderStep("store", 1);
   const [exchangeCtx] = useState(() => (location.state?.exchange ? readExchangeContext() : (clearExchangeContext(), null)));
 
   // Read comms engagement type from sessionStorage (set by CommsOrderForm).
@@ -1686,22 +1689,7 @@ export default function ProductForm() {
     }
   };
 
-  // A scanner gun types like a keyboard: its first two letters land in the
-  // field being edited before it is recognised as a scan. Take them out again.
-  const onGunScan = (code) => {
-    const el = document.activeElement;
-    if (el && /^(INPUT|TEXTAREA)$/.test(el.tagName) && el.type !== "number" && el.type !== "date") {
-      const lead = String(code).slice(0, 2);
-      const at = el.selectionStart ?? el.value.length;
-      if (lead && el.value.slice(at - 2, at).toUpperCase() === lead.toUpperCase()) {
-        const proto = el.tagName === "INPUT" ? HTMLInputElement.prototype : HTMLTextAreaElement.prototype;
-        Object.getOwnPropertyDescriptor(proto, "value").set.call(el, el.value.slice(0, at - 2) + el.value.slice(at));
-        el.dispatchEvent(new Event("input", { bubbles: true }));
-      }
-    }
-    handlePieceScan(code);
-  };
-  useBarcodeScanner({ onScan: onGunScan, enabled: scanAllowed && !scanBusy });
+  useLabelGun({ onScan: handlePieceScan, enabled: scanAllowed && !scanBusy });
   /** Release 40: a custom piece's own label (RAH-CP-M-001) picks that piece. */
   const scanCustomPiece = async (code) => {
     if (orderItems.some((it) => String(it.custom_piece_code || "").toUpperCase() === code) || customPiece?.code === code) {
@@ -1773,6 +1761,11 @@ export default function ProductForm() {
   // ─── new-style design (catalogue step 4) ───────────────────
   const findNamedColour = (n) => colors.find((c) => String(c.name).toLowerCase() === String(n || "").toLowerCase()) || { name: n || "", hex: "" };
 
+  /** The colour an extra starts in: the top's, in a design's own words. */
+  const outfitColour = (d, name) => {
+    const row = designColour(d, name);
+    return row?.top_color?.name ? row.top_color : findNamedColour(name);
+  };
   /** A design colour fills the item, top, bottom and dupatta colours. */
   const applyDesignColour = (d, name) => {
     const row = designColour(d, name);
@@ -1793,6 +1786,7 @@ export default function ProductForm() {
     const first = d.variations.find((v) => v.top === selectedProduct.default_top && v.bottom === selectedProduct.default_bottom) || d.variations[0] || {};
     const colour = defaultDesignColour(d);
     setDesignChoice({ productId: selectedProduct.id, colour, fabric: first.fabric || "", dupatta: first.dupatta || "", extra: first.extra || "" });
+    setSelectedExtrasWithColors(startingExtras(d, first, extrasOnOffer({ product: selectedProduct, design: d, all: globalExtras, choice: first }), outfitColour(d, colour)));
     setDesignReady(false);
     if (first.top) setSelectedTop(first.top);
     if (first.bottom) setSelectedBottom(first.bottom);
@@ -1808,15 +1802,18 @@ export default function ProductForm() {
     if (hasDupatta(designChoice.dupatta)) return designChoice.dupatta;
     return (selectedDesign && designChoiceLists(selectedDesign).dupattas.find((d) => hasDupatta(d))) || "";
   };
-  const currentDesignChoice = () => ({
-    colour: designChoice.colour || selectedTopColor?.name || "",
-    fabric: designChoice.fabric,
-    top: selectedTop,
-    bottom: selectedBottom,
-    dupatta: designDupatta(),
-    extra: designChoice.extra,
-    size: selectedSize,
-  });
+  const currentDesignChoice = () => {
+    const choice = {
+      colour: designChoice.colour || selectedTopColor?.name || "",
+      fabric: designChoice.fabric,
+      top: selectedTop,
+      bottom: selectedBottom,
+      dupatta: designDupatta(),
+      extra: "",
+      size: selectedSize,
+    };
+    return { ...choice, extra: combinationExtra(selectedDesign, choice, selectedExtrasWithColors, designReady) };
+  };
   // Ready pieces already in this order are not free any more (a scanned one has left the count already).
   const readyInOrder = (variationId, size, exceptId = null) => orderItems
     .filter((it) => it._id !== exceptId && it.fulfilment === "ready" && !it.custom_piece_id && !it.stock_piece_code && it.variation_id === variationId && sameSize(it.size, size))
@@ -1838,6 +1835,7 @@ export default function ProductForm() {
       ready: designReadyOn,
       sizeChart: sizeChartRow(selectedSize, isKidsProduct),
       measurements,
+      extras: selectedExtrasWithColors,
     })
     : null);
 
@@ -1934,6 +1932,7 @@ export default function ProductForm() {
     if (choice.bottom) setSelectedBottom(choice.bottom);
     setIncludesDupatta(hasDupatta(choice.dupatta));
     if (colour) applyDesignColour(d, colour);
+    setSelectedExtrasWithColors(startingExtras(d, choice, extrasOnOffer({ product: d.product, design: d, all: globalExtras, choice }), outfitColour(d, colour), true));
     setSelectedSize(size);
   };
   const pickStandardStock = (group, size) => {
@@ -1991,6 +1990,13 @@ export default function ProductForm() {
     return measurementsForSize(line.measurements, chart[size], keys, kids ? KIDS_MEASUREMENT_FIELDS : measurementFields,
       new Set([...SIZE_CHART_VALUE_SET, ...chartValueSet(KIDS_SIZE_CHART)]));
   };
+  /** The line's extras for another ready combination: that combination's own, and the add-ons it had. */
+  const extrasOfStock = (line, v, colour) => {
+    const d = designs[line.design_id];
+    const isOwn = (x, name) => String(x?.name || "").trim().toLowerCase() === String(name || "").trim().toLowerCase();
+    const added = (line.extras || []).filter((x) => !isOwn(x, line.design_extra) && !isOwn(x, v.extra));
+    return { extras: [...startingExtras(d, v, extrasOnOffer({ product: d.product, design: d, all: globalExtras, choice: v }), outfitColour(d, colour), true), ...added] };
+  };
   const lineToStandard = (line, group, size) => {
     const v = group.variation;
     const withDupatta = hasDupatta(v.dupatta);
@@ -1999,6 +2005,7 @@ export default function ProductForm() {
     updateItem(line._id, {
       ...NOT_A_PIECE, ...lineColours(designs[line.design_id], group.colour || line.design_colour || "", withDupatta),
       fabric: v.fabric || null, top: v.top || "", bottom: v.bottom || "", design_extra: v.extra || "",
+      ...extrasOfStock(line, v, group.colour || line.design_colour || ""),
       includes_dupatta: withDupatta, dupatta_type: withDupatta ? v.dupatta : null,
       size, isKids: kids, category: kids ? "Kids" : "Women", quantity: Math.max(1, Math.min(line.quantity || 1, free)),
       measurements: lineMeasurements(line, v.top, v.bottom, size), fulfilment: "ready",
@@ -2074,7 +2081,7 @@ export default function ProductForm() {
     if (!dl) return null;
     if (activeCustomPiece) return { ...dl, color: findNamedColour(activeCustomPiece.colour) };
     const colour = currentDesignChoice().colour;
-    return { ...dl, design_extra: designChoice.extra || null, color: designChoice.colour ? selectedColor : findNamedColour(colour) };
+    return { ...dl, design_extra: currentDesignChoice().extra || null, color: designChoice.colour ? selectedColor : findNamedColour(colour) };
   };
 
   /** Comms reservations: { title, message } when this product (or size) is reserved now. */
@@ -2322,12 +2329,7 @@ export default function ProductForm() {
     let price = getBasePrice();
 
     // ➕ ADD EXTRAS PRICE
-    selectedExtrasWithColors.forEach((extraItem) => {
-      const extraRow = globalExtras.find((e) => e.name === extraItem.name);
-      if (extraRow) {
-        price += Number(extraRow.price || 0);
-      }
-    });
+    selectedExtrasWithColors.forEach((extraItem) => { price += Number(extraItem.price || 0); });
 
     return Math.round(price);
   };
@@ -2691,6 +2693,7 @@ export default function ProductForm() {
     if (isStockOrder) targetRoute = "/orderDetail";
     else if (isCommsOrder) targetRoute = "/comms-review-order";
     else targetRoute = "/confirmDetail";
+    orderStep.finish(targetRoute === "/confirmDetail" ? 2 : 3); // stock and Comms orders have no payment page
     navigate(targetRoute, {
       state: {
         orderPayload,
@@ -3028,7 +3031,8 @@ export default function ProductForm() {
                 {!isSyncProduct && !activeCustomPiece && (
                   <>
                     <p className="of-label of-xp-title">Extras <span>one tap adds it, in the outfit's colour</span></p>
-                    <ExtrasPicker all={globalExtras} value={selectedExtrasWithColors} onChange={setSelectedExtrasWithColors}
+                    <ExtrasPicker all={extrasOnOffer({ product: selectedProduct, design: selectedDesign, all: globalExtras, choice: currentDesignChoice() })} value={selectedExtrasWithColors} onChange={setSelectedExtrasWithColors}
+                      needed={extraStillNeeded(selectedDesign, currentDesignChoice(), selectedExtrasWithColors)}
                       colours={colors} defaultColour={selectedTopColor?.name ? selectedTopColor : selectedBottomColor} />
                   </>
                 )}
@@ -3220,6 +3224,7 @@ export default function ProductForm() {
         if (item.bottom && CATEGORY_KEY_MAP[item.bottom]) keys.add(CATEGORY_KEY_MAP[item.bottom]);
         const names = keys.size > 1 ? Array.from(keys).map((k) => CATEGORY_DISPLAY_NAMES[k]) : ALL_MEASUREMENT_CATEGORIES;
         const set = (patch) => updateItem(item._id, patch);
+        const lineDesign = isDesignLine(item) ? designs[item.design_id] || null : null;
         const close = () => toggleExpand(item._id);
         return (
           <div className="of-veil" key={item._id} onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
@@ -3265,7 +3270,8 @@ export default function ProductForm() {
                 {!asIs && (
                   <>
                     <h3>Extras</h3>
-                    <ExtrasPicker all={globalExtras} value={item.extras || []} onChange={(extras) => set({ extras })}
+                    <ExtrasPicker all={extrasOnOffer({ product: products.find((p) => p.id === item.product_id), design: lineDesign, all: globalExtras, choice: lineDesign ? choiceOfLine(item) : {} })} value={item.extras || []} onChange={(extras) => set(lineDesign ? { extras, design_extra: "" } : { extras })}
+                      needed={lineDesign ? extraStillNeeded(lineDesign, choiceOfLine(item), item.extras) : ""}
                       colours={colors} defaultColour={item.top_color?.name ? item.top_color : item.bottom_color} />
                   </>
                 )}

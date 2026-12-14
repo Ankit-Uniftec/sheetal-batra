@@ -1,6 +1,8 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "../lib/supabaseClient";
+import { settleSignIn, staffEmail } from "../lib/tabLogin";
+import { HOME_OF_ROLE, leaveSignInIfSignedIn, rememberStaff } from "../utils/staffHome";
 import { usePopup } from "../components/Popup";
 import SafShell from "../components/saFlow/SafShell";
 
@@ -12,6 +14,16 @@ export default function SALogin() {
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
+
+  // Already signed in: no form, straight to the dashboard.
+  const [checking, setChecking] = useState(true);
+  useEffect(() => {
+    let off = false;
+    leaveSignInIfSignedIn((to, opts) => { if (!off) navigate(to, opts); })
+      .catch(() => false)
+      .then((left) => { if (!off && !left) setChecking(false); });
+    return () => { off = true; };
+  }, [navigate]);
 
   const handleLogin = async () => {
     const normalizedEmail = email.trim().toLowerCase();
@@ -26,6 +38,7 @@ export default function SALogin() {
     }
 
     setLoading(true);
+    const before = staffEmail(); // who this tab belonged to
 
     try {
       const { data: authData, error: authError } =
@@ -44,6 +57,8 @@ export default function SALogin() {
         return;
       }
 
+      settleSignIn(normalizedEmail, before);
+
       const { data: userRecord, error: roleError } = await supabase
         .from("salesperson")
         .select("role")
@@ -60,85 +75,10 @@ export default function SALogin() {
         return;
       }
 
-      if (userRecord.role === "salesperson" || userRecord.role === "sa_services") {
-        localStorage.setItem("sp_email", normalizedEmail);
-        navigate("/AssociateDashboard");
-      } else if (userRecord.role === "warehouse") {
-        navigate("/warehouseDashboard");
-      } else if (userRecord.role === "inventory") {
-        // Inventory lands on the Stock Room; /inventoryDashboard stays reachable from its menu.
-        navigate("/stock-room");
-      } else if (userRecord.role === "accounts") {
-        navigate("/accounts")
-      } else if (userRecord.role === "accountant") {
-        navigate("/accountant-dashboard")
-      } else if (userRecord.role === "head_of_design") {
-        navigate("/head-of-design-dashboard")
-      } else if (userRecord.role === "scan_station") {
-        navigate("/scan-station")
-      } else if (userRecord.role === "gm") {
-        navigate("/gm-dashboard")
-      } else if (userRecord.role === "retail_manager") {
-        navigate("/retail-manager-dashboard");
-      } else if (userRecord.role === "admin") {
-        navigate("/admin")
-      } else if (userRecord.role === "coo") {
-        navigate("/coo-dashboard")
-      } else if (userRecord.role === "ceo") {
-        navigate("/ceo-dashboard")
-      } else if (userRecord.role === "ceo_assistant") {
-        navigate("/ceo-assistant-dashboard")
-      } else if (userRecord.role === "assistant_cmo") {
-        navigate("/assistant-cmo-dashboard")
-      } else if (userRecord.role === "comms") {
-        navigate("/comms-dashboard")
-      } else if (userRecord.role === "walkin_viewer") {
-        // Walk-in-only login: lands on the dedicated Walk-Ins dashboard.
-        navigate("/walkin-dashboard")
-      } else if (userRecord.role === "store_manager") {
-        navigate("/store-manager-dashboard");
-      } else if (userRecord.role === "shopify_orders") {
-        // Website (Shopify) orders login: lands on the Shopify orders dashboard.
-        navigate("/shopify-orders-dashboard");
-      } else if (userRecord.role === "packaging") {
-        // Packaging & dispatch desk: the queue of orders ready to box and ship.
-        navigate("/packaging-dashboard");
-      } else if (userRecord.role === "executive") {
-        const { data: prof } = await supabase.from("profiles").select("full_name, store, store_name").eq("id", authData.user.id).single();
-        sessionStorage.setItem("currentSalesperson", JSON.stringify({
-          store: prof?.store || prof?.store_name || "B2B",
-          name: prof?.full_name || "",
-          email: normalizedEmail,
-        }));
-        navigate("/b2b-executive-dashboard")
-      } else if (userRecord.role === "merchandiser") {
-        const { data: prof } = await supabase.from("profiles").select("full_name, store, store_name").eq("id", authData.user.id).single();
-        sessionStorage.setItem("currentSalesperson", JSON.stringify({
-          store: prof?.store || prof?.store_name || "B2B",
-          name: prof?.full_name || "",
-          email: normalizedEmail,
-        }));
-        navigate("/b2b-merchandiser-dashboard")
-      } else if (userRecord.role === "production") {
-        const { data: prof } = await supabase.from("profiles").select("full_name, store, store_name").eq("id", authData.user.id).single();
-        sessionStorage.setItem("currentSalesperson", JSON.stringify({
-          store: prof?.store || prof?.store_name || "B2B",
-          name: prof?.full_name || "",
-          email: normalizedEmail,
-        }));
-        navigate("/b2b-production-dashboard")
-      } else if (userRecord.role === "production_manager") {
-        const { data: sp } = await supabase
-          .from("salesperson")
-          .select("name, store")
-          .eq("email", normalizedEmail)
-          .single();
-        sessionStorage.setItem("currentSalesperson", JSON.stringify({
-          store: sp?.store || "All",
-          name: sp?.name || "",
-          email: normalizedEmail,
-        }));
-        navigate("/production-manager-dashboard");
+      const home = HOME_OF_ROLE[userRecord.role];
+      if (home) {
+        await rememberStaff(userRecord.role, authData.user);
+        navigate(home, { replace: true }); // Back must not return to the sign-in form
       } else {
         showPopup({
           title: "Unknown role",
@@ -159,6 +99,8 @@ export default function SALogin() {
       setLoading(false);
     }
   };
+
+  if (checking) return <div className="saf-wait" role="status" aria-label="Loading"><span className="route-dots"><i /><i /><i /></span></div>;
 
   // Release 39: redesigned (shared SA journey frame); sign-in logic unchanged.
   return (

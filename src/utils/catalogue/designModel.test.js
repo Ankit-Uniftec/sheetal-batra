@@ -92,3 +92,15 @@ describe("rows to save, and back", () => {
     expect(priceTable(back).map((x) => x.price)).toEqual(priceTable(raha()).map((x) => x.price));
   });
 });
+
+describe("extras", () => {
+  const withPotli = () => ({ ...raha(), options: { ...raha().options, dupatta: [], extra: ["Potli"] }, rules: [] });
+  test("a ticked extra is optional: sold with and without it", () => {
+    expect(buildCombos(withPotli().options).map(comboLabel)).toEqual(["Velvet Long Kurta with Palazzo", "Velvet Long Kurta with Palazzo + Potli"]);
+  });
+  test("opening and saving a design keeps exactly the mixes that were sold", () => {
+    const sold = [{ top: "Kurta", extra: "" }, { top: "Dress", extra: "Slip" }].map((x) => ({ fabric: "", bottom: "", dupatta: "", active: true, ...x }));
+    const back = draftFromRows({ id: "p", name: "Aamish" }, [{ colour: "Ivory" }], [...sold, { ...sold[1], colour_id: "c", active: false }]);
+    expect(rowsForSave(back).variations.filter((v) => v.active).map((v) => [v.top, v.extra])).toEqual([["Kurta", ""], ["Dress", "Slip"]]);
+  });
+});

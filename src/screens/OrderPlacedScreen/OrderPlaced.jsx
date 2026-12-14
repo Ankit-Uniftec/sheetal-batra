@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { supabase } from "../../lib/supabaseClient";
+import { newestLogin } from "../../lib/tabLogin";
 import SafShell from "../../components/saFlow/SafShell";
 import { usePopup } from "../../components/Popup";
 import { startOrderMode } from "../../utils/orderMode";
@@ -27,7 +28,7 @@ export default function OrderPlaced() {
     // would redirect us to /login before setSession() can restore).
     try {
       const raw = sessionStorage.getItem("associateSession");
-      const saved = raw ? JSON.parse(raw) : null;
+      const saved = raw ? newestLogin(JSON.parse(raw)) : null;
       const expectedEmail = saved?.user?.email?.toLowerCase();
       const returnDashboard = sessionStorage.getItem("returnDashboard") || "/AssociateDashboard";
 

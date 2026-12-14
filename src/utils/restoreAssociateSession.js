@@ -1,4 +1,5 @@
 import { supabase } from "../lib/supabaseClient";
+import { newestLogin } from "../lib/tabLogin";
 import { releaseAllHeld } from "./stockPieces";
 import { readCustomHolds, releaseCustomPiece, writeCustomHolds } from "./catalogue/customPieces";
 import { clearExchangeContext } from "./exchange";
@@ -53,7 +54,7 @@ export async function restoreAssociateSession(navigate) {
     const savedSession = sessionStorage.getItem("associateSession");
 
     if (savedSession) {
-      const session = JSON.parse(savedSession);
+      const session = newestLogin(JSON.parse(savedSession));
 
       // Put the associate's login session back in Supabase, replacing the
       // customer's order-placing session created by OTP.

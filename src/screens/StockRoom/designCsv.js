@@ -59,6 +59,7 @@ const DESIGN_GUIDE = [
   "Leave design_sku blank: new designs are numbered automatically. A design that already exists is changed in the design form, not here.",
   "Lists use | between values (sizes, collections, options). Garment values must be in the form's lists; colours in the colour list.",
   "combinations_off: combinations to switch off, separated by ; with their values separated by , (e.g. Long Kurta, Palazzo, Without Dupatta). Every other mix of the options is on.",
+  "extra_options: the only extras the order forms offer for the design. Each is optional; the outfit is also sold without it. To switch a mix off, add the extra at the end of its combinations_off entry.",
   "price_rules: separated by ; as values:amount. +2000 / -500 adds to the starting price, =48000 sets the price. Values: colour, fabric, top, bottom, dupatta, extra, size, joined by & (e.g. colour=Red&top=Kurta:=48000).",
   "on_sale: yes puts the design on the order form; blank or no saves it as a draft.",
 ];
@@ -260,8 +261,8 @@ export function designExportRows(designs) {
   designs.forEach(({ product: p, colours = [], variations = [], rules = [], collections = [] }) => {
     const opts = { fabric: [], top: [], bottom: [], dupatta: [], extra: [] };
     variations.forEach((v) => OPTION_KINDS.forEach((k) => { const x = clean(v[k]); if (x && !pick(opts[k], x)) opts[k].push(x); }));
-    const offKeys = new Set(variations.filter((v) => v.active === false && !v.colour_id).map((v) => comboKey(v)));
-    const off = buildCombos(opts, []).filter((c) => offKeys.has(c.key))
+    const onKeys = new Set(variations.filter((v) => v.active !== false).map((v) => comboKey(v)));
+    const off = (variations.length ? buildCombos(opts, []) : []).filter((c) => !onKeys.has(c.key))
       .map((c) => OPTION_KINDS.map((k) => clean(c[k])).filter(Boolean).join(", "));
     const head = {
       design_sku: p.sku_id || "", design: p.name, store_category: p.store_category || DEFAULT_STORE_CATEGORY,

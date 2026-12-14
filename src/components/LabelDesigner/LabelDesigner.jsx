@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { supabase } from "../../lib/supabaseClient";
+import { staffEmail } from "../../lib/tabLogin";
 import Popup, { usePopup } from "../Popup";
 import { downloadSkuBarcodeSheet } from "../../utils/pdfLazy";
 import {
@@ -171,7 +172,7 @@ export default function LabelDesigner({ surface = SKU_LABEL_SURFACE }) {
       const saved = await saveLabelTemplate(
         surface,
         template,
-        user?.email || localStorage.getItem("sp_email") || null
+        user?.email || staffEmail() || null
       );
       setTemplate(saved);
       setDirty(false);

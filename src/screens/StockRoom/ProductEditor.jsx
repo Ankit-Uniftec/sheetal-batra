@@ -11,7 +11,7 @@ import { checkDuplicateName, SIZE_OPTIONS } from "../../components/AddProduct/cs
 import { STORE_CATEGORIES, DEFAULT_STORE_CATEGORY } from "../../utils/storeCategory";
 import { normalizeShopifyId, shopifyNumber } from "../../utils/shopifyInventory";
 import {
-  formatUnits, isInvalidCount, UNLIMITED_SENTINEL, TYPE_LXRTS, TYPE_CUSTOM, TYPE_MTO, TYPE_LABELS, productType, collectionLabel,
+  formatUnits, formatInr, isInvalidCount, UNLIMITED_SENTINEL, TYPE_LXRTS, TYPE_CUSTOM, TYPE_MTO, TYPE_LABELS, productType, collectionLabel,
 } from "./stockRoomModel";
 
 // ============================================================
@@ -54,7 +54,7 @@ export default function ProductEditor({ productId, view, user, onClose, onDone }
   const ledger = view.ledger;
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
-  const [options, setOptions] = useState({ tops: [], bottoms: [], colors: [], dupattaColors: [] });
+  const [options, setOptions] = useState({ tops: [], bottoms: [], extras: [], colors: [], dupattaColors: [] });
   const [liveNames, setLiveNames] = useState([]);
   const [original, setOriginal] = useState(null);
 
@@ -73,6 +73,7 @@ export default function ProductEditor({ productId, view, user, onClose, onDone }
   const [years, setYears] = useState({}); // { [collectionId]: "2026" | "" }, only the ones changed here
   const [tops, setTops] = useState([]);
   const [bottoms, setBottoms] = useState([]);
+  const [extras, setExtras] = useState([]);
   const [defaultTop, setDefaultTop] = useState("");
   const [defaultBottom, setDefaultBottom] = useState("");
   const [defaultColor, setDefaultColor] = useState("");
@@ -114,6 +115,7 @@ export default function ProductEditor({ productId, view, user, onClose, onDone }
         setStoreCategory(product.store_category || DEFAULT_STORE_CATEGORY);
         setTops(product.top_options || []);
         setBottoms(product.bottom_options || []);
+        setExtras(product.extra_options || []);
         setDefaultTop(product.default_top || "");
         setDefaultBottom(product.default_bottom || "");
         setDefaultColor(product.default_color || "");
@@ -305,6 +307,7 @@ export default function ProductEditor({ productId, view, user, onClose, onDone }
         base_price: Number(basePrice),
         top_options: tops.length ? tops : null,
         bottom_options: bottoms.length ? bottoms : null,
+        ...(type === TYPE_LXRTS ? {} : { extra_options: extras.length ? extras : null }),
         default_top: defaultTop || null,
         default_bottom: defaultBottom || null,
         default_color: defaultColor.trim() || null,
@@ -634,6 +637,11 @@ export default function ProductEditor({ productId, view, user, onClose, onDone }
         options={[...new Set([...options.bottoms, ...bottoms])].map((o) => ({ value: o, label: o }))}
         values={bottoms} onChange={changeBottoms}
         createLabel="Add bottom option" onCreate={(t) => { if (t && !bottoms.includes(t)) changeBottoms([...bottoms, t]); }} />
+      {type !== TYPE_LXRTS && (
+        <MultiSelect id="pf-extras" label="Extras" placeholder="Search extras"
+          options={options.extras.map((x) => ({ value: x.name, label: Number(x.price) > 0 ? `${x.name} · ${formatInr(x.price)}` : x.name }))}
+          values={extras} onChange={setExtras} help="Only these show on the order forms for this product. Leave empty for none." />
+      )}
       <FieldRow three>
         <PField label="Default Top" htmlFor="pf-dtop" help={tops.length ? "From the top options above." : "Pick top options first."}>
           <Combo id="pf-dtop" options={[{ value: "", label: "None" }, ...tops.map((o) => ({ value: o, label: o }))]} value={defaultTop} onChange={setDefaultTop} />

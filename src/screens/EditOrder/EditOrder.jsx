@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { supabase } from "../../lib/supabaseClient";
+import { staffEmail } from "../../lib/tabLogin";
 import Logo from "../../images/logo.png";
 import formatIndianNumber from "../../utils/formatIndianNumber";
 import formatDate from "../../utils/formatDate";
@@ -241,7 +242,7 @@ export default function EditOrder() {
       // all live in utils/cancelOrder — one cancel path for the app.
       await cancelOrder(order, cancellationReason, {
         cancelledBy: order.salesperson || "",
-        email: localStorage.getItem("sp_email") || "",
+        email: staffEmail() || "",
       });
 
       showPopup({

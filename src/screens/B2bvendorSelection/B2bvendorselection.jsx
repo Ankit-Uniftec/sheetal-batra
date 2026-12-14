@@ -8,11 +8,13 @@ import { cleanMerchandiserName } from "../../utils/merchandiserName";
 import { Section, Field, Seg, Fact } from "../OrderForm/OrderFormUi";
 import { SearchableSelect } from "../OrderForm/OrderSelect";
 import { B2bTop, rupees, useLeaveB2b } from "../B2b/B2bFormBits";
+import useOrderStep from "../../hooks/useOrderStep";
 
 const SESSION_KEY = "b2bVendorData";
 
 export default function B2bVendorSelection() {
     const navigate = useNavigate();
+    const orderStep = useOrderStep("b2b", 1);
     const { showPopup, PopupComponent } = usePopup();
 
     const [vendors, setVendors] = useState([]);
@@ -231,6 +233,7 @@ export default function B2bVendorSelection() {
                 purpose, purposeOther: purposeOther.trim(), finalPurpose,
             };
             sessionStorage.setItem(SESSION_KEY, JSON.stringify(giftData));
+            orderStep.finish();
             navigate("/b2b-product-form");
             return;
         }
@@ -244,6 +247,7 @@ export default function B2bVendorSelection() {
             poNumber: poNumber.trim(), merchandiser, orderType, discountPercent, collectorDiscount, collectorCode, collectorApplied, remarks, availableCredit,
         };
         sessionStorage.setItem(SESSION_KEY, JSON.stringify(b2bData));
+        orderStep.finish();
         navigate("/b2b-product-form");
     };
 

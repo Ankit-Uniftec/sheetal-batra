@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { supabase } from "../lib/supabaseClient";
+import { placedAs, rememberPlaced } from "../utils/placedOnce";
 import { settleCreditUsedOnOrder } from "../utils/storeCredit";
 import { readExchangeContext, clearExchangeContext, cleanError } from "../utils/exchange";
 import { useAuth } from "../context/AuthContext";
@@ -30,6 +31,7 @@ import { sellStockPieces, writeHeldCodes } from "../utils/stockPieces";
 import { shortReadyLines } from "../utils/catalogue/designData";
 import { holdCustomPiece, sellCustomPieces, writeCustomHolds } from "../utils/catalogue/customPieces";
 import { stockActionFor, moveDesignReadyStock } from "../utils/orderStock";
+import useOrderStep from "../hooks/useOrderStep";
 
 // Auto Signature Logo URL
 const AUTO_SIGNATURE_URL = "https://qlqvchcvuwjnfranqcmx.supabase.co/storage/v1/object/public/signature/logo.png";
@@ -90,7 +92,8 @@ export default function ReviewDetail() {
   const navigate = useNavigate();
   const location = useLocation();
   const { user } = useAuth();
-  const order = location.state?.orderPayload;
+  const orderStep = useOrderStep("store", 3);
+  const order = orderStep.stale ? undefined : location.state?.orderPayload;
   // SBFREESHIP (Release 18): { code, amount, reason } when the SA waived the
   // shipping charge. Deliberately NOT in the order payload — logged after the
   // order is saved, never blocking.
@@ -534,6 +537,14 @@ export default function ReviewDetail() {
       delete orderDataToInsert.production_head_designation;
     }
 
+    // The same order open in another tab, or come back to with Back or a refresh.
+    const alreadyNo = placedAs(normalizedOrder.items || order.items);
+    if (alreadyNo) {
+      throw Object.assign(new Error(
+        `This order was already placed as ${alreadyNo}. It was not saved a second time. Please go back to the dashboard.`
+      ), { userFacing: true });
+    }
+
     // Release 40 (catalogue step 4): ready pieces of new-style designs are
     // checked again here, just before placing. Two people can sell the last
     // piece; the one who places second is asked to make it to order instead.
@@ -674,6 +685,7 @@ export default function ReviewDetail() {
     // ✅ ORDER PERSISTED — from this point on, never allow another insert attempt
     // for this component instance. The lock will not be released by `finally` below.
     orderInsertSucceeded = true;
+    rememberPlaced(normalizedOrder.items || order.items, insertedOrder.order_no);
 
     // 4.1 STORE CREDIT, straight after the order is saved
     // The database takes the credit off in the same moment the order is saved

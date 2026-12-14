@@ -25,6 +25,7 @@ import useStockHoldKeepAlive from "../hooks/useStockHoldKeepAlive";
 import { loadCatalogueSettings } from "../utils/catalogue/catalogueSettings";
 import { minAdvancePctForOrder } from "../utils/catalogue/designPrice";
 import { readExchangeContext } from "../utils/exchange";
+import useOrderStep from "../hooks/useOrderStep";
 
 const COUNTRIES = [
   "India", "United States", "United Kingdom", "Canada", "Australia", "United Arab Emirates", "Singapore",
@@ -74,7 +75,8 @@ export default function OrderDetails() {
   const location = useLocation();
   const { user } = useAuth();
 
-  const order = location.state?.orderPayload;
+  const orderStep = useOrderStep("store", 2);
+  const order = orderStep.stale ? undefined : location.state?.orderPayload;
   // Exchange (r42): the value given back is a credit on this order.
   const [exchangeCtx] = useState(() => readExchangeContext());
   const draftId = currentDraftId() || location.state?.draftId;
@@ -834,6 +836,7 @@ export default function OrderDetails() {
     const shippingWaiver = pricing.shippingWaived
       ? { code: SHIPPING_WAIVER_CODE, amount: SHIPPING_CHARGE_AMOUNT, reason: shippingWaiverReason }
       : null;
+    orderStep.finish();
     navigate("/orderDetail", { state: { orderPayload: payload, draftId, shippingWaiver, advanceWaiverCode: advanceWaiverCode || null } });
   };
 

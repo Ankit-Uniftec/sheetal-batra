@@ -10,6 +10,7 @@ import { b2bPricing } from "../../utils/b2bPricing";
 import { Section, Field, Fact, FlowItems } from "../OrderForm/OrderFormUi";
 import { SearchableSelect } from "../OrderForm/OrderSelect";
 import { ActionsTotal, B2bTop, B2bTotals, ForWhom, rupees, useLeaveB2b } from "../B2b/B2bFormBits";
+import useOrderStep from "../../hooks/useOrderStep";
 
 const VENDOR_SESSION_KEY = "b2bVendorData";
 const PRODUCT_SESSION_KEY = "b2bProductFormData";
@@ -24,6 +25,7 @@ export default function B2bOrderDetails() {
     // not fire, and the delivery destination is the fixed internal one rather
     // than a vendor's shipping address. See src/utils/b2bStockOrder.js.
     const isStockOrder = isB2bStockOrder(location.state);
+    const orderStep = useOrderStep("b2b", 3);
     // Partner Gifting: no charge and no partner credit (total is ₹0).
     const isGifting = isB2bGifting(location.state);
 
@@ -141,6 +143,7 @@ export default function B2bOrderDetails() {
     const handleContinue = () => {
         const detailsData = { deliveryAddress, savedAddress, orderNotes, productionHead };
         sessionStorage.setItem(DETAILS_SESSION_KEY, JSON.stringify(detailsData));
+        orderStep.finish();
         navigate("/b2b-review-order");
     };
 

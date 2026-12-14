@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { supabase } from "../../lib/supabaseClient";
+import { placedAs, rememberPlaced } from "../../utils/placedOnce";
 import "./CommsReviewOrder.css";
 import Logo from "../../images/logo.png";
 import { lineTotalOf } from "../../utils/orderLine";
@@ -14,6 +15,7 @@ import { changeShopifyStock } from "../../utils/shopifyInventory";
 import { stockActionFor, moveDesignReadyStock } from "../../utils/orderStock";
 import { holdCustomPiece, sellCustomPieces, writeCustomHolds } from "../../utils/catalogue/customPieces";
 import { STORES } from "../../utils/stores";
+import useOrderStep from "../../hooks/useOrderStep";
 
 /**
  * CommsReviewOrder — final step of the comms order flow.
@@ -57,7 +59,8 @@ export default function CommsReviewOrder() {
   const { showPopup, PopupComponent } = usePopup();
 
   // ─── Inbound state ───
-  const orderPayload = location.state?.orderPayload;
+  const orderStep = useOrderStep("store", 3);
+  const orderPayload = orderStep.stale ? undefined : location.state?.orderPayload;
   const draftId = location.state?.draftId;
 
   // Comms-specific fields stashed by CommsOrderForm
@@ -137,6 +140,7 @@ export default function CommsReviewOrder() {
 
   // ─── Guard: must have inbound state ───
   useEffect(() => {
+    if (orderStep.stale) return; // going back to the products
     if (!orderPayload || !commsPayload) {
       // Hit directly without going through the flow — bail to dashboard.
       showPopup({
@@ -262,6 +266,9 @@ export default function CommsReviewOrder() {
         }
       }
 
+      const alreadyNo = placedAs(orderRow.items);
+      if (alreadyNo) throw new Error(`This order was already placed as ${alreadyNo}. It was not saved a second time.`);
+
       const { data: orderNo, error: rpcError } = await supabase.rpc("generate_order_no", { p_store: "COMMS" });
       if (rpcError) throw rpcError;
       if (!orderNo) throw new Error("Failed to generate order number.");
@@ -274,6 +281,7 @@ export default function CommsReviewOrder() {
         .select()
         .single();
       if (insertError) throw insertError;
+      rememberPlaced(orderRow.items, insertedOrder.order_no);
 
       // Release 40: custom pieces are sold to this order straight away, even
       // when it waits for approval (each piece is one of a kind). A rejected

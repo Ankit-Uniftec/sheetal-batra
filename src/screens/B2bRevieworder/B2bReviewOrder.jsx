@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { supabase } from "../../lib/supabaseClient";
+import { placedAs, rememberPlaced } from "../../utils/placedOnce";
 import LogoLoader from "../../components/LogoLoader";
 import { usePopup } from "../../components/Popup";
 import { checkB2bRole } from "../../utils/b2bRoleGuard";
@@ -17,6 +18,7 @@ import { canEditB2b } from "../B2b/b2bModel";
 import { Section, Field, Fact } from "../OrderForm/OrderFormUi";
 import { PreviewItems } from "../OrderForm/OrderPreview";
 import { ActionsTotal, B2bTop, B2bTotals, ForWhom, useLeaveB2b } from "../B2b/B2bFormBits";
+import useOrderStep from "../../hooks/useOrderStep";
 
 const VENDOR_SESSION_KEY = "b2bVendorData";
 const PRODUCT_SESSION_KEY = "b2bProductFormData";
@@ -32,6 +34,7 @@ export default function B2bReviewOrder() {
     // barcode identifies the channel) and is auto-approved regardless of role.
     // See src/utils/b2bStockOrder.js and db/barcode_system/v2/54_b2b_stock_orders.sql.
     const isStockOrder = isB2bStockOrder(location.state);
+    useOrderStep("b2b", 4);
     // B2B PARTNER GIFTING: a gift to the selected partner. Items keep their
     // prices (the gift's value on record, like Comms gifting) but every
     // order-level amount is 0 — no charge, no partner credit, not a sale.
@@ -371,6 +374,8 @@ export default function B2bReviewOrder() {
                 if (!autoApprove) await logB2bApproval(editingOrderId, "resubmitted", user?.email);
             } else {
                 // ===== NEW ORDER: INSERT =====
+                const alreadyNo = placedAs(orderPayload.items);
+                if (alreadyNo) throw new Error(`This order was already placed as ${alreadyNo}. It was not saved a second time.`);
                 // salespersonStore is guaranteed non-empty by the guard at handleSubmit entry.
                 //
                 // A stock order asks the RPC for the 'B2B Internal' namespace,
@@ -436,6 +441,7 @@ export default function B2bReviewOrder() {
                     .single();
                 if (orderError) throw orderError;
                 insertedOrderId = insertedOrderData.id;
+                rememberPlaced(orderPayload.items, finalOrderNo);
                 creditWarning = await updatePartnerCredit(null, insertedOrderData);
 
                 // Every B2B order mints its barcode components at placement time,

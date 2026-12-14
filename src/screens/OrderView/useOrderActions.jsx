@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { supabase } from "../../lib/supabaseClient";
+import { staffEmail } from "../../lib/tabLogin";
 import { lineTotalOf } from "../../utils/orderLine";
 import { returnForStoreCredit } from "../../utils/storeCredit";
 import ExchangeModal from "../../components/ExchangeModal";
@@ -247,7 +248,7 @@ export default function useOrderActions({ setOrders, setProfile, clientPhone, st
       // screen sends its own, with the customer PDF attached.
       await cancelOrder(order, finalReason, {
         cancelledBy: order.salesperson || "",
-        email: localStorage.getItem("sp_email") || "",
+        email: staffEmail() || "",
         notify: false,
       });
 
@@ -303,7 +304,7 @@ export default function useOrderActions({ setOrders, setProfile, clientPhone, st
       await cancelOrder(order, "Brand-Initiated (Pre-Delivery) - Unable to fulfil order", {
         status: "revoked",
         cancelledBy: order.salesperson || "",
-        email: localStorage.getItem("sp_email") || "",
+        email: staffEmail() || "",
         notify: false,
         restoreInventory: false,
       });
@@ -499,7 +500,7 @@ export default function useOrderActions({ setOrders, setProfile, clientPhone, st
     if (!order) return;
     setPaymentSaving(true);
     try {
-      const result = await recordPayment(order, payment, localStorage.getItem("sp_email"));
+      const result = await recordPayment(order, payment, staffEmail());
       const { fresh } = result;
       if (fresh) setOrders(prev => prev.map(o => o.id === order.id ? { ...o, ...fresh } : o));
       setPaymentOrder(null);
@@ -543,7 +544,7 @@ export default function useOrderActions({ setOrders, setProfile, clientPhone, st
     if (!order) return;
     setDeliverySaving(true);
     try {
-      const { patch, title, message } = await confirmDelivery(order, delivery, localStorage.getItem("sp_email"));
+      const { patch, title, message } = await confirmDelivery(order, delivery, staffEmail());
       setOrders(prev => prev.map(o => o.id === order.id ? { ...o, ...patch } : o));
       setDeliveryOrder(null);
       showPopup({ type: "success", title, message, confirmText: "OK" });

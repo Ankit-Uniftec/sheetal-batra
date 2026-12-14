@@ -18,6 +18,7 @@
 }
 .saf :where(*) { font-family: inherit !important; color: inherit !important; box-sizing: border-box; }
 
+.saf-wait { min-height: 100vh; display: grid; place-items: center; background: #f7f2e7; }
 .saf-top { width: 100%; max-width: 980px; display: flex; justify-content: space-between; align-items: center; min-height: 44px; }
 .saf-back {
   display: inline-flex; align-items: center; gap: 8px; height: 44px; padding: 0 16px; border-radius: 999px;

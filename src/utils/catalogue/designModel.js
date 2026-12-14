@@ -30,7 +30,8 @@ export function comboKey(c) {
 
 /**
  * Every combination of the ticked options. An option kind with nothing ticked
- * counts as "" (not part of the name). Switched-off combinations are marked
+ * counts as "" (not part of the name). Extras are optional: each combination
+ * comes without one and with each ticked one. Switched-off combinations are marked
  * active: false, not dropped, so they can be switched back on.
  */
 export function buildCombos(options = {}, off = []) {
@@ -38,7 +39,7 @@ export function buildCombos(options = {}, off = []) {
   let combos = [{}];
   for (const k of OPTION_KINDS) {
     const vals = [...new Set((options[k] || []).map(norm).filter(Boolean))];
-    const list = vals.length ? vals : [""];
+    const list = !vals.length ? [""] : k === "extra" ? ["", ...vals] : vals;
     combos = combos.flatMap((c) => list.map((v) => ({ ...c, [k]: v })));
   }
   return combos.map((c) => ({ ...c, key: comboKey(c), active: !offSet.has(comboKey(c)) }));
@@ -47,7 +48,7 @@ export function buildCombos(options = {}, off = []) {
 /** "Velvet Long Kurta with Palazzo and Light Dupatta" (no design or colour). */
 export function comboLabel(c) {
   const name = buildDesignName("", c).replace(/^\s*-\s*/, "");
-  return name || "Standard";
+  return [name || "Standard", norm(c?.extra)].filter(Boolean).join(" + ");
 }
 
 /** Price rule rows in the shape priceOf expects. */
@@ -226,7 +227,12 @@ export function draftFromRows(product, colours = [], variations = [], rules = []
   const opts = { fabric: [], top: [], bottom: [], dupatta: [], extra: [] };
   const add = (k, v) => { const n = norm(v); if (n && !opts[k].some((x) => low(x) === low(n))) opts[k].push(n); };
   variations.forEach((v) => OPTION_KINDS.forEach((k) => add(k, v[k])));
-  const off = variations.filter((v) => v.active === false).map((v) => comboKey(v));
+  // Off: every mix that is not sold now. That includes mixes never listed (a Slip
+  // that goes with the dress only), or saving would put them on sale. A design
+  // moved from the old catalogue also lists a combination per colour: one colour
+  // switched off does not switch the combination off.
+  const on = new Set(variations.filter((v) => v.active !== false).map((v) => comboKey(v)));
+  const off = variations.length ? buildCombos(opts).map((c) => c.key).filter((k) => !on.has(k)) : [];
   return {
     id: product.id,
     sku: product.sku_id || "",

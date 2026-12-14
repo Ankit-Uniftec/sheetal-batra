@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { supabase } from "../../lib/supabaseClient";
+import { staffEmail } from "../../lib/tabLogin";
 import { fetchAllRows } from "../../utils/fetchAllRows";
 import { downloadSkuBarcodeSheet } from "../../utils/pdfLazy";
 import Popup, { usePopup } from "../Popup";
@@ -93,7 +94,7 @@ export default function BarcodeExportPanel({ onReserved }) {
       const { data: { user } } = await supabase.auth.getUser();
       const { data, error } = await supabase.rpc("reserve_sku_rows", {
         p_count: parsedCount,
-        p_by: user?.email || localStorage.getItem("sp_email") || null,
+        p_by: user?.email || staffEmail() || null,
       });
       if (error) throw error;
 

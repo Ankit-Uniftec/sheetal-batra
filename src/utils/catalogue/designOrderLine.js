@@ -1,5 +1,6 @@
 import { buildDesignName, priceOf, isListedCombination, advancePctFor, hasDupatta } from "./designPrice";
 import { cleanMatch, NO_DUPATTA } from "./designModel";
+import { combinationExtra } from "./productExtras";
 
 // ============================================================
 // Catalogue upgrade (Release 40), step 4: one order line for a new-style design.
@@ -138,11 +139,24 @@ export function standardBreaks({ listed, additionals = [] }) {
  *   ready        true = a ready piece from stock
  *   sizeChart    the size chart row of choice.size ({ Bust, Waist, Hip, Length })
  *   measurements the line's measurements ({ category: { field: value } })
+ *   extras       the line's extras: one that is also the combination's extra is
+ *                charged there, so its price is taken out of the garment's
  */
-export function designLineFields(design, choice = {}, settings = null, { kidsPct = 0, additionals = [], ready = false, sizeChart = null, measurements = null } = {}) {
+export function designLineFields(design, choice = {}, settings = null, { kidsPct = 0, additionals = [], ready = false, sizeChart = null, measurements = null, extras = [] } = {}) {
   const p = design.product || {};
-  const priced = priceOf({ basePrice: p.base_price, baseExempt: p.discount_exempt_amount, rules: rulesFromRows(design.rules) }, choice);
+  const at = (c) => priceOf({ basePrice: p.base_price, baseExempt: p.discount_exempt_amount, rules: rulesFromRows(design.rules) }, c);
+  const priced = at(choice);
   let price = priced.price;
+  let parts = priced.parts;
+  const ownExtra = norm(choice.extra) ? (extras || []).find((x) => same(x?.name, choice.extra)) : null;
+  if (ownExtra) {
+    const without = at({ ...choice, extra: "" });
+    if (without.price !== priced.price) {
+      const charged = Number(ownExtra.price) || 0;
+      price = priced.price - charged;
+      parts = price === without.price ? without.parts : [...priced.parts, { label: `${norm(choice.extra)} (in extras)`, amount: -charged }];
+    }
+  }
   if (kidsPct) price -= (price * Number(kidsPct)) / 100;
   const validAdds = (additionals || []).filter((a) => a && norm(a.name));
   validAdds.forEach((a) => { price += Number(a.price || 0); });
@@ -161,7 +175,7 @@ export function designLineFields(design, choice = {}, settings = null, { kidsPct
     product_name: buildDesignName(p.name, choice),
     price: Math.round(price),
     discount_exempt: Math.round(priced.discountExempt || 0),
-    price_parts: priced.parts,
+    price_parts: parts,
     fabric: norm(choice.fabric) || null,
     dupatta_type: hasDupatta(choice.dupatta) ? norm(choice.dupatta) : null,
     design_colour: norm(choice.colour) || null,
@@ -198,16 +212,20 @@ export function repriceDesignLine(line, design, settings, kidsPctFor = () => 0, 
   if (!isDesignLine(line) || !design) return line;
   // A custom piece from stock is sold as-is at its own price: never repriced.
   if (line.custom_piece_id) return line;
-  const choice = choiceOfLine(line);
   const wasReady = line.fulfilment === "ready";
+  // The line's extras say which combination it is. A line from before that keeps its own.
+  const choice = choiceOfLine(line);
+  const own = designChoiceLists(design).extras;
+  if ((line.extras || []).some((x) => own.some((n) => same(n, x?.name)))) choice.extra = combinationExtra(design, choice, line.extras, wasReady);
   const fields = designLineFields(design, choice, settings, {
     kidsPct: line.isKids ? kidsPctFor(line.size) : 0,
     additionals: line.additionals,
     ready: wasReady && readyCount(design, choice) > 0,
     sizeChart: sizeChartFor(line.size, line.isKids),
     measurements: line.measurements,
+    extras: line.extras,
   });
-  return { ...line, ...fields };
+  return { ...line, ...fields, design_extra: choice.extra || null };
 }
 
 /**
