@@ -375,7 +375,7 @@ export default function DesignEditor({ productId, user, canSave, ledger, onClose
               <MultiSelect key={k} id={`de-opt-${k}`} label={OPTION_LABELS[k]} options={lists[k].map((v) => ({ value: v, label: v }))}
                 values={draft.options[k]} onChange={(v) => setOption(k, v)} placeholder={`Choose ${OPTION_LABELS[k].toLowerCase()}`}
                 createLabel={k === "dupatta" ? undefined : `Add ${OPTION_LABELS[k].toLowerCase()}`} onCreate={k === "dupatta" ? undefined : (t) => createOption(k, t)}
-                help={k === "dupatta" ? "Also tick Without Dupatta if it is sold without." : undefined} />
+                help={k === "dupatta" ? "Also tick Without Dupatta if it is sold without." : k === "extra" ? "Only these show on the order forms. Each is optional: the outfit is sold with and without it." : undefined} />
             ))}
           </FieldRow>
           <PField label={`Combinations: ${activeCombos} of ${combos.length} sold`}

@@ -35,27 +35,29 @@ export function standardStockGroups(design, stock) {
     }));
 }
 
-export default function DesignStockPopup({ design, stock, pieces, locationName, advanceCustom, onPickStandard, onPickCustom, onMakeToOrder, busy }) {
+export default function DesignStockPopup({ design, stock, pieces, locationName, advanceCustom, onPickStandard, onPickCustom, onMakeToOrder, onClose, note, busy }) {
   const name = design?.product?.name || "Design";
   const groups = standardStockGroups(design, stock);
   return (
     <div role="dialog" aria-modal="true" aria-label={`${name} in stock`} data-testid="design-stock-popup"
       style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.45)", zIndex: 2000, display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}>
-      <div style={{ background: "#fff", borderRadius: 12, maxWidth: 760, width: "100%", maxHeight: "88vh", overflowY: "auto", padding: 20 }}>
-        <h3 style={{ margin: "0 0 4px" }}>{name} in stock</h3>
-        <p style={{ margin: "0 0 14px", color: "#666", fontSize: 13 }}>Pick a piece from stock, or make one to order.</p>
+      <div className="dsp">
+        <div className="dsp-head">
+          <h3>{name} in stock</h3>
+          {onClose && <button type="button" className="of-x" aria-label="Close" onClick={onClose}>✕</button>}
+        </div>
+        <p className="of-muted">Pick a piece from stock, or make one to order.</p>
 
         {groups.length > 0 && (
-          <section style={{ marginBottom: 16 }}>
-            <div style={{ fontWeight: 600, marginBottom: 6 }}>Standard (ready)</div>
+          <section>
+            <h4>Ready pieces</h4>
             {groups.map((g) => (
-              <div key={g.variation.id} style={{ border: "1px solid #e0d6c3", borderRadius: 8, padding: "8px 10px", marginBottom: 6 }}>
-                <div style={{ fontSize: 14, marginBottom: 6 }}>{g.label}</div>
-                <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+              <div key={g.variation.id} className="dsp-group">
+                <p>{g.label}</p>
+                <div className="of-sizes">
                   {g.sizes.map((s) => (
-                    <button key={s.size} type="button" className="size-btn" disabled={busy} data-testid={`stock-${g.variation.id}-${s.size}`}
-                      onClick={() => onPickStandard(g, s.size)} style={{ minWidth: 70 }}>
-                      {s.size} ({s.qty})
+                    <button key={s.size} type="button" disabled={busy} data-testid={`stock-${g.variation.id}-${s.size}`} onClick={() => onPickStandard(g, s.size)}>
+                      {s.size}<small>{s.qty} left</small>
                     </button>
                   ))}
                 </div>
@@ -65,33 +67,27 @@ export default function DesignStockPopup({ design, stock, pieces, locationName, 
         )}
 
         {pieces.length > 0 && (
-          <section style={{ marginBottom: 16 }}>
-            <div style={{ fontWeight: 600, marginBottom: 2 }}>Custom pieces</div>
-            <div style={{ fontSize: 12, color: "#e65100", marginBottom: 6 }}>
-              Sold as-is. Custom policy: {advanceCustom}% advance, not returnable or exchangeable.
-            </div>
+          <section>
+            <h4>Custom pieces</h4>
+            <p className="dsp-rule">Sold as they are: {advanceCustom}% advance, not returnable or exchangeable.{note ? ` ${note}` : ""}</p>
             {pieces.map((p) => (
-              <div key={p.id} style={{ display: "flex", gap: 10, border: "1px solid #e0d6c3", borderRadius: 8, padding: "8px 10px", marginBottom: 6, alignItems: "center" }}>
-                {p.photo_url && <img src={p.photo_url} alt="" style={{ width: 56, height: 72, objectFit: "cover", borderRadius: 4 }} />}
-                <div style={{ flex: 1, fontSize: 13 }}>
-                  <div style={{ fontWeight: 600 }}>{p.code} · Size {p.size} · {inr(p.price)}</div>
+              <div key={p.id} className="dsp-group dsp-piece">
+                {p.photo_url && <img src={p.photo_url} alt="" />}
+                <div>
+                  <b>{p.code} · Size {p.size} · {inr(p.price)}</b>
                   <div>{pieceChoiceText(p)}</div>
-                  <div><b>Customised:</b> {p.customised}</div>
-                  {measurementsText(p.measurements) && <div style={{ color: "#555" }}>Measurements: {measurementsText(p.measurements)}</div>}
-                  {locationName(p.location_id) && <div style={{ color: "#555" }}>At {locationName(p.location_id)}</div>}
+                  <div>Customised: {p.customised}</div>
+                  {measurementsText(p.measurements) && <div>Measurements: {measurementsText(p.measurements)}</div>}
+                  {locationName(p.location_id) && <div>At {locationName(p.location_id)}</div>}
                 </div>
-                <button type="button" className="oh-modal-btn save" disabled={busy} data-testid={`pick-piece-${p.id}`} onClick={() => onPickCustom(p)}>
-                  Choose
-                </button>
+                <button type="button" className="of-btn is-strong" disabled={busy} data-testid={`pick-piece-${p.id}`} onClick={() => onPickCustom(p)}>Choose</button>
               </div>
             ))}
           </section>
         )}
 
-        <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
-          <button type="button" className="oh-modal-btn cancel" disabled={busy} onClick={onMakeToOrder} data-testid="make-to-order">
-            Make to order instead
-          </button>
+        <div className="dsp-foot">
+          <button type="button" className="of-btn is-primary" disabled={busy} onClick={onMakeToOrder} data-testid="make-to-order">Make to order instead</button>
         </div>
       </div>
     </div>

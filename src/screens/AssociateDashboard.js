@@ -3,6 +3,7 @@ import { getItemCategory } from "../utils/itemCategory";
 import "./AssociateDashboard.css";
 import { useNavigate, useLocation } from "react-router-dom";
 import { supabase } from "../lib/supabaseClient";
+import { staffEmail } from "../lib/tabLogin";
 import { fetchAllRows } from "../utils/fetchAllRows";
 import { isRevenueOrder } from "../utils/revenue";
 import { cancelOrder } from "../utils/cancelOrder";
@@ -425,7 +426,6 @@ export default function Dashboard() {
         }
 
         setSalesperson(spData);
-        localStorage.setItem("sp_email", user.email);
 
         // Exhibition SAs have no Dashboard tab (it shows personal-SA metrics).
         // If they'd land on the default "dashboard" tab, send them to their
@@ -785,7 +785,7 @@ export default function Dashboard() {
           // credit all live in utils/cancelOrder — one cancel path for the app.
           await cancelOrder(order, reason, {
             cancelledBy: order.salesperson || "",
-            email: localStorage.getItem("sp_email") || "",
+            email: staffEmail() || "",
           });
 
           setOrders(prev => prev.map(o =>

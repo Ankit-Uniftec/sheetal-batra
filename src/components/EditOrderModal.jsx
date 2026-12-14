@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { extrasQty, placedLineExtras } from "../utils/orderLine";
 import { getItemCategory, sizeOptionsFor, CATEGORY_KIDS } from "../utils/itemCategory";
 import { supabase } from "../lib/supabaseClient";
 import { NOTIFICATION_TYPES, sendNotification } from "../utils/notificationService";
@@ -10,7 +11,8 @@ import { MEASUREMENT_FIELDS, GROUP_DISPLAY_NAMES, TOP_GROUPS, BOTTOM_GROUPS } fr
 import { DELIVERY_CHOICES } from "../utils/stores";
 import { loadDesignsByIds } from "../utils/catalogue/designData";
 import { loadCatalogueSettings } from "../utils/catalogue/catalogueSettings";
-import { designChoiceLists, dupattaChangeLine, isDesignLine } from "../utils/catalogue/designOrderLine";
+import { choiceOfLine, designChoiceLists, dupattaChangeLine, isDesignLine } from "../utils/catalogue/designOrderLine";
+import { extrasOnOffer } from "../utils/catalogue/productExtras";
 import { hasDupatta } from "../utils/catalogue/designPrice";
 import { NO_DUPATTA } from "../utils/catalogue/designModel";
 
@@ -108,19 +110,23 @@ export default function EditOrderModal({
   })));
   // Release 40 (catalogue step 5b): designs of the order's design lines.
   const [designs, setDesigns] = useState({});
+  const [designsLoaded, setDesignsLoaded] = useState(false);
   const [catalogueSettings, setCatalogueSettings] = useState(null);
   useEffect(() => {
     const ids = (order.items || []).filter(isDesignLine).map((it) => it.product_id);
     if (!ids.length) return;
     let alive = true;
     Promise.all([loadDesignsByIds(ids), loadCatalogueSettings()]).then(([d, s]) => {
-      if (alive) { setDesigns(d); setCatalogueSettings(s); }
+      if (alive) { setDesigns(d); setCatalogueSettings(s); setDesignsLoaded(true); }
     });
     return () => { alive = false; };
   }, [order.items]);
   const [pieceIdx, setPieceIdx] = useState(0);
   const [pieces, setPieces] = useState({ components: [], packedIds: new Set(), loaded: false, failed: false });
   const [extrasList, setExtrasList] = useState([]);
+  // The extras each product is sold with (Stock Room), by product id. null = still loading.
+  const [productRows, setProductRows] = useState(null);
+  const [extrasFailed, setExtrasFailed] = useState(false);
   const [dupattaColors, setDupattaColors] = useState([]);
   const [newExtra, setNewExtra] = useState("");
   const [newExtraColor, setNewExtraColor] = useState("");
@@ -137,17 +143,23 @@ export default function EditOrderModal({
       .then(({ components, packedIds }) => setPieces({ components, packedIds, loaded: true, failed: false }))
       .catch(() => setPieces((p) => ({ ...p, failed: true })));
     supabase.from("extras").select("name, price, sort_order").order("sort_order", { ascending: true })
-      .then(({ data, error }) => { if (!error && data) setExtrasList(data); });
+      .then(({ data, error }) => { if (error) setExtrasFailed(true); else setExtrasList(data || []); });
+    const ids = [...new Set((order.items || []).map((it) => it.product_id).filter(Boolean))];
+    if (!ids.length) setProductRows({});
+    else {
+      supabase.from("products").select("id, extra_options, default_extra").in("id", ids)
+        .then(({ data, error }) => { if (error) setExtrasFailed(true); else setProductRows(Object.fromEntries((data || []).map((x) => [x.id, x]))); });
+    }
     supabase.from("dupatta_colors").select("name").order("name")
       .then(({ data, error }) => { if (!error && data) setDupattaColors(data.map((d) => d.name)); });
-  }, [order.id, pieceEditable]);
+  }, [order.id, order.items, pieceEditable]);
 
   const activePiece = pieceItems[pieceIdx] || { includes_dupatta: false, dupatta_color: "", extras: [] };
   const changePieceItem = (patch) =>
     setPieceItems((prev) => prev.map((p, i) => (i === pieceIdx ? { ...p, ...patch } : p)));
   const removeExtra = (index) => changePieceItem({ extras: activePiece.extras.filter((_, i) => i !== index) });
   const addExtra = () => {
-    const details = extrasList.find((x) => x.name === newExtra);
+    const details = extrasOffer.find((x) => x.name === newExtra);
     const color = colors.find((c) => c.name === newExtraColor) || { name: newExtraColor, hex: "#888" };
     changePieceItem({
       extras: [...activePiece.extras, { name: newExtra, color, price: freeOrder ? 0 : Number(details?.price) || 0 }],
@@ -155,6 +167,7 @@ export default function EditOrderModal({
     setNewExtra("");
     setNewExtraColor("");
   };
+  const timesExtras = extrasQty({ ...(order.items || [])[pieceIdx], ...placedLineExtras((order.items || [])[pieceIdx], activePiece.extras) });
   const dupattaLock = activePiece.includes_dupatta
     ? pieceLock(pieces.components, pieces.packedIds, pieceIdx, "dupatta")
     : null;
@@ -172,12 +185,12 @@ export default function EditOrderModal({
       const before = it.includes_dupatta === true ? (it.dupatta_type || "") : NO_DUPATTA;
       if (p.dupatta_type !== before) {
         const r = dupattaChangeLine(it, p.dupatta_type, designs[it.product_id], catalogueSettings);
-        if (r.error) { errors[i] = r.error; return { ...it, extras: p.extras }; }
+        if (r.error) { errors[i] = r.error; return { ...it, ...placedLineExtras(it, p.extras) }; }
         return {
           ...r.line,
           dupatta_color: !r.line.includes_dupatta ? null
             : p.dupatta_color === colorName(it.dupatta_color) ? it.dupatta_color : (p.dupatta_color || null),
-          extras: p.extras,
+          ...placedLineExtras(it, p.extras),
         };
       }
     }
@@ -187,11 +200,19 @@ export default function EditOrderModal({
       dupatta_color: !p.includes_dupatta
         ? null
         : p.dupatta_color === colorName(it.dupatta_color) ? it.dupatta_color : (p.dupatta_color || null),
-      extras: p.extras,
+      ...placedLineExtras(it, p.extras),
     };
     });
     return { items, errors };
   }, [order.items, pieceItems, designs, catalogueSettings]);
+  // Only what this product is sold with, as on the order form. Extras already on
+  // the order stay listed above, whatever the Stock Room says now.
+  const activeLine = pieceDraftItems[pieceIdx];
+  const activeDesign = isDesignLine(activeLine) ? designs[activeLine.product_id] : null;
+  const extrasReady = !extrasFailed && !!productRows && (!isDesignLine(activeLine) || !!activeDesign);
+  const extrasOffer = extrasReady && activeLine
+    ? extrasOnOffer({ product: productRows[activeLine.product_id], design: activeDesign, all: extrasList, choice: choiceOfLine(activeLine), noPrice: freeOrder })
+    : [];
   const designErrorText = Object.values(designErrors)[0] || null;
   // Design lines whose dupatta (and so price) changed: saved through
   // edit_order_pieces even when no piece is added or removed (Light ↔ Heavy).
@@ -509,7 +530,7 @@ export default function EditOrderModal({
                   {pieceItems.length > 1 && (
                     <div className="oh-modal-field" style={{ marginBottom: '10px' }}>
                       <label>Product</label>
-                      <select value={pieceIdx} onChange={(e) => setPieceIdx(Number(e.target.value))}>
+                      <select value={pieceIdx} onChange={(e) => { setPieceIdx(Number(e.target.value)); setNewExtra(""); setNewExtraColor(""); }}>
                         {(order.items || []).map((it, i) => (
                           <option key={i} value={i}>{it.product_name || `Product ${i + 1}`}</option>
                         ))}
@@ -588,7 +609,7 @@ export default function EditOrderModal({
                       return (
                         <div key={`${x.name}-${i}`} style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', padding: '4px 0' }}>
                           <span style={{ flex: 1 }}>
-                            {x.name}{colorName(x.color) ? ` (${colorName(x.color)})` : ""}{freeOrder ? "" : ` · ₹${Number(x.price || 0).toLocaleString("en-IN")}`}
+                            {x.name}{colorName(x.color) ? ` (${colorName(x.color)})` : ""}{freeOrder ? "" : ` · ₹${Number(x.price || 0).toLocaleString("en-IN")}${timesExtras > 1 ? ` × ${timesExtras}` : ""}`}
                           </span>
                           {lock
                             ? <span style={{ color: '#666' }}>Locked: {lock}</span>
@@ -598,34 +619,42 @@ export default function EditOrderModal({
                     })}
                   </div>
 
-                  <div className="oh-modal-row" style={{ marginTop: '10px' }}>
-                    <div className="oh-modal-field">
-                      <label>Add Extra</label>
-                      <select value={newExtra} onChange={(e) => setNewExtra(e.target.value)}>
-                        <option value="">Select Extra</option>
-                        {extrasList.map((x) => (
-                          <option key={x.name} value={x.name}>
-                            {x.name}{freeOrder ? "" : ` (₹${Number(x.price || 0).toLocaleString("en-IN")})`}
-                          </option>
-                        ))}
-                      </select>
+                  {extrasOffer.length === 0 ? (
+                    <p style={{ margin: '10px 0 0', fontSize: '13px', color: '#666' }}>
+                      {extrasReady ? "This product is not sold with any extras. They are set in the Stock Room."
+                        : extrasFailed || (productRows && designsLoaded) ? "Could not load this product's extras, so none can be added right now."
+                        : "Loading extras..."}
+                    </p>
+                  ) : (
+                    <div className="oh-modal-row" style={{ marginTop: '10px' }}>
+                      <div className="oh-modal-field">
+                        <label>Add Extra</label>
+                        <select value={newExtra} onChange={(e) => setNewExtra(e.target.value)}>
+                          <option value="">Select Extra</option>
+                          {extrasOffer.map((x) => (
+                            <option key={x.name} value={x.name}>
+                              {x.name}{freeOrder ? "" : ` (₹${Number(x.price || 0).toLocaleString("en-IN")})`}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div className="oh-modal-field">
+                        <label>Extra Color</label>
+                        <select value={newExtraColor} onChange={(e) => setNewExtraColor(e.target.value)}>
+                          <option value="">Select Color</option>
+                          {colors.map((c) => <option key={c.name} value={c.name}>{c.name}</option>)}
+                        </select>
+                      </div>
+                      <button
+                        type="button"
+                        className="oh-modal-btn save"
+                        disabled={!newExtra || !newExtraColor}
+                        onClick={addExtra}
+                      >
+                        Add
+                      </button>
                     </div>
-                    <div className="oh-modal-field">
-                      <label>Extra Color</label>
-                      <select value={newExtraColor} onChange={(e) => setNewExtraColor(e.target.value)}>
-                        <option value="">Select Color</option>
-                        {colors.map((c) => <option key={c.name} value={c.name}>{c.name}</option>)}
-                      </select>
-                    </div>
-                    <button
-                      type="button"
-                      className="oh-modal-btn save"
-                      disabled={!newExtra || !newExtraColor}
-                      onClick={addExtra}
-                    >
-                      Add
-                    </button>
-                  </div>
+                  )}
 
                   {pieceChanged && (
                     <div style={{ marginTop: '10px', padding: '8px 10px', background: '#fff8e1', borderRadius: '6px', fontSize: '13px' }}>

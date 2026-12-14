@@ -37,7 +37,8 @@ export const ORDER_MODE_KEYS = {
 // enters comms mode and is read downstream by ProductForm/CommsReviewOrder, so
 // clearing it here would erase the payload of the order being started. Its own
 // screens clear it on cancel and after a successful insert.
-const DRAFT_KEYS = ["screen4FormData", "screen6FormData"];
+// orderDraftId is only the link to the saved draft: the draft itself stays.
+const DRAFT_KEYS = ["screen4FormData", "screen6FormData", "reviewFormData", "orderDraftId", "buyerMobile", "buyerDetails"];
 
 /**
  * Clear every mode flag and in-progress draft. Call on logout, on cancel, and

@@ -268,8 +268,9 @@ export async function fetchNextSku() {
 
 /** Suggestions and pick-lists for the product form, from the same tables AddProduct reads. */
 export async function loadProductFormOptions() {
-  const [prods, colors, dupattaColors] = await Promise.all([
+  const [prods, extras, colors, dupattaColors] = await Promise.all([
     must("product options", fetchAllRows("products", (q) => q.select("top_options, bottom_options").order("id"))),
+    must("extras", supabase.from("extras").select("name, price").order("sort_order")),
     must("colours", supabase.from("colors").select("name, hex").order("name")),
     must("dupatta colours", supabase.from("dupatta_colors").select("name").order("name")),
   ]);
@@ -282,6 +283,7 @@ export async function loadProductFormOptions() {
   return {
     tops: [...tops].sort(),
     bottoms: [...bottoms].sort(),
+    extras: extras.filter((e) => e.name).map((e) => ({ name: e.name.trim(), price: e.price })),
     colors: colors.filter((c) => c.name),
     dupattaColors: dupattaColors.map((d) => d.name).filter(Boolean),
   };

@@ -70,7 +70,9 @@ export default function WalkInTab({ saEmail, showPopup }) {
           .eq("sa_email", saEmail.toLowerCase())
           .order("created_at", { ascending: false })),
         // Paged past Supabase's 1000-row cap — conversion matching saw only the newest 1000 phones.
-        fetchAllRows("orders", (q) => q.select("delivery_phone")),
+        // Fixed order: without it pages can overlap and skip rows, which flipped
+        // walk-ins between converted and not converted on each load.
+        fetchAllRows("orders", (q) => q.select("delivery_phone").order("id")),
       ]);
       if (cancelled) return;
 

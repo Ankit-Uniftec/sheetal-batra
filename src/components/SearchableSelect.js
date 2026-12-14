@@ -62,7 +62,7 @@ export function SearchableSelect({
   const handleSelect = (opt) => {
     onChange(opt?.value ?? "");
     setOpen(false);
-    setQuery(opt?.label ?? ""); // Set query to the selected label
+    setQuery(""); // the label shows from `value`; the next opening lists everything again
     setFocusIdx(-1);
     requestAnimationFrame(() => inputRef.current?.focus());
   };

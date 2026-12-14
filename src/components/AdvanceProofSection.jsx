@@ -83,13 +83,13 @@ export default function AdvanceProofSection({ order, disabled }) {
           <span className="dpm-adv-part">{part.mode} ₹{formatIndianNumber(part.amount)}</span>
           {part.proofs.length > 0 && (
             <span className="dpm-adv-have">
-              ✓ {part.proofs.length} attached ·{" "}
+              {part.proofs.length} attached ·{" "}
               <button type="button" className="dpm-adv-link" onClick={() => view(part.proofs[0])}>View</button>
             </span>
           )}
           {files[part.key] ? (
             <>
-              <span className="dpm-proof-name" title={files[part.key].name}>📎 {files[part.key].name}</span>
+              <span className="dpm-proof-name" title={files[part.key].name}>{files[part.key].name}</span>
               <button type="button" className="dpm-proof-remove" aria-label="Remove file"
                 onClick={() => setFiles((f) => ({ ...f, [part.key]: undefined }))} disabled={busy === part.key}>×</button>
               <button type="button" className="dpm-adv-upload" onClick={() => upload(part)} disabled={disabled || !!busy}>
@@ -98,7 +98,7 @@ export default function AdvanceProofSection({ order, disabled }) {
             </>
           ) : (
             <label className="dpm-proof-pick">
-              📎 {part.proofs.length ? "Add another" : "Attach advance proof"}
+              {part.proofs.length ? "Add another" : "Attach advance proof"}
               <input type="file" accept={PROOF_ACCEPT} hidden disabled={disabled || !!busy}
                 onChange={(e) => { pick(part.key, e.target.files?.[0]); e.target.value = ""; }} />
             </label>

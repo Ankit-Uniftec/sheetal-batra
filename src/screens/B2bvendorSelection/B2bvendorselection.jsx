@@ -1,61 +1,20 @@
 import React, { useEffect, useState, useMemo, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "../../lib/supabaseClient";
-import "../Screen4.css";
-import "./B2bVendorSelection.css";
-import Logo from "../../images/logo.png";
-import formatIndianNumber from "../../utils/formatIndianNumber";
 import { usePopup } from "../../components/Popup";
 import { checkB2bRole } from "../../utils/b2bRoleGuard";
 import { isEditingB2bOrder, isB2bGifting, PARTNER_GIFTING_TYPE, PARTNER_GIFTING_PURPOSES } from "../../utils/b2bStockOrder";
 import { cleanMerchandiserName } from "../../utils/merchandiserName";
+import { Section, Field, Seg, Fact } from "../OrderForm/OrderFormUi";
+import { SearchableSelect } from "../OrderForm/OrderSelect";
+import { B2bTop, rupees, useLeaveB2b } from "../B2b/B2bFormBits";
+import useOrderStep from "../../hooks/useOrderStep";
 
 const SESSION_KEY = "b2bVendorData";
 
-function SearchableSelect({ options, value, onChange, placeholder = "Select\u2026", disabled = false, className = "" }) {
-    const normalized = useMemo(() => (options || []).map((o) => typeof o === "object" && o !== null && "label" in o && "value" in o ? o : { label: String(o), value: o }), [options]);
-    const current = useMemo(() => normalized.find((o) => String(o.value) === String(value)) || null, [normalized, value]);
-    const [open, setOpen] = useState(false);
-    const [query, setQuery] = useState("");
-    const [focusIdx, setFocusIdx] = useState(-1);
-    const rootRef = useRef(null);
-    const inputRef = useRef(null);
-    const listRef = useRef(null);
-    const filtered = useMemo(() => { const q = query.trim().toLowerCase(); if (!q) return normalized; return normalized.filter((o) => o.label.toLowerCase().includes(q)); }, [normalized, query]);
-
-    useEffect(() => { if (!open) { if (!value) setQuery(""); else if (current) setQuery(current.label); } }, [value, current, open]);
-    useEffect(() => { const onDoc = (e) => { if (!rootRef.current?.contains(e.target)) { setOpen(false); setFocusIdx(-1); if (current) setQuery(current.label); } }; document.addEventListener("mousedown", onDoc); return () => document.removeEventListener("mousedown", onDoc); }, [current]);
-    useEffect(() => { if (!open || !listRef.current || focusIdx < 0) return; const el = listRef.current.querySelector(`[data-idx="${focusIdx}"]`); if (el?.scrollIntoView) el.scrollIntoView({ block: "nearest" }); }, [focusIdx, open]);
-
-    const handleSelect = (opt) => { onChange(opt?.value ?? ""); setOpen(false); setQuery(opt?.label ?? ""); setFocusIdx(-1); requestAnimationFrame(() => inputRef.current?.focus()); };
-    const handleKeyDown = (e) => { if (!open && (e.key === "ArrowDown" || e.key === "Enter")) { setOpen(true); setFocusIdx(0); if (current) setQuery(""); return; } if (!open) return; if (e.key === "ArrowDown") { e.preventDefault(); setFocusIdx((i) => Math.min((filtered.length || 1) - 1, i + 1)); } else if (e.key === "ArrowUp") { e.preventDefault(); setFocusIdx((i) => Math.max(0, i - 1)); } else if (e.key === "Enter") { e.preventDefault(); const opt = filtered[focusIdx]; if (opt) handleSelect(opt); } else if (e.key === "Escape") { e.preventDefault(); setOpen(false); setFocusIdx(-1); if (current) setQuery(current.label); } };
-    const clear = (e) => { e.stopPropagation(); onChange(""); setQuery(""); inputRef.current?.focus(); };
-
-    return (
-        <div ref={rootRef} className={`ss-root ${disabled ? "ss-disabled" : ""} ${className}`}>
-            <div className={`ss-control ${open ? "ss-open" : ""}`} onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); if (disabled) return; setOpen(true); setFocusIdx(-1); requestAnimationFrame(() => inputRef.current?.focus()); }}>
-                <input ref={inputRef} className="ss-input" placeholder={placeholder} value={query} onChange={(e) => { setQuery(e.target.value); if (!open) setOpen(true); setFocusIdx(0); }} onFocus={() => { if (current && query === current.label) setQuery(""); setOpen(true); }} onKeyDown={handleKeyDown} disabled={disabled} />
-                {current && <button className="ss-clear" title="Clear" onClick={clear}>{"\u00D7"}</button>}
-            </div>
-            {open && (
-                <div className="ss-menu" role="listbox">
-                    {filtered.length === 0 ? <div className="ss-empty">No matches</div> : (
-                        <ul ref={listRef} className="ss-list">
-                            {filtered.map((opt, idx) => (
-                                <li key={String(opt.value)} data-idx={idx} className={`ss-option ${String(opt.value) === String(value) ? "is-selected" : ""} ${idx === focusIdx ? "is-focused" : ""}`} onMouseEnter={() => setFocusIdx(idx)} onMouseDown={(e) => e.preventDefault()} onClick={() => handleSelect(opt)} role="option" aria-selected={String(opt.value) === String(value)}>
-                                    {opt.label}
-                                </li>
-                            ))}
-                        </ul>
-                    )}
-                </div>
-            )}
-        </div>
-    );
-}
-
 export default function B2bVendorSelection() {
     const navigate = useNavigate();
+    const orderStep = useOrderStep("b2b", 1);
     const { showPopup, PopupComponent } = usePopup();
 
     const [vendors, setVendors] = useState([]);
@@ -69,6 +28,12 @@ export default function B2bVendorSelection() {
     // Editing an existing order: its PO number is fixed. A different PO is a
     // different order and must be created as a new order.
     const [editingOrder] = useState(() => isEditingB2bOrder());
+    // An order being edited keeps its partner, even one made inactive since.
+    // Read before the first save below overwrites it.
+    const [ownId] = useState(() => {
+        if (!editingOrder) return "";
+        try { return JSON.parse(sessionStorage.getItem(SESSION_KEY) || "{}").selectedVendorId || ""; } catch { return ""; }
+    });
     const [merchandiser, setMerchandiser] = useState("");
     const [orderType, setOrderType] = useState("");
     const [discountPercent, setDiscountPercent] = useState(0);
@@ -89,6 +54,8 @@ export default function B2bVendorSelection() {
     const [purposeOther, setPurposeOther] = useState("");
 
     const [merchandisers, setMerchandisers] = useState([]);
+    // The partner whose markdown was already agreed (an edit, or Back from a later step).
+    const agreedFor = useRef(null);
 
     // Fetch user role
     useEffect(() => {
@@ -121,7 +88,10 @@ export default function B2bVendorSelection() {
                 if (data.poNumber) setPoNumber(data.poNumber);
                 if (data.merchandiser) setMerchandiser(cleanMerchandiserName(data.merchandiser));
                 if (data.orderType) setOrderType(data.orderType);
-                if (data.discountPercent !== undefined) setDiscountPercent(data.discountPercent);
+                if (data.discountPercent !== undefined) {
+                    setDiscountPercent(data.discountPercent);
+                    if (data.selectedVendorId) agreedFor.current = data.selectedVendorId;
+                }
                 if (data.collectorDiscount !== undefined) setCollectorDiscount(data.collectorDiscount);
                 if (data.collectorCode) setCollectorCode(data.collectorCode);
                 if (data.collectorApplied) setCollectorApplied(data.collectorApplied);
@@ -161,10 +131,10 @@ export default function B2bVendorSelection() {
         const fetchVendors = async () => {
             setVendorsLoading(true);
             try {
-                const { data, error } = await supabase
+                const query = supabase
                     .from("vendors")
-                    .select(`*, vendor_contacts (*), size_charts:size_chart_id ( chart )`)
-                    .eq("is_active", true)
+                    .select(`*, vendor_contacts (*), size_charts:size_chart_id ( chart )`);
+                const { data, error } = await (ownId ? query.or(`is_active.eq.true,id.eq.${ownId}`) : query.eq("is_active", true))
                     .order("store_brand_name", { ascending: true });
                 if (error) throw error;
                 setVendors(data || []);
@@ -186,13 +156,20 @@ export default function B2bVendorSelection() {
             setSelectedVendor(vendor);
             setVendorContacts(vendor.vendor_contacts || []);
             if (!orderType) setOrderType(vendor.default_order_type || "Buyout");
-            setDiscountPercent(vendor.default_markdown_percent || 0);
+            // The partner's usual markdown is for a partner just chosen. It must not
+            // replace the markdown already agreed on this order.
+            if (agreedFor.current !== vendor.id) {
+                agreedFor.current = null;
+                setDiscountPercent(vendor.default_markdown_percent || 0);
+            }
         }
     }, [selectedVendorId, vendors]);
 
     const vendorOptions = useMemo(() => vendors.map((v) => ({
-        label: `${v.store_brand_name}${v.location ? ` - ${v.location}` : ""} (${v.vendor_code})`,
+        label: v.store_brand_name || v.vendor_code || "Partner",
         value: v.id,
+        note: [v.location, v.vendor_code, v.is_active === false && "Inactive"].filter(Boolean).join(" · "),
+        search: [v.location, v.vendor_code, v.legal_name].filter(Boolean).join(" "),
     })), [vendors]);
 
     const availableCredit = useMemo(() =>
@@ -256,6 +233,7 @@ export default function B2bVendorSelection() {
                 purpose, purposeOther: purposeOther.trim(), finalPurpose,
             };
             sessionStorage.setItem(SESSION_KEY, JSON.stringify(giftData));
+            orderStep.finish();
             navigate("/b2b-product-form");
             return;
         }
@@ -269,200 +247,146 @@ export default function B2bVendorSelection() {
             poNumber: poNumber.trim(), merchandiser, orderType, discountPercent, collectorDiscount, collectorCode, collectorApplied, remarks, availableCredit,
         };
         sessionStorage.setItem(SESSION_KEY, JSON.stringify(b2bData));
+        orderStep.finish();
         navigate("/b2b-product-form");
     };
 
-    const handleBack = () => {
-        const r = userRole?.toLowerCase() || "";
-        const dash = r.includes("merchandiser") ? "/b2b-merchandiser-dashboard" : r.includes("production") ? "/b2b-production-dashboard" : "/b2b-executive-dashboard";
-        navigate(dash);
-    };
+    const askLeave = useLeaveB2b(showPopup);
+    const isExecutive = userRole?.toLowerCase() === "executive";
+    const missing = isGifting
+        ? [
+            !merchandiser && "merchandiser", !recipientName.trim() && "recipient's name", !recipientContact.trim() && "recipient's phone",
+            !(purpose === "Other" ? purposeOther.trim() : purpose) && "purpose",
+        ].filter(Boolean)
+        : [!poNumber.trim() && "PO number", !merchandiser && "merchandiser", !orderType && "order type"].filter(Boolean);
+
+    const merchandiserField = (
+        <Field label="Merchandiser" required>
+            <SearchableSelect options={merchandisers} value={merchandiser} onChange={setMerchandiser} placeholder="Choose merchandiser" />
+        </Field>
+    );
+    const remarksField = (
+        <Field label="Remarks" wide>
+            <textarea className="of-input" rows={2} aria-label="Remarks" placeholder="Special instructions or notes for this order" value={remarks} onChange={(e) => setRemarks(e.target.value)} />
+        </Field>
+    );
 
     return (
-        <div className="screen4-bg b2b-vs-page">
+        <div className="of of-b2b">
             {PopupComponent}
+            <B2bTop title={editingOrder ? "Edit Order" : isGifting ? "Partner Gift" : "New B2B Order"} step={0} onBack={askLeave} onLogo={askLeave} />
 
-            <header className="pf-header">
-                <img src={Logo} alt="logo" className="pf-header-logo" onClick={handleBack} />
-                <h1 className="pf-header-title">{isGifting ? "B2B Partner Gifting" : "B2B Vendor Selection"}</h1>
-                <div></div>
-            </header>
-
-            <div className="screen4-card">
-                <div className="screen4-layout">
-                    <div className="screen4-form">
-
-                        <h4 className="product-title">{isGifting ? "Select Partner" : "Select Vendor"}</h4>
-
-                        <div className="row">
-                            <div className="flex items-center gap-2 pt-2 min-h-10 flex-1" style={{ borderBottom: "2px solid #D5B85A", margin: 0 }}>
-                                <SearchableSelect
-                                    options={vendorOptions}
-                                    value={selectedVendorId}
-                                    onChange={setSelectedVendorId}
-                                    placeholder={vendorsLoading ? "Loading vendors..." : "Search vendor by name, location or code..."}
-                                    disabled={vendorsLoading}
-                                    className="product-select"
-                                />
-                            </div>
-                        </div>
-
-                        {/* Vendor Info Card */}
-                        {selectedVendor && (
-                            <div className="vs-vendor-card">
-                                <div className="vs-vendor-top">
-                                    <div className="vs-avatar">{selectedVendor.store_brand_name?.charAt(0) || "V"}</div>
-                                    <div>
-                                        <h3 className="vs-name">{selectedVendor.store_brand_name}</h3>
-                                        <span className="vs-code">{selectedVendor.vendor_code}</span>
-                                        {selectedVendor.location && <span className="vs-loc">{"\uD83D\uDCCD"} {selectedVendor.location}</span>}
-                                    </div>
-                                </div>
-
-                                <div className="vs-grid">
-                                    <div className="vs-col">
-                                        <h5>Legal Information</h5>
-                                        <div className="vs-row"><span>Legal Name</span><span>{selectedVendor.legal_name || "N/A"}</span></div>
-                                        <div className="vs-row"><span>GST Number</span><span>{selectedVendor.gst_number || "N/A"}</span></div>
-                                        <div className="vs-row"><span>Payment Terms</span><span>{selectedVendor.payment_terms || "N/A"}</span></div>
-                                    </div>
-                                    <div className="vs-col">
-                                        <h5>Primary Contact</h5>
-                                        {primaryContact ? (
-                                            <>
-                                                <div className="vs-row"><span>Name</span><span>{primaryContact.contact_name || "N/A"}</span></div>
-                                                <div className="vs-row"><span>Email</span><span>{primaryContact.contact_email || "N/A"}</span></div>
-                                                <div className="vs-row"><span>Phone</span><span>{primaryContact.contact_phone || "N/A"}</span></div>
-                                            </>
-                                        ) : <p style={{ color: "#aaa", fontStyle: "italic", fontSize: 13 }}>No contact info</p>}
-                                    </div>
-                                    <div className="vs-col vs-credit-box">
-                                        <h5>Credit Information</h5>
-                                        <div className="vs-credits">
-                                            <div className="vs-credit-item"><span className="vs-credit-val">{"\u20B9"}{formatIndianNumber(selectedVendor.credit_limit || 0)}</span><span className="vs-credit-lbl">Limit</span></div>
-                                            <div className="vs-credit-item"><span className="vs-credit-val">{"\u20B9"}{formatIndianNumber(selectedVendor.current_credit_used || 0)}</span><span className="vs-credit-lbl">Used</span></div>
-                                            <div className="vs-credit-item"><span className={`vs-credit-val ${availableCredit <= 0 ? "negative" : "positive"}`}>{"\u20B9"}{formatIndianNumber(availableCredit)}</span><span className="vs-credit-lbl">Available</span></div>
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>
-                        )}
-
-                        {/* Gifting Details — replaces the commercial order details */}
-                        {selectedVendor && isGifting && (
-                            <>
-                                <h4 className="product-title" style={{ marginTop: 30 }}>Gifting Details</h4>
-                                <div className="row">
-                                    <div className="field"><label>Recipient Name *</label><input type="text" className="input-line" placeholder="Who receives the gift" value={recipientName} onChange={(e) => setRecipientName(e.target.value)} /></div>
-                                    <div className="field"><label>Recipient Contact *</label><input type="tel" className="input-line" placeholder="Phone number" value={recipientContact} onChange={(e) => setRecipientContact(e.target.value)} /></div>
-                                </div>
-                                <div className="row">
-                                    <div className="field"><label>Recipient Email</label><input type="email" className="input-line" placeholder="Optional" value={recipientEmail} onChange={(e) => setRecipientEmail(e.target.value)} /></div>
-                                    <div className="field"><label>POC Name</label><input type="text" className="input-line" placeholder="Our point of contact (optional)" value={pocName} onChange={(e) => setPocName(e.target.value)} /></div>
-                                </div>
-                                <div className="row">
-                                    <div className="field"><label>Purpose *</label><SearchableSelect options={PARTNER_GIFTING_PURPOSES} value={purpose} onChange={setPurpose} placeholder="Select purpose" /></div>
-                                    {purpose === "Other" ? (
-                                        <div className="field"><label>Purpose (Other) *</label><input type="text" className="input-line" placeholder="Describe the purpose" value={purposeOther} onChange={(e) => setPurposeOther(e.target.value)} /></div>
-                                    ) : (
-                                        <div className="field"><label>Merchandiser *</label><SearchableSelect options={merchandisers} value={merchandiser} onChange={setMerchandiser} placeholder="Select Merchandiser" /></div>
-                                    )}
-                                </div>
-                                {purpose === "Other" && (
-                                    <div className="row">
-                                        <div className="field"><label>Merchandiser *</label><SearchableSelect options={merchandisers} value={merchandiser} onChange={setMerchandiser} placeholder="Select Merchandiser" /></div>
-                                    </div>
-                                )}
-                                <div className="row">
-                                    <div className="field"><label>Remarks (Optional)</label><input type="text" className="input-line" placeholder="Any special instructions or notes..." value={remarks} onChange={(e) => setRemarks(e.target.value)} /></div>
-                                </div>
-                                <p style={{ fontSize: 13, color: "#6b5842", margin: "8px 0 0" }}>
-                                    {"\uD83C\uDF81"} A gift: products keep their prices for the record, but the order total is ₹0 — no charge and no partner credit used.
-                                </p>
-                                <div className="footer-btns">
-                                    <button className="draftBtn" onClick={handleBack}> Cancel</button>
-                                    <button className="continueBtn" onClick={handleContinue}>Continue to Products</button>
-                                </div>
-                            </>
-                        )}
-
-                        {/* Order Details */}
-                        {selectedVendor && !isGifting && (
-                            <>
-                                <h4 className="product-title" style={{ marginTop: 30 }}>Order Details</h4>
-
-                                <div className="row">
-                                    <div className="field"><label>PO Number *</label><input type="text" className="input-line" placeholder="Enter Purchase Order Number" value={poNumber} onChange={(e) => { if (!editingOrder) setPoNumber(e.target.value); }} readOnly={editingOrder} disabled={editingOrder} title={editingOrder ? "The PO number can't be changed on an existing order" : undefined} />
-                                        {editingOrder && <small style={{ color: "#8a6d3b", fontSize: 12 }}>The PO number can't be changed while editing. For a different PO, create a new order.</small>}</div>
-                                    <div className="field"><label>Merchandiser *</label><SearchableSelect options={merchandisers} value={merchandiser} onChange={setMerchandiser} placeholder="Select Merchandiser" /></div>
-                                </div>
-
-                                <div className="row">
-                                    <div className="field">
-                                        <label>Order Type *</label>
-                                        <div className="vs-type-btns">
-                                            <button className={`vs-type-btn ${orderType === "Buyout" ? "active" : ""}`} onClick={() => setOrderType("Buyout")}>Buyout</button>
-                                            <button className={`vs-type-btn ${orderType === "Consignment" ? "active" : ""}`} onClick={() => setOrderType("Consignment")}>Consignment</button>
-                                            <button className={`vs-type-btn ${orderType === "Client Order" ? "active" : ""}`} onClick={() => setOrderType("Client Order")}>Client Order</button>
-                                        </div>
-                                    </div>
-                                    <div className="field">
-                                        <label>Markdown %</label>
-                                        <input type="number" className="input-line" placeholder="0" min={0} max={100} value={discountPercent} onChange={(e) => setDiscountPercent(Number(e.target.value) || 0)} disabled={userRole?.toLowerCase() === "executive"} style={userRole?.toLowerCase() === "executive" ? { background: "#f0f0f0", cursor: "not-allowed" } : {}} />
-                                        {userRole?.toLowerCase() === "executive" && <span style={{ fontSize: 11, color: "#999", marginTop: 4 }}>Only merchandisers can edit markdown</span>}
-                                    </div>
-                                </div>
-
-                                <div className="row">
-                                    <div className="field">
-                                        <label>Collector Code</label>
-                                        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                                            <input
-                                                type="text"
-                                                className="input-line"
-                                                placeholder="Enter collector code"
-                                                value={collectorCode}
-                                                onChange={(e) => setCollectorCode(e.target.value.toUpperCase())}
-                                                disabled={collectorApplied}
-                                                style={collectorApplied ? { background: "#f0f0f0", flex: 1 } : { flex: 1 }}
-                                            />
-                                            {!collectorApplied ? (
-                                                <button onClick={handleApplyCollectorCode} style={{ background: "#d5b85a", border: "none", color: "white", borderRadius: 5, padding: "8px 16px", fontWeight: 600, cursor: "pointer", fontSize: 13, whiteSpace: "nowrap" }}>
-                                                    Apply
-                                                </button>
-                                            ) : (
-                                                <button onClick={handleRemoveCollectorCode} style={{ background: "#e53935", border: "none", color: "white", borderRadius: 5, padding: "8px 12px", cursor: "pointer", fontSize: 12, whiteSpace: "nowrap" }}>
-                                                    ✕ Remove
-                                                </button>
-                                            )}
-                                        </div>
-                                        {collectorApplied && (
-                                            <span style={{ fontSize: 12, color: "#2e7d32", marginTop: 4, display: "block" }}>
-                                                ✅ {collectorCode} — {collectorDiscount}% discount applied
-                                            </span>
-                                        )}
-                                    </div>
-                                </div>
-
-                                <div className="row">
-                                    <div className="field"><label>Remarks (Optional)</label><input type="text" className="input-line" placeholder="Any special instructions or notes..." value={remarks} onChange={(e) => setRemarks(e.target.value)} /></div>
-                                </div>
-
-                                {availableCredit <= 0 && (
-                                    <div className="vs-warning"><span>{"\u26A0\uFE0F"}</span><div><strong>Credit Limit Exceeded</strong><p>This vendor has no available credit. Order will require approval.</p></div></div>
-                                )}
-
-                                <div className="footer-btns">
-                                    <button className="draftBtn" onClick={handleBack}> Cancel</button>
-                                    <button className="continueBtn" onClick={handleContinue}>Continue to Products</button>
-                                </div>
-                            </>
-                        )}
-                    </div>
+            <div className="of-body">
+                <div className="of-head">
+                    {isGifting && (
+                        <div className="of-note"><span><b>A gift to a partner.</b> Products keep their prices for the record, but the order total is ₹0: no charge and no partner credit used.</span></div>
+                    )}
                 </div>
-            </div>
+                <main className="of-main">
+                    <Section title="Partner">
+                        <SearchableSelect
+                            options={vendorOptions} value={selectedVendorId} onChange={setSelectedVendorId} disabled={vendorsLoading}
+                            placeholder={vendorsLoading ? "Loading partners" : "Search a partner by name, city or code"} className="of-product-search" />
+                        {selectedVendor && (
+                            <dl className="of-facts of-partner-facts">
+                                <Fact label="Partner code">{selectedVendor.vendor_code}</Fact>
+                                <Fact label="Location">{selectedVendor.location}</Fact>
+                                <Fact label="Legal name">{selectedVendor.legal_name}</Fact>
+                                <Fact label="GST number">{selectedVendor.gst_number}</Fact>
+                                <Fact label="Payment terms">{selectedVendor.payment_terms}</Fact>
+                                <Fact label="Contact">{primaryContact?.contact_name}</Fact>
+                                <Fact label="Phone">{primaryContact?.contact_phone}</Fact>
+                                <Fact label="Email">{primaryContact?.contact_email}</Fact>
+                                {!primaryContact && <Fact label="Contact">Not added yet</Fact>}
+                            </dl>
+                        )}
+                    </Section>
 
-            <button className="back-btn" onClick={handleBack}>{"\u2190"}</button>
+                    {selectedVendor && isGifting && (
+                        <Section title="Gift details">
+                            <div className="of-grid">
+                                <Field label="Recipient's name" required>
+                                    <input type="text" className="of-input" aria-label="Recipient's name" placeholder="Who receives the gift" value={recipientName} onChange={(e) => setRecipientName(e.target.value)} />
+                                </Field>
+                                <Field label="Recipient's phone" required>
+                                    <input type="tel" className="of-input" aria-label="Recipient's phone" placeholder="Phone number" value={recipientContact} onChange={(e) => setRecipientContact(e.target.value)} />
+                                </Field>
+                                <Field label="Recipient's email">
+                                    <input type="email" className="of-input" aria-label="Recipient's email" placeholder="Optional" value={recipientEmail} onChange={(e) => setRecipientEmail(e.target.value)} />
+                                </Field>
+                                <Field label="Our point of contact">
+                                    <input type="text" className="of-input" aria-label="Our point of contact" placeholder="Optional" value={pocName} onChange={(e) => setPocName(e.target.value)} />
+                                </Field>
+                                <Field label="Purpose" required>
+                                    <SearchableSelect options={PARTNER_GIFTING_PURPOSES} value={purpose} onChange={setPurpose} placeholder="Choose the purpose" />
+                                </Field>
+                                {purpose === "Other" && (
+                                    <Field label="Which purpose" required>
+                                        <input type="text" className="of-input" aria-label="Which purpose" placeholder="Describe the purpose" value={purposeOther} onChange={(e) => setPurposeOther(e.target.value)} />
+                                    </Field>
+                                )}
+                                {merchandiserField}
+                                {remarksField}
+                            </div>
+                        </Section>
+                    )}
+
+                    {selectedVendor && !isGifting && (
+                        <Section title="Order">
+                            <div className="of-grid">
+                                <Field label="Order type" required wide>
+                                    <Seg label="Order type" value={orderType} onChange={setOrderType}
+                                        options={["Buyout", "Consignment", "Client Order"].map((t) => ({ value: t, label: t }))} />
+                                </Field>
+                                <Field label="PO number" required>
+                                    <input type="text" className="of-input" aria-label="PO number" placeholder="Purchase order number" value={poNumber} onChange={(e) => { if (!editingOrder) setPoNumber(e.target.value); }} disabled={editingOrder} />
+                                    {editingOrder && <small>Fixed for this order. For a different PO, place a new order.</small>}
+                                </Field>
+                                {merchandiserField}
+                                <Field label="Markdown (%)">
+                                    <input type="number" className="of-input" aria-label="Markdown percent" inputMode="decimal" placeholder="0" min={0} max={100} value={discountPercent || ""} disabled={isExecutive}
+                                        onChange={(e) => setDiscountPercent(Math.min(100, Math.max(0, Number(e.target.value) || 0)))} />
+                                    {isExecutive && <small>Only merchandisers can change the markdown.</small>}
+                                </Field>
+                                <Field label="Collector code">
+                                    <div className="of-code">
+                                        <input type="text" className="of-input" aria-label="Collector code" placeholder="Optional" value={collectorCode} onChange={(e) => setCollectorCode(e.target.value.toUpperCase())} disabled={collectorApplied} />
+                                        {collectorApplied
+                                            ? <button type="button" className="of-btn" onClick={handleRemoveCollectorCode}>Remove</button>
+                                            : <button type="button" className="of-btn is-strong" onClick={handleApplyCollectorCode} disabled={!collectorCode.trim()}>Apply</button>}
+                                    </div>
+                                    {collectorApplied && <small>{collectorDiscount}% off, after the markdown.</small>}
+                                </Field>
+                                {remarksField}
+                            </div>
+                        </Section>
+                    )}
+                </main>
+
+                <aside className="of-side">
+                    <section className="of-card">
+                        <div className="of-card-head"><div><h2>Partner credit</h2></div></div>
+                        {!selectedVendor ? <p className="of-muted">Choose a partner to see the credit and continue.</p> : (
+                            <>
+                                <dl className="of-totals">
+                                    <div><dt>Limit</dt><dd>{rupees(selectedVendor.credit_limit)}</dd></div>
+                                    <div><dt>Used</dt><dd>{rupees(selectedVendor.current_credit_used)}</dd></div>
+                                    <div className="is-total"><dt>Available</dt><dd>{rupees(availableCredit)}</dd></div>
+                                </dl>
+                                {!isGifting && availableCredit <= 0 && (
+                                    <div className="of-note" role="status"><span><b>No credit left.</b> This order will need approval.</span></div>
+                                )}
+                            </>
+                        )}
+                    </section>
+                    {selectedVendor && (
+                        <div className="of-actions">
+                            {missing.length > 0 && <p className="of-missing" role="status">Still needed: {missing.join(", ")}</p>}
+                            <button type="button" className="of-btn is-primary" onClick={handleContinue}>Continue to Products</button>
+                        </div>
+                    )}
+                </aside>
+            </div>
         </div>
     );
 }

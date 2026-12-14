@@ -102,6 +102,25 @@ export async function findPiece(code) {
   return data;
 }
 
+/**
+ * Labels that contain the typed text, free pieces first (read only; nothing is held).
+ * Lets an SA type "NAS" or "L-012" instead of the whole code. Never throws.
+ */
+export async function suggestPieces(text, limit = 6) {
+  const t = String(text || "").toUpperCase().replace(/[^A-Z0-9-]/g, "");
+  if (t.length < 3) return [];
+  try {
+    const db = await staffClient();
+    const [std, custom] = await Promise.all([
+      db.from("stock_pieces").select("code, size, colour, status, held_until").ilike("code", `%${t}%`).in("status", ["available", "held"]).order("code").limit(limit),
+      db.from("design_custom_pieces").select("code, size, colour, status, held_until").ilike("code", `%${t}%`).in("status", ["available", "held"]).order("code").limit(limit),
+    ]);
+    const free = (p) => p.status === "available" || !(new Date(p.held_until) > new Date());
+    return [...(std.data || []), ...(custom.data || [])].map((p) => ({ ...p, free: free(p) }))
+      .sort((x, y) => Number(y.free) - Number(x.free)).slice(0, limit);
+  } catch { return []; }
+}
+
 /** Short wording for a scan result the SA must act on. */
 export function scanProblem(r) {
   const p = r?.piece || {};

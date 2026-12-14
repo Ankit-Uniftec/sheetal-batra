@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { getItemCategory } from "../../utils/itemCategory";
 import { supabase } from "../../lib/supabaseClient";
+import { staffEmail } from "../../lib/tabLogin";
 import { fetchAllRows } from "../../utils/fetchAllRows";
 import { getOrderChannelKey } from "../../utils/barcodeService";
 import { cancelOrder } from "../../utils/cancelOrder";
@@ -192,7 +193,7 @@ export default function StockOrdersTab({ highlightOrderId, onHighlightShown }) {
           // it never reserved sellable inventory), but saying so here keeps the
           // intent visible at the call site.
           await cancelOrder(order, "stock_cancellation", {
-            email: localStorage.getItem("sp_email") || "",
+            email: staffEmail() || "",
             restoreInventory: false,
           });
           setOrders((prev) =>

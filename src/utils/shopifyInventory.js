@@ -1,6 +1,7 @@
 import config from "../config/config";
 import { supabase } from "../lib/supabaseClient";
 import { getStaffToken } from "./staffSession";
+import { isProdEnvironment } from "./appEnvironment";
 
 // ============================================================
 // LXRTS stock on Shopify — the ONE place the app talks to it.
@@ -18,15 +19,16 @@ import { getStaffToken } from "./staffSession";
 //   retryShopifyChange(logId)               send a failed change again
 //   loadShopifyStockIssues()                failed / unconfirmed changes
 //
-// SAFETY: on the local dev server every call is a DRY RUN — the function reads
-// Shopify and returns what it would do, but writes nothing to Shopify or the
-// database. Only the production build (Vercel) sends real changes. Every
-// local copy of this app is connected to the LIVE Shopify store.
+// SAFETY: every call is a DRY RUN — the function reads Shopify and returns what
+// it would do, but writes nothing to Shopify or the database — unless this is a
+// production build AND it points at the live database. The staging site is a
+// production build too, and its function may hold the LIVE store's key, so the
+// build type alone is not enough. Retry has no dry run: it is refused instead.
 //
 // `productId` is always the Supabase products.id (a UUID), never a Shopify id.
 // ============================================================
 
-export const SHOPIFY_DRY_RUN = process.env.NODE_ENV !== "production";
+export const SHOPIFY_DRY_RUN = process.env.NODE_ENV !== "production" || !isProdEnvironment;
 
 /**
  * Put a Shopify id into the GID form this database stores.
@@ -130,6 +132,7 @@ export async function setShopifyStock(productId, size, quantity, { source, varia
 
 /** Send a failed change again (inventory / admin / management roles). */
 export async function retryShopifyChange(logId) {
+  if (!isProdEnvironment) return { ok: false, error: "This is a test site: Shopify changes are only sent from the live site." };
   return call({ action: "retry", log_id: logId });
 }
 

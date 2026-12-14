@@ -1,3 +1,4 @@
+import { extrasTotalOf } from "./orderLine";
 import { supabase } from "../lib/supabaseClient";
 
 // ============================================================
@@ -109,8 +110,7 @@ export function exchangeEligibility(order, now = Date.now()) {
 
 /** What one line is worth before discounts (price x quantity + extras). Same as exchange_item_gross. */
 export const itemGross = (item) =>
-  (Number(item?.price) || 0) * Math.max(Number(item?.quantity) || 1, 1)
-  + (Array.isArray(item?.extras) ? item.extras.reduce((s, e) => s + (Number(e?.price) || 0), 0) : 0);
+  (Number(item?.price) || 0) * Math.max(Number(item?.quantity) || 1, 1) + extrasTotalOf(item);
 
 /**
  * The value given back for these items: their share of what the client paid

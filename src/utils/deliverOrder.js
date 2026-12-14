@@ -10,9 +10,14 @@ import { CLOSED_STATUSES } from "./recordPayment";
 // managers open) so the eligibility rule and the writes never drift apart.
 // ============================================================
 
-/** Anything not already finished can be handed over. */
+// A return, part return or refund only starts after the order was delivered.
+// Marking it delivered again would replace the return and count its value as a sale.
+const RETURNED_STATUSES = ["return_store_credit", "partial_return", "returned", "refund_requested"];
+
+/** Anything not already finished or returned can be handed over. */
 export function canMarkDelivered(order) {
-    return !!order && !CLOSED_STATUSES.includes((order.status || "").toLowerCase());
+    const status = (order?.status || "").toLowerCase();
+    return !!order && !CLOSED_STATUSES.includes(status) && !RETURNED_STATUSES.includes(status);
 }
 
 /**

@@ -137,5 +137,6 @@ export function customPieceLineFields(piece, design, advancePct) {
     customised: piece.customised,
     piece_measurements: piece.measurements || {},
     custom_piece_photo: piece.photo_url || null,
+    ...(piece.photo_url ? { image_url: piece.photo_url } : {}),
   };
 }

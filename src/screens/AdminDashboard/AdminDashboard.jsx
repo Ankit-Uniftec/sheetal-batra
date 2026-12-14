@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
+import { lineTotalOf } from "../../utils/orderLine";
 import { itemGroupName } from "../../utils/itemGroupName";
 import { stockActionFor, moveDesignReadyStock } from "../../utils/orderStock";
 import { returnCustomPieces } from "../../utils/catalogue/customPieces";
@@ -3781,11 +3782,7 @@ export default function AdminDashboard() {
 
                         // Notional value helper (same calc CommsReviewOrder uses).
                         const notionalOf = (o) => (o.items || []).reduce((sum, it) => {
-                            const base = Number(it.price || 0) * Number(it.quantity || 1);
-                            const extras = Array.isArray(it.extras)
-                                ? it.extras.reduce((s, e) => s + Number(e.price || 0), 0)
-                                : 0;
-                            return sum + base + extras;
+                            return sum + lineTotalOf(it);
                         }, 0);
 
                         return (

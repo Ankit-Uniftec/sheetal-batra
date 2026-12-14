@@ -1,11 +1,15 @@
 import { supabase } from "../lib/supabaseClient";
+import { lineTotalOf } from "./orderLine";
+import { CREDIT_COLUMNS, creditCounted, updatePartnerCredit } from "./partnerCredit";
 
 // ============================================================
 // B2B Revoke and Post Dispatch Action (point #1, Release 29).
 //
 // A Post Dispatch Action is a RECORD: what the partner reported after dispatch,
-// with text and files. It changes nothing on the order, its pieces, money or
-// stock. Rows are never edited or deleted (db r29_01).
+// with text and files. It changes nothing on the order, its pieces or stock.
+// A Return also says which pieces came back: their value comes off the
+// partner's credit used (user's decision, 2026-12-14; db r47_01).
+// Rows are never edited or deleted (db r29_01).
 // ============================================================
 
 export const POST_DISPATCH_TYPES = [
@@ -50,9 +54,10 @@ export function revokeBlock(o, now = Date.now()) {
 }
 
 /** null when the form can be saved, otherwise the message to show. */
-export function validatePostDispatch({ actionType, note, files }) {
+export function validatePostDispatch({ actionType, note, files, returned }) {
   if (!POST_DISPATCH_TYPES.some((t) => t.value === actionType)) return "Choose Exchange, Return or Alteration.";
   if (!String(note || "").trim()) return "Please describe the QC failure.";
+  if (actionType === "return" && !(returned || []).some((r) => r.quantity > 0)) return "Choose how many pieces came back.";
   const list = files || [];
   if (list.length > POST_DISPATCH_MAX_FILES) return `Up to ${POST_DISPATCH_MAX_FILES} files.`;
   const bad = list.find((f) => !["image/jpeg", "application/pdf"].includes(f.type));
@@ -63,6 +68,48 @@ export function validatePostDispatch({ actionType, note, files }) {
 }
 
 const orderValue = (o) => Number(o?.net_total ?? o?.grand_total_after_discount ?? o?.grand_total) || 0;
+const qtyOf = (it) => Math.max(1, Number(it?.quantity) || 1);
+
+/**
+ * The order's products with how many pieces can still come back.
+ * @param {object}   order
+ * @param {object[]} actions  what is recorded on this order so far
+ */
+export function returnableLines(order, actions) {
+  const back = {};
+  (actions || []).filter((a) => a.action_type === "return").forEach((a) =>
+    (a.returned_items || []).forEach((r) => { back[r.index] = (back[r.index] || 0) + (Number(r.quantity) || 0); }));
+  return (order?.items || [])
+    .map((it, index) => ({ it, index }))
+    .filter(({ it }) => !it?.is_charge)
+    .map(({ it, index }) => ({
+      index, name: it?.product_name || `Product ${index + 1}`, size: it?.size || "", ordered: qtyOf(it), left: Math.max(0, qtyOf(it) - (back[index] || 0)),
+    }));
+}
+
+export const returnedSoFar = (actions) => (actions || []).reduce((s, a) => s + (a.action_type === "return" ? Number(a.returned_amount) || 0 : 0), 0);
+
+/**
+ * What the returned pieces cost the partner: their share of what the order
+ * costs after the markdown and the collector code. The last pieces to come back
+ * take the rest, so the returns of an order add up to its value exactly.
+ */
+export function returnValue(order, returned, actions = []) {
+  const total = orderValue(order);
+  const all = (order?.items || []).reduce((s, it) => s + lineTotalOf(it), 0);
+  const rest = Math.max(0, total - returnedSoFar(actions));
+  if (!(total > 0) || !(all > 0)) return 0;
+  const picked = Object.fromEntries((returned || []).map((r) => [r.index, Number(r.quantity) || 0]));
+  if (returnableLines(order, actions).every((l) => (picked[l.index] || 0) >= l.left)) return rest;
+  const share = order.items.reduce((s, it, i) => s + (lineTotalOf(it) / qtyOf(it)) * (picked[i] || 0), 0);
+  return Math.min(rest, Math.round((share / all) * total));
+}
+
+/** How far the partner's credit used goes down for this return. What is already paid no longer counts in it. */
+export const creditDropOf = (order, amount, actions = []) => {
+  const before = returnedSoFar(actions);
+  return creditCounted({ ...order, returned_amount: before }) - creditCounted({ ...order, returned_amount: before + amount });
+};
 
 /**
  * Totals for the analytics. The same order can have several actions, so value
@@ -111,7 +158,7 @@ export function summarisePostDispatch(actions, ordersById, vendorMap) {
 /** Every action, newest first. Throws if the table is not there yet. */
 export async function fetchPostDispatchActions() {
   const { data, error } = await supabase.from("b2b_post_dispatch_actions")
-    .select("id, order_id, order_no, action_type, note, files, created_by, created_at")
+    .select("*")
     .order("created_at", { ascending: false });
   if (error) throw error;
   return data || [];
@@ -123,10 +170,30 @@ export const groupActionsByOrder = (actions) =>
     return m;
   }, {});
 
-/** Files first, then the row. If the row fails nothing points at the files. */
-export async function savePostDispatchAction({ order, actionType, note, files, by }) {
-  const problem = validatePostDispatch({ actionType, note, files });
+/** The order and its returns as they are now, and what this return adds to them. */
+async function planReturn(orderId, returned) {
+  const [now, sofar] = await Promise.all([
+    supabase.from("orders").select(`items, ${CREDIT_COLUMNS}`).eq("id", orderId).single(),
+    supabase.from("b2b_post_dispatch_actions").select("action_type, returned_items, returned_amount").eq("order_id", orderId),
+  ]);
+  if (sofar.error?.code === "42703") throw new Error("returns need a database update first (SQL file r47_01). Please tell the admin.");
+  if (now.error || sofar.error) throw now.error || sofar.error;
+  const picked = returned.filter((r) => r.quantity > 0).map(({ index, name, size, quantity }) => ({ index, name, size, quantity }));
+  const lines = returnableLines(now.data, sofar.data);
+  if (picked.some((r) => r.quantity > (lines.find((l) => l.index === r.index)?.left ?? 0))) {
+    throw new Error("some of these pieces are already recorded as returned. Close this window and refresh the page.");
+  }
+  return { order: now.data, actions: sofar.data, items: picked, amount: returnValue(now.data, picked, sofar.data) };
+}
+
+/**
+ * Files first, then the row. If the row fails nothing points at the files.
+ * @returns the saved row; for a return also `creditDrop` and `creditWarning`
+ */
+export async function savePostDispatchAction({ order, actionType, note, files, by, returned }) {
+  const problem = validatePostDispatch({ actionType, note, files, returned });
   if (problem) throw new Error(problem);
+  const back = actionType === "return" ? await planReturn(order.id, returned) : null;
   const stored = [];
   for (const file of files || []) {
     const ext = file.type === "application/pdf" ? "pdf" : "jpg";
@@ -142,9 +209,13 @@ export async function savePostDispatchAction({ order, actionType, note, files, b
     note: note.trim(),
     files: stored,
     created_by: by,
-  }).select("id, order_id, order_no, action_type, note, files, created_by, created_at").single();
+    ...(back ? { returned_items: back.items, returned_amount: back.amount } : {}),
+  }).select("*").single();
   if (error) throw error;
-  return data;
+  if (!back) return data;
+  const before = returnedSoFar(back.actions);
+  const creditWarning = await updatePartnerCredit({ ...back.order, returned_amount: before }, { ...back.order, returned_amount: before + back.amount });
+  return { ...data, creditDrop: creditWarning ? 0 : creditDropOf(back.order, back.amount, back.actions), creditWarning };
 }
 
 /** A link that opens the file for 10 minutes. */

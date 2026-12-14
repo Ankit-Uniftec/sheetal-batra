@@ -1,33 +1,31 @@
 import React, { useEffect, useRef, useState, useMemo } from "react";
-import { getItemCategory } from "../utils/itemCategory";
-import "./OrderHistory.css";
 import { supabase } from "../lib/supabaseClient";
-import { returnForStoreCredit } from "../utils/storeCredit";
-import ExchangeModal from "../components/ExchangeModal";
-import { exchangeEligibility, isExchangeOrder } from "../utils/exchange";
+import { isExchangeOrder } from "../utils/exchange";
+import { getItemCategory } from "../utils/itemCategory";
 import { useAuth } from "../context/AuthContext";
 import { useNavigate, useLocation } from "react-router-dom";
-import Logo from "../images/logo.png";
-import formatIndianNumber from "../utils/formatIndianNumber";
 import formatPhoneNumber from "../utils/formatPhoneNumber";
 import formatDate from "../utils/formatDate";
-import { downloadCustomerPdf, downloadWarehousePdf } from "../utils/pdfLazy";
 import { usePopup } from "../components/Popup";
-import config from "../config/config";
-import { NOTIFICATION_TYPES, sendNotification } from "../utils/notificationService";
-import { sendWhatsApp, WA_TEMPLATES } from "../utils/whatsappService";
-import { cancelOrder } from "../utils/cancelOrder";
+import { resumeDraft } from "../utils/orderDraft";
 import useTabParam from "../hooks/useTabParam";
 import useFilterParam, { useClearFilterParams } from "../hooks/useFilterParam";
 import { usePeriodFilterParam } from "../components/PeriodFilter";
 import Paginator from "../components/Paginator";
-import EditOrderModal from "../components/EditOrderModal";
-import UpdatePaymentModal from "../components/UpdatePaymentModal";
-import { canUpdatePayment, recordPayment, paymentRecordedPopup } from "../utils/recordPayment";
-import DeliveryPaymentModal from "../components/DeliveryPaymentModal";
-import { canMarkDelivered, isDirectDelivery, markOrderDelivered, confirmDelivery } from "../utils/deliverOrder";
 import { fetchClientTiers } from "../utils/clientTier";
+import { summariseCustomer } from "../utils/customerInsights";
 import TierBadge from "../components/TierBadge";
+import { FlowTop, Section, Fact, lineTotal } from "./OrderForm/OrderFormUi";
+import useOrderActions, { OrderButtons } from "./OrderView/useOrderActions";
+import { inr, orderAmount, measurementGroups, Photo, Colour, StatusPill, Tag, Loading } from "./OrderView/OrderBits";
+import "./OrderForm/orderForm.css";
+import "./OrderView/orderView.css";
+
+// ============================================================
+// One client: their orders and profile. Opened from the SA, store manager and
+// classic associate dashboards; a signed-in customer sees their own orders.
+// What can be done to an order lives in OrderView/useOrderActions.
+// ============================================================
 
 // Status filter helpers — mirror getStatusText/getStatusClass normalization.
 const STATUS_FILTER_LABELS = {
@@ -45,108 +43,6 @@ const normalizeOrderStatus = (status) => {
   const s = status?.toLowerCase();
   return STATUS_FILTER_LABELS[s] ? s : "active";
 };
-
-// Time calculation helpers
-const getHoursSinceOrder = (createdAt) => {
-  const orderDate = new Date(createdAt);
-  const now = new Date();
-  return (now - orderDate) / (1000 * 60 * 60);
-};
-
-const getHoursSinceDelivery = (deliveredAt) => {
-  if (!deliveredAt) return Infinity;
-  const deliveryDate = new Date(deliveredAt);
-  const now = new Date();
-  return (now - deliveryDate) / (1000 * 60 * 60);
-};
-
-// Get days since purchase for gifting orders (30-day return window)
-const getDaysSincePurchase = (createdAt) => {
-  if (!createdAt) return Infinity;
-  const orderDate = new Date(createdAt);
-  const now = new Date();
-  return (now - orderDate) / (1000 * 60 * 60 * 24);
-};
-
-// Check if order is non-returnable/non-exchangeable
-// Refund is still applicable for brand-fault cases
-const checkNonReturnable = (order) => {
-  const item = order.items?.[0] || {};
-  const reasons = [];
-
-  // 1. Custom orders (order_type is "Custom")
-  const isCustomOrder = order.payment_order_type === "Custom";
-  if (isCustomOrder) reasons.push("Custom order");
-
-  // 2. International orders
-  const isInternational = order.delivery_country &&
-    order.delivery_country.toLowerCase() !== "india";
-  if (isInternational) reasons.push("International order");
-
-  // 3. Orders paid with store credits (skip for gifting orders — they have separate rules)
-  const paidWithStoreCredit = Number(order.store_credit_used) > 0;
-  if (paidWithStoreCredit && !order.is_gifting) reasons.push("Store credit order");
-
-  // 4. Gift certificate orders (different from gifting orders)
-  const isGiftCertificate = order.is_gift_certificate || item.is_gift_certificate;
-  if (isGiftCertificate && !order.is_gifting) reasons.push("Gift certificate");
-
-  // 5. Orders with extras (customized items)
-  const hasExtras = item.extras && item.extras.length > 0;
-  if (hasExtras) reasons.push("Customized with extras");
-
-  return {
-    isNonReturnable: reasons.length > 0,
-    reasons
-  };
-};
-
-// Reason Options
-const CANCEL_REASONS = [
-  { value: "new_order_placed", label: "New order placed" },
-  { value: "change_in_requirement", label: "Change in requirement" },
-  { value: "delivery_timeline_not_suitable", label: "Delivery timeline not suitable" },
-  { value: "other", label: "Other" },
-];
-
-const RETURN_REASONS = [
-  { value: "fit_not_meet_expectations", label: "Fit did not meet expectations" },
-  { value: "style_preference_changed", label: "Style preference changed" },
-  { value: "fabric_or_finish_concern", label: "Fabric or finish concern" },
-  { value: "delivery_timeline_concern", label: "Delivery timeline concern" },
-  { value: "change_in_requirement", label: "Change in requirement" },
-  { value: "other", label: "Other" },
-];
-
-const REFUND_REASONS = [
-  { value: "product_was_faulty", label: "Product was faulty" },
-  { value: "incorrect_product_delivered", label: "Incorrect product delivered" },
-  { value: "delivery_delayed", label: "Delivery delayed" },
-  { value: "other", label: "Other" },
-];
-
-// Color display component
-function ColorDot({ color }) {
-  if (!color) return null;
-
-  let hex = "#888";
-  let name = "";
-
-  if (typeof color === "string") {
-    name = color;
-    hex = color.startsWith("#") ? color : "#888";
-  } else if (typeof color === "object" && color !== null) {
-    name = color.name || "";
-    hex = color.hex || "#888";
-  }
-
-  return (
-    <span className="oh-color-dot-wrapper">
-      <span className="oh-color-dot" style={{ backgroundColor: hex }}></span>
-      {name && <span className="oh-color-name">{name}</span>}
-    </span>
-  );
-}
 
 export default function OrderHistory() {
   const { user } = useAuth();
@@ -190,46 +86,17 @@ export default function OrderHistory() {
     }
   }, [location.state]);
 
-  // Check if an order belongs to the current SA
-  const isOwnOrder = (order) => {
-    if (!saEmail) return true; // Customer login or no SA context = full access
-    return order.salesperson_email?.toLowerCase() === saEmail.toLowerCase();
-  };
-
   const [orders, setOrders] = useState([]);
   const [profile, setProfile] = useState(null);
   const [measurementsHistory, setMeasurementsHistory] = useState([]);
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useTabParam("orders");
-  const [actionLoading, setActionLoading] = useState(null);
-  const [userRole, setUserRole] = useState(null);
-  const [userDesignation, setUserDesignation] = useState("Sales Associate");
-  const [pdfLoading, setPdfLoading] = useState(null);
-  const [warehousePdfLoading, setWarehousePdfLoading] = useState(null);
-
   // Pagination
   const [currentPage, setCurrentPage] = useState(1);
   const ordersPerPage = 5;
 
-  // Edit modal state
-  const [editingOrder, setEditingOrder] = useState(null);
   // Opened from an Outstanding line: bring that order's card into view.
   const highlightOrderId = location.state?.highlightOrderId || null;
-  const [paymentOrder, setPaymentOrder] = useState(null);
-  const [paymentSaving, setPaymentSaving] = useState(false);
-  const [deliveryOrder, setDeliveryOrder] = useState(null);
-  const [deliverySaving, setDeliverySaving] = useState(false);
-
-  // Action modal state
-  const [actionModal, setActionModal] = useState(null); // { type: 'cancel'|'revoke'|'exchange'|'return'|'refund', order: order }
-  const [actionReason, setActionReason] = useState("");
-  const [actionOtherReason, setActionOtherReason] = useState("");
-  // Exchange (r42): the order being exchanged, in the new exchange form
-  const [exchangeFor, setExchangeFor] = useState(null);
-
-  // Multi-item partial return/exchange
-  const [selectedReturnItems, setSelectedReturnItems] = useState([]);
-
   // Draft orders state
   const [draftOrders, setDraftOrders] = useState([]);
   const [draftsLoading, setDraftsLoading] = useState(false);
@@ -250,12 +117,8 @@ export default function OrderHistory() {
   // One navigation for Clear, or the setters clobber each other (see the hook).
   const clearListFilters = useClearFilterParams(["status", "period", "from", "to"]);
 
-  const [attachmentLoading, setAttachmentLoading] = useState(null);
-
   // Popup hook
   const { showPopup, PopupComponent } = usePopup();
-
-  const isSM = userRole === "SM";
 
   // Reset to page 1 when search or filters change
   useEffect(() => {
@@ -276,14 +139,6 @@ export default function OrderHistory() {
     fetchClientTiers([tierClientId]).then((m) => { if (!off) setClientTier(m[tierClientId] || null); });
     return () => { off = true; };
   }, [tierClientId]);
-
-  // Image URL helper
-  const publicImageUrl = (src) => {
-    if (!src) return "/placeholder.png";
-    if (/^https?:\/\//i.test(src)) return src;
-    const { data } = supabase.storage.from("product-images").getPublicUrl(src);
-    return data?.publicUrl || src;
-  };
 
   // Filter orders by search query
   const filteredOrders = useMemo(() => {
@@ -344,55 +199,6 @@ export default function OrderHistory() {
     }, 300);
     return () => clearTimeout(timer);
   }, [highlightOrderId, filteredOrders, ordersPerPage]);
-  const recent = useMemo(() => orders.slice(0, 2), [orders]);
-
-  // Handle PDF download
-  const handlePrintPdf = async (e, order) => {
-    e.stopPropagation();
-    setPdfLoading(order.id);
-    try {
-      await downloadCustomerPdf(order);
-    } catch (error) {
-      console.error("PDF download failed:", error);
-    } finally {
-      setPdfLoading(null);
-    }
-  };
-
-  // Handle PDF download
-  const handlePrintWarehousePdf = async (e, order) => {
-    e.stopPropagation();
-    setWarehousePdfLoading(order.id);
-    try {
-      await downloadWarehousePdf(order);
-    } catch (error) {
-      console.error("PDF download failed:", error);
-    } finally {
-      setWarehousePdfLoading(null);
-    }
-  };
-
-  // Check user role
-  useEffect(() => {
-    const checkUserRole = async () => {
-      const { data: { user } } = await supabase.auth.getUser();
-      if (user?.email) {
-        const { data: sp } = await supabase
-          .from("salesperson")
-          .select("designation")
-          .eq("email", user.email)
-          .single();
-        if (sp?.designation) {
-          setUserDesignation(sp.designation);
-          if (sp.designation.toLowerCase().includes("manager")) {
-            setUserRole("SM");
-          }
-        }
-      }
-    };
-    checkUserRole();
-  }, []);
-
   // Load orders
   useEffect(() => {
     const fetchData = async () => {
@@ -509,369 +315,14 @@ export default function OrderHistory() {
     fetchDraftOrders();
   }, [user?.id, fromAssociate, customerFromState]);
 
-  // ==================== PERMISSION HELPERS ====================
-
-  // 1. Edit - within 36 hrs, Pending only
-  const canEdit = (order) => {
-    const hoursSince = getHoursSinceOrder(order.created_at);
-    const status = order.status?.toLowerCase();
-    return hoursSince <= 36 && (status === "pending" || status === "order_received");
-  };
-
-  // 2. Cancel - within 24 hrs, Pending only
-  const canCancel = (order) => {
-    const hoursSince = getHoursSinceOrder(order.created_at);
-    const status = order.status?.toLowerCase();
-    return hoursSince <= 24 && (status === "pending" || status === "order_received");
-  };
-
-  // 3. Revoke - after 24 hrs, Pending only (replaces Cancel)
-  const canRevoke = (order) => {
-    const hoursSince = getHoursSinceOrder(order.created_at);
-    const status = order.status?.toLowerCase();
-    return hoursSince > 24 && (status === "pending" || status === "order_received");
-  };
-
-
-  // 4. Check if within 72 hrs post delivery
-  const isWithin72HrsPostDelivery = (order) => {
-    if (order.status?.toLowerCase() !== "delivered" || !order.delivered_at) return false;
-    const hoursSinceDelivery = getHoursSinceDelivery(order.delivered_at);
-    return hoursSinceDelivery <= 72;
-  };
-
-  // 6. Return for Store Credit - within 72 hrs post delivery (or 30 days for gifting), NOT for non-returnable items
-  const canReturn = (order) => {
-    const withinWindow = order.is_gifting
-      ? isGiftingWithinReturnWindow(order)
-      : isWithin72HrsPostDelivery(order);
-    if (!withinWindow) return false;
-    const { isNonReturnable } = checkNonReturnable(order);
-    return !isNonReturnable;
-  };
-
-  // 7. Refund - within 72 hrs post delivery, available for ALL items (brand-fault only)
-  const canRefund = (order) => {
-    return isWithin72HrsPostDelivery(order);
-  };
-
-  // Gifting-specific: 30-day return/exchange window from purchase date
-  const isGiftingWithinReturnWindow = (order) => {
-    if (!order.is_gifting) return false;
-    if (order.status?.toLowerCase() !== "delivered" || !order.delivered_at) return false;
-    const daysSincePurchase = getDaysSincePurchase(order.created_at);
-    return daysSincePurchase <= 30;
-  };
-
-  // ==================== ACTION HANDLERS ====================
-
-  // Open action modal
-  const openActionModal = (e, type, order) => {
-    e.stopPropagation();
-    setActionModal({ type, order });
-    setActionReason("");
-    setActionOtherReason("");
-    // For multi-item orders, default to all items selected
-    const items = order.items || [];
-    if (items.length > 1) {
-      setSelectedReturnItems(items.map((_, idx) => idx));
-    } else {
-      setSelectedReturnItems([0]);
-    }
-  };
-
-  // Close action modal
-  const closeActionModal = () => {
-    setActionModal(null);
-    setActionReason("");
-    setActionOtherReason("");
-    setSelectedReturnItems([]);
-  };
-
-  // Handle Cancel Order
-  const handleCancelOrder = async () => {
-    if (!actionModal?.order) return;
-
-    if (!actionReason) {
-      showPopup({ type: "warning", title: "Selection Required", message: "Please select a reason", confirmText: "OK" });
-      return;
-    }
-
-    if (actionReason === "other" && !actionOtherReason.trim()) {
-      showPopup({ type: "warning", title: "Input Required", message: "Please provide a reason in the text field", confirmText: "OK" });
-      return;
-    }
-
-    const order = actionModal.order;
-    const finalReason = actionReason === "other" ? `Other: ${actionOtherReason}` : actionReason;
-    setActionLoading(order.id);
-    try {
-      // Whole cancellation (status, components off the production floor,
-      // inventory, B2B credit) lives in utils/cancelOrder — it throws on the
-      // status write, so a failed cancel can never reach the success popup or
-      // the ORDER_CANCELLED notification below. notify:false because this
-      // screen sends its own, with the customer PDF attached.
-      await cancelOrder(order, finalReason, {
-        cancelledBy: order.salesperson || "",
-        email: localStorage.getItem("sp_email") || "",
-        notify: false,
-      });
-
-      setOrders(prev => prev.map(o => o.id === order.id ? { ...o, status: "cancelled", cancellation_reason: finalReason } : o));
-      closeActionModal();
-      showPopup({ type: "success", title: "Order Cancelled", message: "Order has been cancelled successfully!", confirmText: "OK" });
-
-      // WhatsApp to client — Order Cancelled
-      sendWhatsApp({
-        customerName: order.delivery_name,
-        customerPhone: order.delivery_phone,
-        customerCountry: order.delivery_country,
-        template: WA_TEMPLATES.ORDER_CANCELLED,
-      }).catch(err => console.error("WA cancelled error:", err));
-
-      // Notify production — Order Cancelled (#21). Production Manager always gets
-      // it (static recipient); the channel-correct production head is resolved
-      // per-order and added dynamically so a non-offline order alerts the right head.
-      let cancelHeadEmail = null;
-      try {
-        const { data: he } = await supabase.rpc("get_production_head_email", { p_order_id: order.id });
-        cancelHeadEmail = he || null;
-      } catch (e) { /* non-fatal — PM still gets it via the static map */ }
-      sendNotification(NOTIFICATION_TYPES.ORDER_CANCELLED, {
-        orderId: order.id,
-        orderNo: order.order_no,
-        metadata: { client_name: order.delivery_name },
-        attachments: order.customer_url ? [{ type: "order_pdf", url: order.customer_url }] : [],
-        extraRecipients: cancelHeadEmail ? [{ email: cancelHeadEmail.toLowerCase(), channel: "in_app" }] : [],
-      }).catch(err => console.error("Notification error:", err));
-    } catch (err) {
-      showPopup({ type: "error", title: "Error", message: "Failed: " + err.message, confirmText: "OK" });
-    } finally {
-      setActionLoading(null);
-    }
-  };
-
-  // Handle Revoke Order
-  const handleRevokeOrder = async () => {
-    if (!actionModal?.order) return;
-
-    const order = actionModal.order;
-
-    setActionLoading(order.id);
-    try {
-      // A revoke is a cancellation the brand initiated — same physical outcome
-      // (the garment is not being delivered), so it must take the pieces off
-      // the production floor too. notify:false: the two revoke-specific
-      // notifications below replace the generic cancellation one.
-      // restoreInventory:false preserves this path's existing behaviour — revoke
-      // has never restored inventory (only cancel did). Whether it should is a
-      // separate question; this change is about the production floor, not stock.
-      await cancelOrder(order, "Brand-Initiated (Pre-Delivery) - Unable to fulfil order", {
-        status: "revoked",
-        cancelledBy: order.salesperson || "",
-        email: localStorage.getItem("sp_email") || "",
-        notify: false,
-        restoreInventory: false,
-      });
-
-      setOrders(prev => prev.map(o => o.id === order.id ? { ...o, status: "revoked" } : o));
-      closeActionModal();
-      showPopup({ type: "success", title: "Order Revoked", message: "Order revoked successfully! Full refund will be initiated.", confirmText: "OK" });
-
-      // WhatsApp to client — Order Cancelled
-      sendWhatsApp({
-        customerName: order.delivery_name,
-        customerPhone: order.delivery_phone,
-        customerCountry: order.delivery_country,
-        template: WA_TEMPLATES.ORDER_CANCELLED,
-      }).catch(err => console.error("WA cancelled error:", err));
-
-      // Notify warehouse — Order Revoked
-      sendNotification(NOTIFICATION_TYPES.ORDER_REVOKED_WAREHOUSE, {
-        orderId: order.id,
-        orderNo: order.order_no,
-        metadata: { client_name: order.delivery_name, reason: "Brand-Initiated Revoke" },
-        attachments: order.customer_url ? [{ type: "order_pdf", url: order.customer_url }] : [],
-      }).catch(err => console.error("Notification error:", err));
-
-      // Notify management — Order Revoked
-      sendNotification(NOTIFICATION_TYPES.ORDER_REVOKED, {
-        orderId: order.id,
-        orderNo: order.order_no,
-        metadata: {
-          client_name: order.delivery_name,
-          reason: "Brand-Initiated (Pre-Delivery) - Unable to fulfil order",
-          sa_name: order.salesperson || "N/A",
-        },
-        attachments: order.customer_url ? [{ type: "order_pdf", url: order.customer_url }] : [],
-      }).catch(err => console.error("Revoke notification error:", err));
-    } catch (err) {
-      showPopup({ type: "error", title: "Error", message: "Failed: " + err.message, confirmText: "OK" });
-    } finally {
-      setActionLoading(null);
-    }
-  };
-
-  // Helper: calculate total value of selected items (for partial returns)
-  const getSelectedItemsValue = (order, selectedIndices) => {
-    const items = order.items || [];
-    if (!items.length || selectedIndices.length === 0) return 0;
-
-    // If all items selected, use order total
-    if (selectedIndices.length === items.length) {
-      return Number(order.net_total ?? order.grand_total_after_discount ?? order.grand_total ?? 0);
-    }
-
-    // Calculate proportional value based on item prices
-    const totalItemsPrice = items.reduce((sum, item) => {
-      let itemTotal = (Number(item.price) || 0) * (item.quantity || 1);
-      // Add extras
-      if (item.extras?.length) {
-        item.extras.forEach(ex => { itemTotal += Number(ex.price || 0); });
-      }
-      // Add additionals
-      if (item.additionals?.length) {
-        item.additionals.forEach(a => { itemTotal += Number(a.price || 0); });
-      }
-      return sum + itemTotal;
-    }, 0);
-
-    if (totalItemsPrice === 0) return 0;
-
-    const selectedItemsPrice = selectedIndices.reduce((sum, idx) => {
-      const item = items[idx];
-      if (!item) return sum;
-      let itemTotal = (Number(item.price) || 0) * (item.quantity || 1);
-      if (item.extras?.length) {
-        item.extras.forEach(ex => { itemTotal += Number(ex.price || 0); });
-      }
-      if (item.additionals?.length) {
-        item.additionals.forEach(a => { itemTotal += Number(a.price || 0); });
-      }
-      return sum + itemTotal;
-    }, 0);
-
-    // Proportional share of the actual paid amount
-    const orderTotal = Number(order.net_total ?? order.grand_total_after_discount ?? order.grand_total ?? 0);
-    return Math.round((selectedItemsPrice / totalItemsPrice) * orderTotal);
-  };
-
-  // Handle Return for Store Credit
-  const handleReturn = async () => {
-    if (!actionModal?.order) return;
-
-    if (!actionReason) {
-      showPopup({ type: "warning", title: "Selection Required", message: "Please select a reason", confirmText: "OK" });
-      return;
-    }
-
-    if (actionReason === "other" && !actionOtherReason.trim()) {
-      showPopup({ type: "warning", title: "Input Required", message: "Please provide a reason in the text field", confirmText: "OK" });
-      return;
-    }
-
-    const order = actionModal.order;
-    const items = order.items || [];
-
-    // Multi-item validation
-    if (items.length > 1 && selectedReturnItems.length === 0) {
-      showPopup({ type: "warning", title: "Selection Required", message: "Please select at least one item to return", confirmText: "OK" });
-      return;
-    }
-
-    const finalReason = actionReason === "other" ? `Other: ${actionOtherReason}` : actionReason;
-    const isPartialReturn = items.length > 1 && selectedReturnItems.length < items.length;
-
-    setActionLoading(order.id);
-    try {
-      // Calculate credit based on selected items only
-      const creditAmount = getSelectedItemsValue(order, selectedReturnItems);
-
-      // Status and credit change together in the database, once for this order,
-      // added to the client's real balance (not the one this page loaded with).
-      const { balance, expiry } = await returnForStoreCredit(order, {
-        amount: creditAmount,
-        status: isPartialReturn ? "partial_return" : "return_store_credit",
-        reason: finalReason,
-        returnedItems: isPartialReturn ? selectedReturnItems.map(idx => items[idx]) : null,
-      });
-      setProfile(prev => (prev && prev.id === order.user_id ? { ...prev, store_credit: balance, store_credit_expiry: expiry } : prev));
-
-      const newStatus = isPartialReturn ? "partial_return" : "return_store_credit";
-      setOrders(prev => prev.map(o => o.id === order.id ? { ...o, status: newStatus, return_reason: finalReason } : o));
-      closeActionModal();
-
-      const partialNote = isPartialReturn
-        ? ` (Partial return: ${selectedReturnItems.length} of ${items.length} items)`
-        : "";
-      const giftingNote = order.is_gifting ? "\n Credited to original purchaser's profile." : "";
-
-      showPopup({
-        type: "success",
-        title: "Return Processed",
-        message: `₹${formatIndianNumber(creditAmount)} store credits added to account. Valid for 12 months.${partialNote}${giftingNote}`,
-        confirmText: "OK"
-      });
-
-      // WhatsApp to client — Store Credit Issued
-      sendWhatsApp({
-        customerName: order.delivery_name,
-        customerPhone: order.delivery_phone,
-        customerCountry: order.delivery_country,
-        template: WA_TEMPLATES.STORE_CREDIT,
-      }).catch(err => console.error("WA store credit error:", err));
-    } catch (err) {
-      showPopup({ type: "error", title: "Error", message: "Failed: " + err.message, confirmText: "OK" });
-    } finally {
-      setActionLoading(null);
-    }
-  };
-
-  // Handle Refund Request
-  const handleRefund = async () => {
-    if (!actionModal?.order) return;
-
-    if (!actionReason) {
-      showPopup({ type: "warning", title: "Selection Required", message: "Please select a reason", confirmText: "OK" });
-      return;
-    }
-
-    if (actionReason === "other" && !actionOtherReason.trim()) {
-      showPopup({ type: "warning", title: "Input Required", message: "Please provide a reason in the text field", confirmText: "OK" });
-      return;
-    }
-
-    const order = actionModal.order;
-    const finalReason = actionReason === "other" ? `Other: ${actionOtherReason}` : actionReason;
-
-    setActionLoading(order.id);
-    try {
-      const { error: refundErr } = await supabase.from("orders").update({
-        status: "refund_requested",
-        refund_reason: finalReason,
-        refund_status: "pending",
-        exchange_requested_at: new Date().toISOString(),
-      }).eq("id", order.id);
-      if (refundErr) throw refundErr;
-
-      setOrders(prev => prev.map(o => o.id === order.id ? { ...o, status: "refund_requested", refund_reason: finalReason } : o));
-      closeActionModal();
-      showPopup({ type: "success", title: "Refund Submitted", message: "Refund request submitted successfully! Subject to approval.", confirmText: "OK" });
-    } catch (err) {
-      showPopup({ type: "error", title: "Error", message: "Failed: " + err.message, confirmText: "OK" });
-    } finally {
-      setActionLoading(null);
-    }
-  };
-
   // Delete a draft order
   const handleDeleteDraft = async (draftId) => {
     showPopup({
       type: "confirm",
-      title: "Delete Draft",
-      message: "Are you sure you want to delete this draft? This action cannot be undone.",
-      confirmText: "Delete",
-      cancelText: "Cancel",
+      title: "Remove this draft?",
+      message: "The draft will be deleted. This cannot be undone.",
+      confirmText: "Remove",
+      cancelText: "Keep it",
       onConfirm: async () => {
         setDeletingDraft(draftId);
         try {
@@ -885,8 +336,8 @@ export default function OrderHistory() {
           setDraftOrders(prev => prev.filter(d => d.id !== draftId));
           showPopup({
             type: "success",
-            title: "Draft Deleted",
-            message: "The draft order has been deleted.",
+            title: "Draft Removed",
+            message: "The draft order has been removed.",
             confirmText: "OK",
           });
         } catch (err) {
@@ -924,65 +375,13 @@ export default function OrderHistory() {
         return;
       }
 
-      // Save current associate session
-      const { data: { session } } = await supabase.auth.getSession();
-      if (session) {
-        sessionStorage.setItem("associateSession", JSON.stringify({
-          access_token: session.access_token,
-          refresh_token: session.refresh_token,
-          user: { email: session.user?.email },
-        }));
-      }
-      sessionStorage.setItem("returnToAssociate", "true");
-      sessionStorage.setItem("requirePasswordVerificationOnReturn", "true");
-
-      // Call auto-signin edge function
-      const response = await fetch(
-        `${config.SUPABASE_URL}/functions/v1/auto-signin`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "apikey": config.SUPABASE_KEY,
-            "Authorization": `Bearer ${config.SUPABASE_KEY}`,
-          },
-          body: JSON.stringify({ phone: customerPhone }),
-        }
-      );
-
-      const result = await response.json();
-
-      if (result.success && result.token) {
-        // Verify the token to create a session
-        const { data: sessionData, error: verifyError } = await supabase.auth.verifyOtp({
-          token_hash: result.token,
-          type: "magiclink",
-        });
-
-        if (verifyError) {
-          throw new Error("Failed to create session: " + verifyError.message);
-        }
-
-        // Clear any existing form data
-        sessionStorage.removeItem("screen4FormData");
-
-        // Navigate to ProductForm with draft data
-        navigate("/product", {
-          state: {
-            fromDraft: true,
-            draftId: draft.id,
-            draftData: draft.form_data,
-          },
-        });
-      } else {
-        throw new Error(result.error || "Auto-signin failed");
-      }
+      await resumeDraft({ draftId: draft.id, phone: customerPhone, navigate });
     } catch (err) {
       console.error("Continue draft error:", err);
       showPopup({
         type: "error",
         title: "Error",
-        message: "Failed to continue draft: " + err.message,
+        message: err.message,
         confirmText: "OK",
       });
     } finally {
@@ -990,75 +389,6 @@ export default function OrderHistory() {
     }
   };
 
-
-  const openEditModal = (e, order) => {
-    e.stopPropagation();
-    setEditingOrder(order);
-  };
-
-  // Same Update Payment as the Associate dashboard — this is the only order
-  // screen a store manager reaches, so without it they could never record a
-  // balance payment.
-  const handleUpdatePaymentConfirm = async (payment) => {
-    const order = paymentOrder;
-    if (!order) return;
-    setPaymentSaving(true);
-    try {
-      const result = await recordPayment(order, payment, localStorage.getItem("sp_email"));
-      const { fresh } = result;
-      if (fresh) setOrders(prev => prev.map(o => o.id === order.id ? { ...o, ...fresh } : o));
-      setPaymentOrder(null);
-      // Shared wording (utils/recordPayment): the DB-computed balance, plus
-      // any payment proofs attached or that failed to upload.
-      showPopup({ ...paymentRecordedPopup(result), confirmText: "OK" });
-    } catch (err) {
-      showPopup({ type: "error", title: "Failed", message: "Could not record payment: " + err.message, confirmText: "OK" });
-    } finally {
-      setPaymentSaving(false);
-    }
-  };
-
-  // Same Mark Delivered as the Associate dashboard, for the same reason as
-  // Update Payment above — a store manager has no other order screen.
-  const handleMarkDelivered = (e, order) => {
-    e.stopPropagation();
-    if (!isDirectDelivery(order)) { setDeliveryOrder(order); return; }
-    showPopup({
-      type: "confirm",
-      title: "Mark as Delivered",
-      message: "Mark this order as delivered?",
-      confirmText: "Yes, Deliver",
-      cancelText: "Cancel",
-      onConfirm: async () => {
-        setActionLoading(order.id);
-        try {
-          const patch = await markOrderDelivered(order);
-          setOrders(prev => prev.map(o => o.id === order.id ? { ...o, ...patch } : o));
-          showPopup({ type: "success", title: "Order Delivered", message: "Order marked as delivered!", confirmText: "OK" });
-        } catch (err) {
-          showPopup({ type: "error", title: "Error", message: "Failed to update: " + err.message, confirmText: "OK" });
-        } finally {
-          setActionLoading(null);
-        }
-      },
-    });
-  };
-
-  const handleDeliveryConfirm = async (delivery) => {
-    const order = deliveryOrder;
-    if (!order) return;
-    setDeliverySaving(true);
-    try {
-      const { patch, title, message } = await confirmDelivery(order, delivery, localStorage.getItem("sp_email"));
-      setOrders(prev => prev.map(o => o.id === order.id ? { ...o, ...patch } : o));
-      setDeliveryOrder(null);
-      showPopup({ type: "success", title, message, confirmText: "OK" });
-    } catch (err) {
-      showPopup({ type: "error", title: "Failed", message: "Could not complete delivery: " + err.message, confirmText: "OK" });
-    } finally {
-      setDeliverySaving(false);
-    }
-  };
 
   const handleBack = () => {
     sessionStorage.removeItem("oh_saEmail");
@@ -1076,62 +406,6 @@ export default function OrderHistory() {
     else navigate(sessionStorage.getItem("returnDashboard") || "/AssociateDashboard");
   };
 
-  const handleLogout = async () => {
-    // Leaving the page by the logo must clear the viewed-client context too.
-    sessionStorage.removeItem("oh_saEmail");
-    sessionStorage.removeItem("oh_readOnly");
-    sessionStorage.removeItem("oh_isServices");
-    sessionStorage.removeItem("oh_customer");
-    sessionStorage.removeItem("oh_fromAssociate");
-    navigate(sessionStorage.getItem("returnDashboard") || "/AssociateDashboard", { replace: true });
-  };
-
-  // Download all attachments
-  const handleDownloadAttachments = async (e, order) => {
-    e.stopPropagation();
-    if (!order.attachments || order.attachments.length === 0) return;
-
-    setAttachmentLoading(order.id);
-    try {
-      for (let i = 0; i < order.attachments.length; i++) {
-        const url = order.attachments[i];
-        const response = await fetch(url);
-        const blob = await response.blob();
-
-        const fileName = url.split("/").pop() || `attachment_${i + 1}`;
-        const link = document.createElement("a");
-        link.href = URL.createObjectURL(blob);
-        link.download = `${order.order_no}_${fileName}`;
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-        URL.revokeObjectURL(link.href);
-
-        if (i < order.attachments.length - 1) {
-          await new Promise(resolve => setTimeout(resolve, 300));
-        }
-      }
-    } catch (err) {
-      console.error("Download failed:", err);
-      showPopup({ type: "error", title: "Download Failed", message: "Failed to download attachments. Please try again.", confirmText: "OK" });
-    } finally {
-      setAttachmentLoading(null);
-    }
-  };
-
-  const getStatusClass = (status) => {
-    switch (status?.toLowerCase()) {
-      case "delivered": return "delivered";
-      case "cancelled": return "cancelled";
-      case "revoked": return "cancelled";
-      case "exchange_return": return "exchange";
-      case "return_store_credit": return "exchange";
-      case "partial_return": return "exchange";
-      case "refund_requested": return "exchange";
-      default: return "active";
-    }
-  };
-
   const getStatusText = (status) => {
     switch (status?.toLowerCase()) {
       case "delivered": return "Delivered";
@@ -1145,791 +419,200 @@ export default function OrderHistory() {
     }
   };
 
-  if (loading) return <p className="loading">Loading...</p>;
+  const staff = !!(fromAssociate && customerFromState);
+  const { buttons, windows } = useOrderActions({
+    setOrders, setProfile, staff: !!fromAssociate, readOnly, saEmail, showPopup,
+    clientPhone: profile?.phone || customerFromState?.phone,
+  });
+  const openOrder = (order) => navigate(`/order/${order.id}`, {
+    state: { fromAssociate, customer: customerFromState, actions: staff, readOnly, saEmail, isServices: isServicesSA },
+  });
+
+  const title = staff ? "Client" : "My Orders";
+  if (loading) return <div className="of"><FlowTop title={title} onBack={handleBack} onLogo={handleBack} /><Loading text={staff ? "Loading the client" : "Loading your orders"} /></div>;
+
+  // What the SA wants to know first. A regular SA sees only their own orders here, so the words say so.
+  const known = summariseCustomer(profile, orders, null);
+  const isGone = (o) => ["cancelled", "revoked"].includes(String(o.status || "").toLowerCase());
+  const counted = orders.filter((o) => !o.is_alteration && !isGone(o));
+  const due = counted.reduce((s, o) => s + Math.max(0, Number(o.remaining_payment) || 0), 0);
+  const onlyMine = staff && saEmail && !isServicesSA;
+  const tiles = [
+    { label: onlyMine ? "Orders with you" : "Orders", value: counted.length, note: counted[0] ? `Last on ${formatDate(counted[0].created_at)}` : "None yet" },
+    { label: onlyMine ? "Bought from you" : "Total bought", value: inr(counted.reduce((s, o) => s + orderAmount(o), 0)), note: "Cancelled orders left out" },
+    { label: staff ? "Balance to collect" : "Balance to pay", value: inr(due), note: due > 0 ? "On open orders" : "All paid" },
+    { label: "Store credit", value: inr(profile?.store_credit), note: profile?.store_credit > 0 ? `Valid till ${formatDate(profile.store_credit_expiry)}` : "None available" },
+  ];
+  const filtersOn = !!statusFilter || periodTimeline !== "all";
+  const extraNames = (item) => [...(item.extras || []), ...(item.additionals || [])].filter((a) => a?.name?.trim()).map((a) => a.name);
 
   return (
-    <div className="oh-page">
-      {/* Popup Component */}
+    <div className="of ov">
       {PopupComponent}
+      {windows}
+      <FlowTop title={title} onBack={handleBack} onLogo={handleBack} />
 
-      {/* Edit Modal */}
-      {editingOrder && (
-        <EditOrderModal
-          order={editingOrder}
-          onClose={() => setEditingOrder(null)}
-          onSaved={(fresh) => setOrders(prev => prev.map(o => o.id === fresh.id ? fresh : o))}
-          showPopup={showPopup}
-        />
-      )}
-
-      {paymentOrder && (
-        <UpdatePaymentModal
-          order={paymentOrder}
-          saving={paymentSaving}
-          onCancel={() => { if (!paymentSaving) setPaymentOrder(null); }}
-          onConfirm={handleUpdatePaymentConfirm}
-        />
-      )}
-
-      {exchangeFor && (
-        <ExchangeModal
-          order={exchangeFor}
-          salesperson={(() => { try { return JSON.parse(sessionStorage.getItem("currentSalesperson") || "{}"); } catch { return {}; } })()}
-          clientPhone={profile?.phone || customerFromState?.phone || exchangeFor.delivery_phone}
-          onClose={() => setExchangeFor(null)}
-          onDone={(row) => {
-            const original = exchangeFor;
-            setExchangeFor(null);
-            setOrders((prev) => [row, ...prev.map((o) => (o.id === original.id ? { ...o, exchange_requested_at: new Date().toISOString() } : o))]);
-            showPopup({
-              type: "success",
-              title: "Exchange order created",
-              message: `${row.order_no} is created for the new size and goes to production now. When the original piece comes back, open ${original.order_no} and mark it received.`,
-              confirmText: "OK",
-            });
-          }}
-        />
-      )}
-
-      {deliveryOrder && (
-        <DeliveryPaymentModal
-          order={deliveryOrder}
-          saving={deliverySaving}
-          onCancel={() => { if (!deliverySaving) setDeliveryOrder(null); }}
-          onConfirm={handleDeliveryConfirm}
-        />
-      )}
-
-      {/* Action Modal */}
-      {actionModal && (
-        <div className="oh-modal-overlay">
-          <div className="oh-modal">
-            <div className="oh-modal-header">
-              <h3>
-                {actionModal.type === "cancel" && "Cancel Order"}
-                {actionModal.type === "revoke" && "Revoke Order"}
-                {actionModal.type === "return" && "Return for Store Credit"}
-                {actionModal.type === "refund" && "Cash Refund Request"}
-              </h3>
-              <button className="oh-modal-close" onClick={closeActionModal}>✕</button>
-            </div>
-            <div className="oh-modal-body">
-              <p className="oh-modal-order-info">
-                <strong>Order:</strong> {actionModal.order?.order_no} |
-                <strong> Amount:</strong> ₹{formatIndianNumber(actionModal.order?.net_total ?? actionModal.order?.grand_total_after_discount ?? actionModal.order?.grand_total ?? 0)}
-              </p>
-
-              {/* Cancel Order Form */}
-              {actionModal.type === "cancel" && (
-                <>
-                  <div className="oh-modal-field">
-                    <label>Reason for Cancellation *</label>
-                    <select
-                      value={actionReason}
-                      onChange={(e) => setActionReason(e.target.value)}
-                      className="oh-select-full"
-                    >
-                      <option value="">Select Reason</option>
-                      {CANCEL_REASONS.map(r => (
-                        <option key={r.value} value={r.value}>{r.label}</option>
-                      ))}
-                    </select>
-                  </div>
-                  {actionReason === "other" && (
-                    <div className="oh-modal-field">
-                      <label>Please specify *</label>
-                      <textarea
-                        value={actionOtherReason}
-                        onChange={(e) => setActionOtherReason(e.target.value)}
-                        placeholder="Enter reason..."
-                        className="oh-textarea"
-                      />
-                    </div>
-                  )}
-                </>
-              )}
-
-              {/* Revoke Order Form */}
-              {actionModal.type === "revoke" && (
-                <div className="oh-revoke-notice">
-                  <p>⚠️ This action is used when the brand is unable to fulfil the order within the committed delivery timeline due to production, operational, or unforeseen constraints.</p>
-                  <ul>
-                    <li>Order will be cancelled as Brand-Initiated (Pre-Delivery)</li>
-                    <li>Full refund will be initiated to the original payment mode</li>
-                    <li>Warehouse will be notified to stop production</li>
-                  </ul>
-                </div>
-              )}
-
-              {/* Return Form */}
-              {actionModal.type === "return" && (
-                <>
-                  {/* Multi-item selection */}
-                  {(actionModal.order?.items?.length > 1) && (
-                    <div className="oh-modal-field">
-                      <label>Select items to return *</label>
-                      <div style={{ border: '1px solid #e0e0e0', borderRadius: '6px', padding: '8px', maxHeight: '150px', overflowY: 'auto' }}>
-                        {actionModal.order.items.map((item, idx) => {
-                          const itemPrice = (Number(item.price) || 0) * (item.quantity || 1);
-                          return (
-                            <label key={idx} style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '6px 4px', cursor: 'pointer', borderBottom: idx < actionModal.order.items.length - 1 ? '1px solid #f0f0f0' : 'none' }}>
-                              <input
-                                type="checkbox"
-                                checked={selectedReturnItems.includes(idx)}
-                                onChange={(e) => {
-                                  if (e.target.checked) {
-                                    setSelectedReturnItems(prev => [...prev, idx]);
-                                  } else {
-                                    setSelectedReturnItems(prev => prev.filter(i => i !== idx));
-                                  }
-                                }}
-                              />
-                              <span style={{ flex: 1, fontSize: '13px' }}>
-                                {item.product_name} — {item.top || ''} — Size {item.size} — ₹{formatIndianNumber(itemPrice)}
-                              </span>
-                            </label>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
-
-                  <div className="oh-modal-field">
-                    <label>Reason for Return *</label>
-                    <select
-                      value={actionReason}
-                      onChange={(e) => setActionReason(e.target.value)}
-                      className="oh-select-full"
-                    >
-                      <option value="">Select Reason</option>
-                      {RETURN_REASONS.map(r => (
-                        <option key={r.value} value={r.value}>{r.label}</option>
-                      ))}
-                    </select>
-                  </div>
-                  {actionReason === "other" && (
-                    <div className="oh-modal-field">
-                      <label>Please specify * (Subject to approval)</label>
-                      <textarea
-                        value={actionOtherReason}
-                        onChange={(e) => setActionOtherReason(e.target.value)}
-                        placeholder="Enter reason..."
-                        className="oh-textarea"
-                      />
-                    </div>
-                  )}
-                  <div className="oh-credit-notice">
-                    <p>💳 Store Credit: ₹{formatIndianNumber(getSelectedItemsValue(actionModal.order, selectedReturnItems))} will be added to {actionModal.order?.is_gifting ? "original purchaser's" : "customer's"} account</p>
-                    {actionModal.order?.items?.length > 1 && selectedReturnItems.length < actionModal.order.items.length && (
-                      <p>📦 Partial return: {selectedReturnItems.length} of {actionModal.order.items.length} items — remaining items unaffected</p>
-                    )}
-                    <p>📅 Validity: 12 months from today</p>
-                    {actionModal.order?.is_gifting && (
-                      <p>Gifting order — all refunds as Store Credit only, no cash refund</p>
-                    )}
-                  </div>
-                </>
-              )}
-
-              {/* Refund Form */}
-              {actionModal.type === "refund" && (
-                <>
-                  <div className="oh-modal-field">
-                    <label>Reason for Refund * (Brand-fault cases only)</label>
-                    <select
-                      value={actionReason}
-                      onChange={(e) => setActionReason(e.target.value)}
-                      className="oh-select-full"
-                    >
-                      <option value="">Select Reason</option>
-                      {REFUND_REASONS.map(r => (
-                        <option key={r.value} value={r.value}>{r.label}</option>
-                      ))}
-                    </select>
-                  </div>
-                  {actionReason === "other" && (
-                    <div className="oh-modal-field">
-                      <label>Please specify * (Subject to approval)</label>
-                      <textarea
-                        value={actionOtherReason}
-                        onChange={(e) => setActionOtherReason(e.target.value)}
-                        placeholder="Enter reason..."
-                        className="oh-textarea"
-                      />
-                    </div>
-                  )}
-                </>
-              )}
-            </div>
-            <div className="oh-modal-footer">
-              <button className="oh-modal-btn cancel" onClick={closeActionModal}>Cancel</button>
-              <button
-                className={`oh-modal-btn ${actionModal.type === "cancel" || actionModal.type === "revoke" ? "danger" : "save"}`}
-                onClick={() => {
-                  if (actionModal.type === "cancel") handleCancelOrder();
-                  else if (actionModal.type === "revoke") handleRevokeOrder();
-                  else if (actionModal.type === "return") handleReturn();
-                  else if (actionModal.type === "refund") handleRefund();
-                }}
-                disabled={actionLoading === actionModal.order?.id}
-              >
-                {actionLoading === actionModal.order?.id ? "Processing..." : "Confirm"}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Header */}
-      <header className="oh-header">
-        <img src={Logo} alt="logo" className="oh-logo" onClick={handleLogout} />
-        <h1 className="oh-page-title">Order History</h1>
-        <button className="oh-back-btn" onClick={handleBack}>
-          ← {fromAssociate ? "Dashboard" : "Back"}
-        </button>
-      </header>
-
-      {/* Customer Banner */}
-      {fromAssociate && customerFromState && (
-        <div className="oh-customer-banner">
-          <div className="oh-customer-left">
-            <span className="oh-customer-name">{customerName}</span>
-            <span className="oh-customer-contact">{customerEmail} {customerPhone && `• ${formatPhoneNumber(customerPhone)}`}</span>
-            {clientTier && <span className="oh-customer-tier"><TierBadge tier={clientTier} detail /></span>}
-          </div>
-          <div className="oh-customer-right">
-            <span className="oh-order-count">{orders.length} Order(s)</span>
-          </div>
-        </div>
-      )}
-
-      {/* Main Content */}
-      <div className="oh-main">
-        {/* Sidebar */}
-        <aside className="oh-sidebar">
-          <div className="oh-sidebar-card">
-            <h4>Recent Orders</h4>
-            {recent.length === 0 ? <p className="muted">No orders yet</p> : recent.map(o => (
-              <div key={o.id} className="oh-recent-item">
-                <span>#{o.order_no}</span>
-                <span className={`oh-mini-badge ${getStatusClass(o.status)}`}>{getStatusText(o.status)}</span>
+      <div className="ov-body">
+        <section className="of-card ov-hero">
+          <div className="ov-who">
+            <h2>{customerName}</h2>
+            <p>{[customerPhone && formatPhoneNumber(customerPhone), customerEmail].filter(Boolean).join("  ·  ")}</p>
+            {staff && (clientTier || known.usualSize || known.birthday !== null) && (
+              <div className="ov-tags">
+                {clientTier && <TierBadge tier={clientTier} detail />}
+                {known.usualSize && <Tag>Usually size {known.usualSize}</Tag>}
+                {known.birthday !== null && <Tag>{known.birthday === 0 ? "Birthday today" : known.birthday > 0 ? `Birthday in ${known.birthday} days` : "Birthday just passed"}</Tag>}
               </div>
-            ))}
-          </div>
-          <div className="oh-sidebar-card">
-            <h4>Store Credits</h4>
-            {profile?.store_credit > 0 ? (
-              <div className="oh-store-credit-info">
-                <p className="oh-credit-amount">₹{formatIndianNumber(profile.store_credit)}</p>
-                <p className="oh-credit-expiry">Valid till: {formatDate(profile.store_credit_expiry)}</p>
-              </div>
-            ) : (
-              <p className="muted">No store credits</p>
             )}
           </div>
-          {/* <div className="oh-sidebar-card">
-            <h4>Loyalty Points</h4>
-            {(Number(profile?.loyalty_points) || 0) > 0 ? (
-              <div className="oh-store-credit-info">
-                <p className="oh-credit-amount" style={{ color: '#e65100' }}>{profile.loyalty_points} pts</p>
-                <p className="oh-credit-expiry" style={{ fontSize: '11px', color: '#888' }}>
-                  Worth ₹{formatIndianNumber(profile.loyalty_points * 0.10)}
-                </p>
+          <dl className="ov-tiles">
+            {tiles.map((t) => <div key={t.label}><dt>{t.label}</dt><dd>{t.value}</dd><small>{t.note}</small></div>)}
+          </dl>
+        </section>
+
+        <div className="ov-tabs" role="tablist" aria-label={title}>
+          <button type="button" role="tab" aria-selected={tab === "orders"} onClick={() => setTab("orders")}>Orders</button>
+          <button type="button" role="tab" aria-selected={tab === "profile"} onClick={() => setTab("profile")}>
+            Profile{draftOrders.length > 0 && <i>{draftOrders.length} {draftOrders.length === 1 ? "draft" : "drafts"}</i>}
+          </button>
+        </div>
+
+        {tab === "orders" && (
+          <>
+            <div className="ov-tools">
+              <div className="ov-search">
+                <input type="search" className="of-input" placeholder="Search order no., product or SKU" aria-label="Search orders" value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} />
               </div>
-            ) : (
-              <p className="muted">0 points — Earn 5 pts per ₹10 spent</p>
+              <select className="of-input ov-select" aria-label="Status" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+                <option value="">All statuses</option>
+                {statusOptions.map((s) => <option key={s} value={s}>{STATUS_FILTER_LABELS[s]}</option>)}
+              </select>
+              {periodControl}
+              {filtersOn && <button type="button" className="of-btn" onClick={() => clearListFilters()}>Clear</button>}
+            </div>
+
+            {filteredOrders.length === 0 && (
+              <section className="of-card ov-empty">
+                <p>{searchQuery ? `Nothing found for "${searchQuery}".` : filtersOn ? "No orders match these filters." : "No orders yet."}</p>
+              </section>
             )}
-          </div> */}
-        </aside>
 
-        {/* Content */}
-        <section className="oh-content">
-          <div className="oh-tabs">
-            <button className={`oh-tab ${tab === "orders" ? "active" : ""}`} onClick={() => setTab("orders")}>My Orders</button>
-            <button className={`oh-tab ${tab === "profile" ? "active" : ""}`} onClick={() => setTab("profile")}>Profile</button>
-          </div>
-
-          {tab === "orders" && (
-            <div className="oh-orders-list">
-              {/* Search + filters — one line (wraps only on narrow screens) */}
-              <div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center", marginBottom: 20 }}>
-              <div className="oh-search-bar" style={{ flex: "1 1 300px", minWidth: 260, marginBottom: 0 }}>
-                <input
-                  type="text"
-                  placeholder="Search by Order No, Product, SKU, Status..."
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  className="oh-search-input"
-                />
-                {searchQuery && (
-                  <button className="oh-search-clear" onClick={() => setSearchQuery("")}>
-                    ✕
-                  </button>
-                )}
-              </div>
-                <select
-                  value={statusFilter}
-                  onChange={(e) => setStatusFilter(e.target.value)}
-                  style={{ padding: "8px 10px", border: "1px solid #d5b85a", borderRadius: 8, fontSize: 13, background: "#fff", color: "#444", outline: "none" }}
-                >
-                  <option value="">All Statuses</option>
-                  {statusOptions.map((s) => (
-                    <option key={s} value={s}>{STATUS_FILTER_LABELS[s]}</option>
-                  ))}
-                </select>
-                {periodControl}
-                {(statusFilter || periodTimeline !== "all") && (
-                  <button
-                    onClick={() => { clearListFilters(); }}
-                    style={{ border: "none", background: "none", color: "#c0392b", fontSize: 13, fontWeight: 600, cursor: "pointer", textDecoration: "underline" }}
-                  >
-                    Clear
-                  </button>
-                )}
-              </div>
-
-              {filteredOrders.length === 0 && (
-                <p className="oh-empty">
-                  {searchQuery
-                    ? `No orders found for "${searchQuery}"`
-                    : (statusFilter || periodTimeline !== "all")
-                      ? "No orders match the selected filters."
-                      : "No orders found."}
-                </p>
-              )}
-
-              {currentOrders.map((order) => {
-                const item = order.items?.[0] || {};
-                const imgSrc = publicImageUrl(item.image_url);
-                const hrs = getHoursSinceOrder(order.created_at);
-                const ownOrder = isOwnOrder(order);
-                const editOk = ownOrder && !readOnly && canEdit(order);
-                const paymentOk = ownOrder && !readOnly && canUpdatePayment(order);
-                // Staff only: a customer viewing their own history (no
-                // fromAssociate) must not be able to close their own order.
-                const deliverOk = fromAssociate && ownOrder && !readOnly && canMarkDelivered(order);
-                const cancelOk = ownOrder && !readOnly && canCancel(order);
-                const revokeOk = ownOrder && !readOnly && canRevoke(order);
-                const exchangeOk = ownOrder && !readOnly && exchangeEligibility(order).canOpen;
-                const returnOk = ownOrder && !readOnly && canReturn(order);
-                const refundOk = ownOrder && !readOnly && canRefund(order);
-                const { isNonReturnable, reasons: nonReturnableReasons } = checkNonReturnable(order);
-
-                return (
-                  <div
-                    key={order.id}
-                    data-order-id={order.id}
-                    className="oh-order-card"
-                    onClick={() => navigate(`/order/${order.id}`, {
-                      state: { fromAssociate, customer: customerFromState }
-                    })}
-                    style={{ cursor: 'pointer', ...(order.id === highlightOrderId ? { boxShadow: "0 0 0 3px #d5b85a" } : {}) }}
-                  >
-                    {/* Card Header */}
-                    <div className="oh-card-top">
-                      <div className="oh-card-info">
-                        <div className="oh-header-item">
-                          <span className="oh-header-label">Order No:</span>
-                          <span className="oh-header-value">{order.order_no || "—"}</span>
-                          {isExchangeOrder(order) && (
-                            <span title="Exchange order" style={{ marginLeft: 6, fontSize: 11, padding: "2px 8px", borderRadius: 999, background: "#fbf6e6", border: "1px solid #d5b85a", color: "#6b5512" }}>Exchange</span>
-                          )}
-                        </div>
-                        <div className="oh-header-item">
-                          <span className="oh-header-label">Order Date:</span>
-                          <span className="oh-header-value">{formatDate(order.created_at) || "—"}</span>
-                        </div>
-                        <div className="oh-header-item">
-                          <span className="oh-header-label">Delivery Date:</span>
-                          <span className="oh-header-value">{formatDate(order.delivery_date) || "—"}</span>
-                        </div>
-                      </div>
-                      <div className="oh-card-badges">
-                        <span className={`oh-badge ${getStatusClass(order.status)}`}>{getStatusText(order.status)}</span>
-                        {order.is_gifting && <span className="oh-badge" style={{ background: '#e91e63', color: '#fff' }}>Gift</span>}
-                        {editOk && <span className="oh-badge editable">Editable ({Math.floor(36 - hrs)}h)</span>}
-                        <button
-                          className="oh-pdf-btn"
-                          onClick={(e) => handlePrintPdf(e, order)}
-                          disabled={pdfLoading === order.id}
-                        >
-                          {pdfLoading === order.id ? "..." : "📄Customer PDF"}
-                        </button>
-                        <button
-                          className="oh-pdf-btn"
-                          onClick={(e) => handlePrintWarehousePdf(e, order)}
-                          disabled={warehousePdfLoading === order.id}
-                        >
-                          {warehousePdfLoading === order.id ? "..." : "📄Warehouse PDF"}
-                        </button>
-
-                        {/* Attachments Button - Only show if attachments exist */}
-                        {order.attachments && order.attachments.length > 0 && (
-                          <button
-                            className="oh-attachments-btn"
-                            onClick={(e) => handleDownloadAttachments(e, order)}
-                            disabled={attachmentLoading === order.id}
-                            title={`Download ${order.attachments.length} attachment(s)`}
-                          >
-                            {attachmentLoading === order.id ? "..." : `📎Attachments(${order.attachments.length})`}
-                          </button>
-                        )}
-                      </div>
+            {currentOrders.map((order) => {
+              const items = order.items || [];
+              const balance = Math.max(0, Number(order.remaining_payment) || 0);
+              return (
+                <article key={order.id} data-order-id={order.id} className={`of-card ov-order${order.id === highlightOrderId ? " is-focus" : ""}`}>
+                  <header>
+                    <div>
+                      <h3>{order.order_no || "Order"}</h3>
+                      <StatusPill status={order.status} label={getStatusText(order.status)} />
+                      {isExchangeOrder(order) && <Tag>Exchange</Tag>}
+                      {order.is_gifting && <Tag>Gift</Tag>}
+                      {order.is_alteration && <Tag>Alteration</Tag>}
                     </div>
-
-                    {/* Card Body */}
-                    <div className="oh-card-body">
-                      <div className="oh-card-img">
-                        <img src={imgSrc} alt={item.product_name || "Product"} />
-                      </div>
-                      <div className="oh-card-details">
-                        <h3 className="oh-product-title">{item.product_name || "—"}</h3>
-
-                        <div className="oh-details-row">
-                          <div className="oh-detail">
-                            <span className="oh-label">Top</span>
-                            <span className="oh-value">{item.top || "—"} {item.top_color && <ColorDot color={item.top_color} />}</span>
-                          </div>
-                          <div className="oh-detail">
-                            <span className="oh-label">Bottom</span>
-                            <span className="oh-value">{item.bottom || "—"} {item.bottom_color && <ColorDot color={item.bottom_color} />}</span>
-                          </div>
-                          <div className="oh-detail">
-                            <span className="oh-label">Size</span>
-                            <span className="oh-value">{item.size || "—"}</span>
-                          </div>
-                          <div className="oh-detail">
-                            <span className="oh-label">Category:</span>
-                            <span className="oh-value">{getItemCategory(item)}</span>
-                          </div>
-                        </div>
-
-                        <div className="oh-details-row">
-                          <div className="oh-detail">
-                            <span className="oh-label">Amount</span>
-                            <span className="oh-value oh-amount">₹{formatIndianNumber(order.net_total ?? order.grand_total_after_discount ?? order.grand_total ?? 0)}</span>
-                          </div>
-                          <div className="oh-detail">
-                            <span className="oh-label">Qty</span>
-                            <span className="oh-value">{order.total_quantity || 1}</span>
-                          </div>
-                          <div className="oh-detail wide">
-                            <span className="oh-label">{userDesignation}</span>
-                            <span className="oh-value">{order.salesperson || "—"} {order.salesperson_phone && `( ${formatPhoneNumber(order.salesperson_phone)})`}</span>
-                          </div>
-                        </div>
-
-                        {item.extras && item.extras.length > 0 && (
-                          <div className="oh-extras">
-                            <span className="oh-label">Extras:</span>
-                            {item.extras.map((ex, i) => (
-                              <span key={i} className="oh-extra-tag">
-                                {ex.name}
-                                {ex.color?.hex && (
-                                  <>
-                                    <span
-                                      style={{
-                                        display: 'inline-block',
-                                        width: 12,
-                                        height: 12,
-                                        backgroundColor: ex.color.hex,
-                                        borderRadius: '50%',
-                                        marginLeft: 6,
-                                        border: '1px solid #ccc',
-                                        verticalAlign: 'middle'
-                                      }}
-                                    />
-                                    <span style={{ marginLeft: 4 }}>{ex.color.name}</span>
-                                  </>
-                                )}
-                                <span style={{ marginLeft: 4 }}>(₹{formatIndianNumber(ex.price)})</span>
-                              </span>
-                            ))}
-                          </div>
-                        )}
-                        {/* Additionals */}
-                        {item.additionals && item.additionals.filter(a => a.name && a.name.trim() !== "").length > 0 && (
-                          <div className="oh-extras" style={{ gridColumn: 'span 2' }}>
-                            <span className="oh-label">Additionals:</span>
-                            <span className="oh-extra-tag">
-                              {item.additionals.filter(a => a.name && a.name.trim() !== "").map((additional, idx, arr) => (
-                                <span key={idx}>
-                                  {additional.name} (₹{formatIndianNumber(additional.price)})
-                                  {idx < arr.length - 1 && <span style={{ margin: '0 8px' }}>|</span>}
-                                </span>
-                              ))}
+                    <p>Ordered {formatDate(order.created_at) || "—"}{order.delivery_date ? `, delivery ${formatDate(order.delivery_date)}` : ""}</p>
+                  </header>
+                  <div className="ov-order-body">
+                    <ul className="ov-lines">
+                      {items.slice(0, 3).map((item, i) => (
+                        <li key={i}>
+                          <Photo src={item.image_url} alt={item.product_name} />
+                          <div>
+                            <b>{item.product_name || "Product"}</b>
+                            <span className="ov-line-facts">
+                              {item.size && <span>Size {item.size}</span>}
+                              <span>Qty {item.quantity || 1}</span>
+                              <span>{getItemCategory(item)}</span>
+                              {(item.top || item.top_color?.name) && <span>{item.top}<Colour color={item.top_color} /></span>}
+                              {(item.bottom || item.bottom_color?.name) && <span>{item.bottom}<Colour color={item.bottom_color} /></span>}
                             </span>
+                            {extraNames(item).length > 0 && <small>With {extraNames(item).join(", ")}</small>}
                           </div>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Card Footer - Actions */}
-                    <div className="oh-card-actions">
-                      {paymentOk && (
-                        <button className="oh-btn primary" onClick={(e) => { e.stopPropagation(); setPaymentOrder(order); }}>
-                          ₹ Update Payment
-                        </button>
+                        </li>
+                      ))}
+                      {items.length > 3 && <li className="ov-lines-more">and {items.length - 3} more</li>}
+                    </ul>
+                    <dl className="ov-money">
+                      <div><dt>Amount</dt><dd>{inr(orderAmount(order))}</dd></div>
+                      {!isGone(order) && !order.is_alteration && (
+                        <div className={balance > 0 ? "is-due" : ""}><dt>{balance > 0 ? "Balance" : "Payment"}</dt><dd>{balance > 0 ? inr(balance) : "Fully paid"}</dd></div>
                       )}
-
-                      {deliverOk && (
-                        <button className="oh-btn primary" onClick={(e) => handleMarkDelivered(e, order)} disabled={actionLoading === order.id}>
-                          {actionLoading === order.id ? "..." : "✓ Mark Delivered"}
-                        </button>
+                      {order.salesperson && (
+                        <div className="is-sa"><dt>Sales associate</dt><dd>{order.salesperson}{order.salesperson_phone && <small>{formatPhoneNumber(order.salesperson_phone)}</small>}</dd></div>
                       )}
-
-                      {/* Edit Button */}
-                      {editOk && (
-                        <button className="oh-btn edit" onClick={(e) => openEditModal(e, order)}>
-                          Edit Order
-                        </button>
-                      )}
-
-                      {/* Cancel Button - within 24 hrs */}
-                      {cancelOk && (
-                        <button className="oh-btn danger" onClick={(e) => openActionModal(e, "cancel", order)}>
-                          Cancel Order
-                        </button>
-                      )}
-
-                      {/* Revoke Button - after 24 hrs, before delivery */}
-                      {revokeOk && (
-                        <button className="oh-btn warning" onClick={(e) => openActionModal(e, "revoke", order)}>
-                          Revoke Order
-                        </button>
-                      )}
-
-                      {/* Post-delivery actions */}
-                      {/* Exchange - NOT for non-returnable items */}
-                      {exchangeOk && (
-                        <button className="oh-btn primary" onClick={(e) => { e.stopPropagation(); setExchangeFor(order); }}>
-                          Exchange {order.is_gifting ? "(Gift)" : ""}
-                        </button>
-                      )}
-
-                      {/* Return for Store Credit - NOT for non-returnable items */}
-                      {returnOk && (
-                        <button className="oh-btn secondary" onClick={(e) => openActionModal(e, "return", order)}>
-                          Return (Store Credit) {order.is_gifting ? "— to Purchaser" : ""}
-                        </button>
-                      )}
-
-                      {/* Gifting return window info */}
-                      {order.is_gifting && order.status?.toLowerCase() === "delivered" && isGiftingWithinReturnWindow(order) && (
-                        <div style={{ fontSize: '11px', color: '#e91e63', marginTop: '4px' }}>
-                          Gifting order — 30-day return/exchange window ({Math.ceil(30 - getDaysSincePurchase(order.created_at))} days remaining)
-                        </div>
-                      )}
-
-                      {/* Refund - available for ALL items (brand-fault only) */}
-                      {refundOk && (
-                        <button className="oh-btn outline" onClick={(e) => openActionModal(e, "refund", order)}>
-                          Refund Request
-                        </button>
-                      )}
-
-                      {/* Non-returnable notice */}
-                      {(isWithin72HrsPostDelivery(order) || isGiftingWithinReturnWindow(order)) && isNonReturnable && (
-                        <div className="oh-non-returnable-notice">
-                          <span className="oh-notice-icon">ℹ️</span>
-                          <span>Exchange/Return not available: {nonReturnableReasons.join(", ")}</span>
-                        </div>
-                      )}
-                    </div>
+                    </dl>
                   </div>
-                );
-              })}
+                  <footer>
+                    <OrderButtons set={buttons(order)} primary={<button type="button" className="of-btn is-primary" onClick={() => openOrder(order)}>Open order</button>} />
+                  </footer>
+                </article>
+              );
+            })}
+            <Paginator page={currentPage} totalPages={totalPages} onChange={setCurrentPage} />
+          </>
+        )}
 
-              {/* Pagination */}
-              <Paginator page={currentPage} totalPages={totalPages} onChange={setCurrentPage} />
-            </div>
-          )}
+        {tab === "profile" && (
+          <div className="ov-profile">
+            <Section title="Personal details">
+              <dl className="of-facts">
+                <Fact label="Name">{profile?.full_name || customerName}</Fact>
+                <Fact label="Phone">{customerPhone || profile?.phone ? formatPhoneNumber(profile?.phone || customerPhone) : ""}</Fact>
+                <Fact label="Email">{profile?.email || customerEmail}</Fact>
+                <Fact label="Gender">{profile?.gender}</Fact>
+                <Fact label="Birthday">{profile?.dob ? formatDate(profile.dob) : ""}</Fact>
+                {known.lastAddress && (
+                  <div className="is-wide"><dt>Last delivery address</dt><dd>{["address", "city", "state", "pincode", "country"].map((k) => known.lastAddress[k]).filter(Boolean).join(", ")}</dd></div>
+                )}
+              </dl>
+            </Section>
 
-          {tab === "profile" && (
-            <div className="oh-profile-card">
-              <h3>Personal Details</h3>
-              <div className="oh-profile-grid">
-                <div><strong>Name:</strong> {profile?.full_name || customerName || "—"}</div>
-                <div><strong>Email:</strong> {profile?.email || customerEmail || "—"}</div>
-                <div><strong>Phone:</strong> {profile?.phone || customerPhone || "—"}</div>
-                <div><strong>Gender:</strong> {profile?.gender || "—"}</div>
-              </div>
-
-              {/* Store Credits Section */}
-              <h3 style={{ marginTop: "30px" }}>Store Credits</h3>
-              {profile?.store_credit > 0 ? (
-                <div className="oh-store-credit-card">
-                  <div className="oh-credit-balance">
-                    <span className="oh-credit-label">Available Balance</span>
-                    <span className="oh-credit-value">₹{formatIndianNumber(profile.store_credit)}</span>
-                  </div>
-                  <div className="oh-credit-expiry-info">
-                    <span>Valid till: {formatDate(profile.store_credit_expiry)}</span>
-                  </div>
-                </div>
-              ) : (
-                <p className="oh-no-measurements">No store credits available.</p>
-              )}
-
-              {/* Loyalty Points Section */}
-              {/* <h3 style={{ marginTop: "30px" }}>Loyalty Points</h3>
-              <div className="oh-store-credit-card" style={{ borderColor: '#ffcc80' }}>
-                <div className="oh-credit-balance">
-                  <span className="oh-credit-label">Points Balance</span>
-                  <span className="oh-credit-value" style={{ color: '#e65100' }}>
-                    {Number(profile?.loyalty_points) || 0} pts
-                  </span>
-                </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '8px' }}>
-                  <span style={{ fontSize: '13px', color: '#666' }}>
-                    Redeemable Value: ₹{formatIndianNumber((Number(profile?.loyalty_points) || 0) * 0.10)}
-                  </span>
-                  <span style={{ fontSize: '11px', color: '#999' }}>
-                    Min 100 pts to redeem
-                  </span>
-                </div>
-                <div style={{
-                  marginTop: '12px',
-                  padding: '8px 12px',
-                  background: '#fff3e0',
-                  borderRadius: '6px',
-                  fontSize: '12px',
-                  color: '#795548',
-                }}>
-                  <strong>How it works:</strong> Earn 5 pts for every ₹10 spent • 100 pts = ₹10 off
-                </div>
-              </div> */}
-
-              {/* Draft Orders Section */}
-              <h3 style={{ marginTop: "30px" }}>Draft Orders</h3>
-              {draftsLoading ? (
-                <p className="oh-loading">Loading drafts...</p>
-              ) : draftOrders.length === 0 ? (
-                <p className="oh-no-measurements">No draft orders found.</p>
-              ) : (
-                <div className="oh-drafts-list">
+            <Section title="Draft orders" hint="Started but not placed yet">
+              {draftsLoading ? <Loading text="Loading drafts" /> : draftOrders.length === 0 ? <p className="of-muted">No drafts.</p> : (
+                <ul className="ov-rows">
                   {draftOrders.map((draft) => {
-                    const formData = draft.form_data || {};
-                    const itemCount = (formData.orderItems?.length || 0) + (formData.selectedProduct ? 1 : 0);
-                    const totalAmount = formData.orderItems?.reduce((sum, item) => sum + (item.price * item.quantity), 0) || 0;
-
+                    const form = draft.form_data || {};
+                    const lines = form.orderItems || [];
+                    const names = [...lines.map((it) => `${it.product_name}${it.size ? ` (${it.size})` : ""}`),
+                      form.selectedProduct && `${form.selectedProduct.name}${form.selectedSize ? ` (${form.selectedSize})` : ""}`].filter(Boolean);
+                    const total = lines.reduce((sum, it) => sum + lineTotal(it), 0);
                     return (
-                      <div key={draft.id} className="oh-draft-card">
-                        <div className="oh-draft-header">
-                          <div className="oh-draft-info">
-                            <h4 className="oh-draft-name">{draft.draft_name || "Untitled Draft"}</h4>
-                            <span className="oh-draft-date">
-                              Created: {new Date(draft.created_at).toLocaleDateString("en-IN", {
-                                day: "2-digit",
-                                month: "short",
-                                year: "numeric",
-                                hour: "2-digit",
-                                minute: "2-digit",
-                              })}
-                            </span>
-                          </div>
-                          <div className="oh-draft-meta">
-                            <span className="oh-draft-items">{itemCount} item(s)</span>
-                            {totalAmount > 0 && (
-                              <span className="oh-draft-amount">₹{formatIndianNumber(totalAmount)}</span>
-                            )}
-                          </div>
+                      <li key={draft.id}>
+                        <div>
+                          <b>{names.slice(0, 3).join(", ") || draft.draft_name || "Draft"}{names.length > 3 ? ` and ${names.length - 3} more` : ""}</b>
+                          <small>
+                            {new Date(draft.created_at).toLocaleString("en-IN", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })}
+                            {draft.salesperson_name ? `, by ${draft.salesperson_name}` : ""}{total > 0 ? `, ${inr(total)}` : ""}
+                          </small>
                         </div>
-
-                        {/* Draft Details */}
-                        <div className="oh-draft-details">
-                          {formData.orderItems && formData.orderItems.length > 0 && (
-                            <div className="oh-draft-products">
-                              {formData.orderItems.slice(0, 3).map((item, idx) => (
-                                <span key={idx} className="oh-draft-product-tag">
-                                  {item.product_name} ({item.size})
-                                </span>
-                              ))}
-                              {formData.orderItems.length > 3 && (
-                                <span className="oh-draft-more">+{formData.orderItems.length - 3} more</span>
-                              )}
-                            </div>
-                          )}
-                          {formData.selectedProduct && !formData.orderItems?.length && (
-                            <div className="oh-draft-products">
-                              <span className="oh-draft-product-tag">
-                                {formData.selectedProduct.name} {formData.selectedSize && `(${formData.selectedSize})`}
-                              </span>
-                            </div>
-                          )}
-                          {draft.salesperson_name && (
-                            <span className="oh-draft-salesperson">
-                              By: {draft.salesperson_name}
-                            </span>
-                          )}
-                        </div>
-
-                        {/* Draft Actions */}
-                        <div className="oh-draft-actions">
-                          <button
-                            className="oh-btn primary"
-                            onClick={() => handleContinueDraft(draft)}
-                            disabled={continuingDraft === draft.id}
-                          >
-                            {continuingDraft === draft.id ? "Loading..." : "Continue Order"}
-                          </button>
-                          <button
-                            className="oh-btn danger"
-                            onClick={() => handleDeleteDraft(draft.id)}
-                            disabled={deletingDraft === draft.id}
-                          >
-                            {deletingDraft === draft.id ? "..." : "Delete"}
-                          </button>
-                        </div>
-                      </div>
+                        <span className="ov-row-btns">
+                          <button type="button" className="of-btn is-strong" onClick={() => handleContinueDraft(draft)} disabled={continuingDraft === draft.id}>{continuingDraft === draft.id ? "Opening" : "Continue"}</button>
+                          <button type="button" className="of-btn is-danger" onClick={() => handleDeleteDraft(draft.id)} disabled={deletingDraft === draft.id}>{deletingDraft === draft.id ? "Removing" : "Remove"}</button>
+                        </span>
+                      </li>
                     );
                   })}
-                </div>
+                </ul>
               )}
+            </Section>
 
-              {/* Measurements History */}
-              <h3 style={{ marginTop: "30px" }}>Measurements History</h3>
-              {measurementsHistory.length === 0 ? (
-                <p className="oh-no-measurements">No saved measurements found.</p>
-              ) : (
-                <div className="oh-measurements-history">
+            <Section title="Measurements" hint="Saved from earlier orders, newest first, in inches">
+              {measurementsHistory.length === 0 ? <p className="of-muted">No saved measurements.</p> : (
+                <ul className="ov-rows is-stack">
                   {measurementsHistory.map((record, idx) => (
-                    <div key={record.id || idx} className="oh-measurement-card">
-                      <div className="oh-measurement-card-header">
-                        <span className="oh-measurement-date">
-                          {new Date(record.created_at).toLocaleDateString("en-IN", {
-                            day: "2-digit",
-                            month: "short",
-                            year: "numeric"
-                          })}
-                        </span>
-                        {record.orders?.order_no && (
-                          <span className="oh-measurement-order">Order #{record.orders.order_no}</span>
-                        )}
-                      </div>
-                      <div className="oh-measurement-card-body">
-                        {Object.entries(record.measurements || {}).map(([category, fields]) => (
-                          <div key={category} className="oh-measurement-category">
-                            <strong>{category.replace(/([A-Z])/g, ' $1').trim()}:</strong>
-                            <div className="oh-measurement-fields-inline">
-                              {Object.entries(fields || {}).map(([field, value]) => (
-                                value && <span key={field}>{field}: {value}</span>
-                              ))}
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
+                    <li key={record.id || idx}>
+                      <b>{formatDate(record.created_at)}{record.orders?.order_no ? `, order ${record.orders.order_no}` : ""}</b>
+                      {measurementGroups(record.measurements).map(([group, fields]) => (
+                        <p key={group}><span>{group}</span>{fields.map(([f, v]) => <i key={f}>{f} <b>{v}</b></i>)}</p>
+                      ))}
+                    </li>
                   ))}
-                </div>
+                </ul>
               )}
-            </div>
-          )}
-        </section>
+            </Section>
+          </div>
+        )}
       </div>
-
-      {/* Floating Back */}
-      <button className="oh-floating-back" onClick={handleBack}>←</button>
     </div>
   );
 }

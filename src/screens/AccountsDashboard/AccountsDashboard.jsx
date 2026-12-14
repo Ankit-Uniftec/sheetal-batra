@@ -5,6 +5,7 @@ import { fetchAllRows } from "../../utils/fetchAllRows";
 import { useNavigate } from "react-router-dom";
 import formatIndianNumber from "../../utils/formatIndianNumber";
 import formatDate from "../../utils/formatDate";
+import { extrasQty } from "../../utils/orderLine";
 import SearchByDropdown from "../../components/SearchByDropdown";
 import Paginator from "../../components/Paginator";
 import { usePeriodFilter } from "../../components/PeriodFilter";
@@ -133,7 +134,7 @@ export default function AccountsDashboard() {
         const extras = item.extras || [];
         extras.forEach((extra, extraIndex) => {
           const extraPrice = Number(extra.price || 0);
-          const extraGross = extraPrice * quantity;
+          const extraGross = extraPrice * extrasQty(item); // charged once per line, or per piece on newer B2B lines
           const extraDiscount = orderDiscount > 0 ? extraGross * discountRatio : 0;
           const extraInvoice = Math.max(0, extraGross - extraDiscount);
           const extraTaxable = extraInvoice / (1 + GST_RATE);

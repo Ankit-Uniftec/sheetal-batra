@@ -1,28 +1,39 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { extrasQty, withExtrasRule } from "../utils/orderLine";
 import { getItemCategory, KIDS_SIZE_OPTIONS, isCustomMensProduct } from "../utils/itemCategory";
 import { useNavigate, useLocation } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { supabase } from "../lib/supabaseClient";
 import "./Screen4.css";
 import "./productFormLayout.css";
-import Logo from "../images/logo.png";
+import {
+  Section, Fold, Field, Seg, Qty, SizeChips, MeasureGrid, MeasureTabs, ExtraWork, countMeasurements, dateIn,
+  FlowTop, lineTotal,
+} from "./OrderForm/OrderFormUi";
+import { SearchableSelect } from "./OrderForm/OrderSelect";
+import ExtrasPicker, { extraWithoutColour } from "./OrderForm/ExtrasPicker";
+import CustomerStrip, { useCustomerInsights } from "./OrderForm/CustomerStrip";
+import OrderPreview from "./OrderForm/OrderPreview";
+import useLeaveOrder from "./OrderForm/useLeaveOrder";
+import useAutoDraft from "../hooks/useAutoDraft";
+import { currentDraftId, isCustomerLogin } from "../utils/orderDraft";
+import { discountExempt, spendOffers } from "../utils/orderOffers";
+import "./OrderForm/orderForm.css";
 import formatIndianNumber from "../utils/formatIndianNumber";
 import formatDate from "../utils/formatDate";
 import { normalizeStore, isProductVisibleForStore } from "../utils/storeCategory";
 import { fetchAllRows } from "../utils/fetchAllRows";
-import { restoreAssociateSession } from "../utils/restoreAssociateSession";
 import { usePopup } from "../components/Popup"; // Import Popup component
-import ExtrasPopup from "../components/ExtrasPopup";
 import { fetchShopifyInventory } from "../utils/shopifyInventory";
 import { isOrderMode } from "../utils/orderMode";
 import { STOCK_HEAD_OPTIONS, isValidStockHeadDesignation } from "../utils/stockProductionHead";
 import { chartValueSet, measurementsForSize } from "../utils/b2bSizeChart";
-import { useBarcodeScanner } from "../hooks/useBarcodeScanner";
+import useLabelGun from "../hooks/useLabelGun";
 import useStockHoldKeepAlive from "../hooks/useStockHoldKeepAlive";
 import { holdStockPiece, releaseStockPiece } from "../utils/shopifyInventory";
 import { scanProblem, writeHeldCodes, isCustomPieceCode } from "../utils/stockPieces";
 import { canonicalSize } from "./StockRoom/stockRoomModel";
-import CameraScanner, { prefersCamera } from "../components/CameraScanner";
+import ScanLabelWindow from "../components/ScanLabelWindow";
 import { GARMENT_GROUP, GROUP_DISPLAY_NAMES, ALL_GROUP_DISPLAY_NAMES, MEASUREMENT_FIELDS, CLIENT_TOPS, CLIENT_BOTTOMS, mergeOptions } from "../utils/measurementChart";
 import { DELIVERY_CHOICES, storeByName } from "../utils/stores";
 import { DesignSummary, DesignLineEditor, designColourOptions, designDupattaOptions } from "../components/DesignPicker";
@@ -35,16 +46,12 @@ import {
 import { loadSellableDesigns } from "../utils/catalogue/designData";
 import { readExchangeContext, clearExchangeContext } from "../utils/exchange";
 import { loadCatalogueSettings } from "../utils/catalogue/catalogueSettings";
-import { designLineFields, isDesignLine, repriceDesignLine, readyCount, designColour, designChoiceLists, defaultDesignColour } from "../utils/catalogue/designOrderLine";
+import { designLineFields, isDesignLine, repriceDesignLine, readyCount, designColour, designChoiceLists, defaultDesignColour, designPhoto, variationFor, choiceOfLine } from "../utils/catalogue/designOrderLine";
 import { hasDupatta } from "../utils/catalogue/designPrice";
+import { combinationExtra, extraStillNeeded, extrasOnOffer, startingExtras } from "../utils/catalogue/productExtras";
 import { NO_DUPATTA } from "../utils/catalogue/designModel";
+import useOrderStep from "../hooks/useOrderStep";
 
-/**
- * Generic Searchable Select (no external libs)
- * - Keyboard: ↑/↓ to move, Enter to select, Esc to close
- * - Click outside closes menu
- * - Works with arrays of primitives or {label, value}
- */
 // Release 40: add design products not already in the list (by id), sorted by name.
 const withDesignProducts = (list, extra) => {
   const ids = new Set(list.map((p) => String(p.id)));
@@ -52,219 +59,6 @@ const withDesignProducts = (list, extra) => {
   if (!add.length) return list;
   return [...list, ...add].sort((a, b) => String(a.name || "").localeCompare(String(b.name || "")));
 };
-
-export function SearchableSelect({
-  options,
-  value,
-  onChange,
-  placeholder = "Select…",
-  disabled = false,
-  className = "",
-}) {
-  const normalized = useMemo(() => {
-    return (options || []).map((o) =>
-      typeof o === "object" && o !== null && "label" in o && "value" in o
-        ? o
-        : { label: String(o), value: o }
-    );
-  }, [options]);
-
-  const current = useMemo(
-    () => normalized.find((o) => String(o.value) === String(value)) || null,
-    [normalized, value]
-  );
-
-  const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState("");
-  const [focusIdx, setFocusIdx] = useState(-1);
-  const rootRef = useRef(null);
-  const inputRef = useRef(null);
-  const listRef = useRef(null);
-
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return normalized;
-    return normalized.filter((o) => o.label.toLowerCase().includes(q));
-  }, [normalized, query]);
-
-  useEffect(() => {
-    // Sync query from selected value ONLY when dropdown is closed
-    if (!open) {
-      if (!value) {
-        setQuery("");
-      } else if (current) {
-        setQuery(current.label);
-      }
-    }
-  }, [value, current, open]);
-
-
-  useEffect(() => {
-    const onDoc = (e) => {
-      if (!rootRef.current) return;
-      if (!rootRef.current.contains(e.target)) {
-        setOpen(false);
-        setFocusIdx(-1);
-        // When closing by clicking outside, if a value is selected, ensure query reflects its label
-        if (current) {
-          setQuery(current.label);
-        }
-      }
-    };
-    document.addEventListener("mousedown", onDoc);
-    return () => document.removeEventListener("mousedown", onDoc);
-  }, [current]);
-
-  useEffect(() => {
-    if (!open || !listRef.current || focusIdx < 0) return;
-    const el = listRef.current.querySelector(`[data-idx="${focusIdx}"]`);
-    if (el && el.scrollIntoView) el.scrollIntoView({ block: "nearest" });
-  }, [focusIdx, open]);
-
-  const handleSelect = (opt) => {
-    onChange(opt?.value ?? "");
-    setOpen(false);
-    setQuery(opt?.label ?? ""); // Set query to the selected label
-    setFocusIdx(-1);
-    requestAnimationFrame(() => inputRef.current?.focus());
-  };
-
-  const handleKeyDown = (e) => {
-    if (!open && (e.key === "ArrowDown" || e.key === "Enter")) {
-      setOpen(true);
-      setFocusIdx(0);
-      // If opening with keyboard and a value is selected, clear query for new search
-      if (current) {
-        setQuery("");
-      }
-      return;
-    }
-    if (!open) return;
-
-    if (e.key === "ArrowDown") {
-      e.preventDefault();
-      setFocusIdx((i) => Math.min((filtered.length || 1) - 1, i + 1));
-    } else if (e.key === "ArrowUp") {
-      e.preventDefault();
-      setFocusIdx((i) => Math.max(0, i - 1));
-    } else if (e.key === "Enter") {
-      e.preventDefault();
-      const opt = filtered[focusIdx];
-      if (opt) handleSelect(opt);
-    } else if (e.key === "Escape") {
-      e.preventDefault();
-      setOpen(false);
-      setFocusIdx(-1);
-      // When closing with Escape, if a value is selected, ensure query reflects its label
-      if (current) {
-        setQuery(current.label);
-      }
-    }
-  };
-
-  const clear = (e) => {
-    e.stopPropagation();
-    onChange("");
-    setQuery(""); // Clear the query when clearing the selection
-    inputRef.current?.focus();
-  };
-
-  return (
-    <div
-      ref={rootRef}
-      className={`ss-root ${disabled ? "ss-disabled" : ""} ${className}`}
-    >
-      <div
-        className={`ss-control ${open ? "ss-open" : ""}`}
-        onMouseDown={(e) => {
-          e.preventDefault();     // ⛔ stops blur
-          e.stopPropagation();    // ⛔ stops document close
-
-          if (disabled) return;
-
-          setOpen(true);
-          setFocusIdx(-1);
-
-          requestAnimationFrame(() => inputRef.current?.focus());
-        }}
-      >
-
-        <input
-          ref={inputRef}
-          className="ss-input"
-          placeholder={placeholder}
-          value={query} /* Always bind to query for typing */
-          onChange={(e) => {
-            setQuery(e.target.value);
-            if (!open) setOpen(true);
-            setFocusIdx(0);
-          }}
-          onFocus={() => {
-            // When input is focused, if a value is selected, clear query for new search
-            if (current && query === current.label) {
-              setQuery("");
-            }
-            setOpen(true);
-          }}
-          onKeyDown={handleKeyDown}
-          disabled={disabled}
-        />
-        {current && (
-          <button className="ss-clear" title="Clear" onClick={clear}>
-            ×
-          </button>
-        )}
-        {/* <span className="ss-caret">▾</span> */}
-      </div>
-
-      {open && (
-        <div className="ss-menu" role="listbox">
-          {filtered.length === 0 ? (
-            <div className="ss-empty">No matches</div>
-          ) : (
-            <ul ref={listRef} className="ss-list">
-              {filtered.map((opt, idx) => {
-                const selected = String(opt.value) === String(value);
-                const focused = idx === focusIdx;
-                return (
-                  <li
-                    key={String(opt.value)}
-                    data-idx={idx}
-                    className={`ss-option ${selected ? "is-selected" : ""} ${focused ? "is-focused" : ""
-                      }`}
-                    onMouseEnter={() => setFocusIdx(idx)}
-                    onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => handleSelect(opt)}
-                    role="option"
-                    aria-selected={selected}
-                  >
-                    <div
-                      style={{ display: "flex", alignItems: "center", gap: 8 }}
-                    >
-                      {opt.hex && (
-                        <div
-                          style={{
-                            width: "14px",
-                            height: "14px",
-                            borderRadius: "50%",
-                            backgroundColor: opt.hex,
-                            border: "1px solid #ccc",
-                          }}
-                        />
-                      )}
-                      {opt.label}
-                      {opt.badge && <span className="pf-opt-badge">{opt.badge}</span>}
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
 
 const KIDS_SIZE_CHART = {
   "1-2 yrs": { Bust: 20, Waist: 19, Hip: 21, Length: 18 },
@@ -414,12 +208,12 @@ const CUSTOM_SIZE = "Custom";
 /** The size chart row of a standard size (null for Custom or unknown sizes). */
 const sizeChartRow = (size, kids) => (kids ? KIDS_SIZE_CHART : SIZE_CHART_US)[size] || null;
 
-// Set of every numeric value that appears anywhere in the adult size chart —
+// Set of every numeric value that appears anywhere in the adult or kids size chart —
 // used to recognise (and clear) chart-derived measurement values when the user
 // switches to Custom, while preserving values they typed themselves.
 const SIZE_CHART_VALUE_SET = (() => {
   const set = new Set();
-  Object.values(SIZE_CHART_US).forEach((d) =>
+  [...Object.values(SIZE_CHART_US), ...Object.values(KIDS_SIZE_CHART)].forEach((d) =>
     Object.values(d).forEach((v) => { if (v != null) set.add(Number(v)); })
   );
   return set;
@@ -434,6 +228,10 @@ const CATEGORY_KEY_MAP = GARMENT_GROUP;
 const CATEGORY_DISPLAY_NAMES = GROUP_DISPLAY_NAMES;
 const ALL_MEASUREMENT_CATEGORIES = ALL_GROUP_DISPLAY_NAMES;
 const measurementFields = MEASUREMENT_FIELDS;
+
+// The designs as last loaded, so coming back to this page is instant; they are
+// read again in the background every time.
+let lastDesigns = null;
 
 export default function ProductForm() {
   const navigate = useNavigate();
@@ -458,6 +256,7 @@ export default function ProductForm() {
   // Exchange (r42): opened from an order's Exchange button for a different
   // product. Any other way into the form drops a leftover exchange, so a normal
   // order can never become an exchange order by accident.
+  const orderStep = useOrderStep("store", 1);
   const [exchangeCtx] = useState(() => (location.state?.exchange ? readExchangeContext() : (clearExchangeContext(), null)));
 
   // Read comms engagement type from sessionStorage (set by CommsOrderForm).
@@ -495,18 +294,15 @@ export default function ProductForm() {
       ...DELIVERY_CHOICES.map((v) => ({ label: v, value: v })),
     ];
 
-  // Draft order states
-  const [saveDraftLoading, setSaveDraftLoading] = useState(false);
-  const [currentDraftId, setCurrentDraftId] = useState(null);
-
-  useEffect(() => {
-    const saved = sessionStorage.getItem("screen4FormData");
-    // console.log("Saved data:", saved);
-    if (saved) {
-      // console.log("Parsed:", JSON.parse(saved));
-    }
-  }, []);
-
+  // Only a customer's own order is saved as a draft (not stock, Comms or
+  // exchange orders: those start from their own screens).
+  const canDraft = !isStockOrder && !isCommsOrder && !exchangeCtx && isCustomerLogin(user);
+  const autoDraft = useAutoDraft({ customerId: user?.id, enabled: canDraft });
+  const { askLeave, keepAndLeave, leaving, leaveDialog } = useLeaveOrder({
+    customerId: user?.id, canDraft, guardBack: true, onDiscard: autoDraft.stop,
+  });
+  const customerInfo = useCustomerInsights(!isStockOrder && !isCommsOrder && isCustomerLogin(user) ? user?.id : null);
+  const [previewOpen, setPreviewOpen] = useState(false);
 
   // PRODUCT STATES
   const [products, setProducts] = useState([]);
@@ -537,13 +333,8 @@ export default function ProductForm() {
     name: "",
     hex: "",
   });
-  const [selectedExtraColor, setSelectedExtraColor] = useState({
-    name: "",
-    hex: "",
-  }); // Temporary state for extra color selection
   const [selectedTop, setSelectedTop] = useState("");
   const [selectedBottom, setSelectedBottom] = useState("");
-  const [selectedExtra, setSelectedExtra] = useState(""); // Temporary state for extra selection
   const [selectedExtrasWithColors, setSelectedExtrasWithColors] = useState([]); // Array to hold multiple selected extras with their colors
 
   const [selectedSize, setSelectedSize] = useState("");
@@ -562,13 +353,13 @@ export default function ProductForm() {
   // product id (loadSellableDesigns). Old products are not in this map and
   // keep the old flow. designChoice holds what a design adds to the form
   // (colour, fabric, dupatta type, extra) and the product it belongs to.
-  const [designs, setDesigns] = useState({});
-  const [catalogueSettings, setCatalogueSettings] = useState(null);
+  const [designs, setDesigns] = useState(lastDesigns?.designs || {});
+  const [catalogueSettings, setCatalogueSettings] = useState(lastDesigns?.settings || null);
   const [designChoice, setDesignChoice] = useState({ productId: null, colour: "", fabric: "", dupatta: "", extra: "" });
   const [designReady, setDesignReady] = useState(false);
   // Release 40 (plan 14.4): what the picked design has in stock right now, and
   // the custom piece chosen from it (held for this order; sold as-is).
-  const [stockPopup, setStockPopup] = useState(null); // { productId, stock, pieces }
+  const [stockPopup, setStockPopup] = useState(null); // { productId, stock, pieces, lineId } (lineId: opened from a product already in the order)
   // Release 40: a scanned label chooses the stock itself (no popup):
   // { productId, variationId, size } for a design piece, { productId, piece } for a custom piece.
   const pendingStockScanRef = useRef(null);
@@ -597,7 +388,7 @@ export default function ProductForm() {
 
   // ADDITIONALS STATE - Default open with one empty row
   const [selectedAdditionals, setSelectedAdditionals] = useState([{ name: "", price: "" }]);
-  const [showAdditionals, setShowAdditionals] = useState(true);
+  const [workOpen, setWorkOpen] = useState(false);
 
   // CART
   const [orderItems, setOrderItems] = useState([]);
@@ -621,21 +412,15 @@ export default function ProductForm() {
   const [customMensPrice, setCustomMensPrice] = useState("");
   const isCustomMens = isCustomMensProduct(selectedProduct);
   const [isGiftingOrder, setIsGiftingOrder] = useState(false); // Gifting order toggle
-  // Custom Piece mode — independent of Gifting (a customer can gift a custom piece).
-  // When ON, the product list filters to `is_custom_piece = true`, Women/Kids
-  // is forced/disabled, and the item is flagged with is_custom_piece on save.
-  const [isCustomPieceMode, setIsCustomPieceMode] = useState(false);
+  // A one-off piece (old "Non-standard SKU" product): read from the product itself.
+  // Independent of Gifting (a customer can gift one).
+  const isOneOff = selectedProduct?.is_custom_piece === true;
 
   // URGENT POPUP
   const [showUrgentModal, setShowUrgentModal] = useState(false);
   const [urgentReason, setUrgentReason] = useState(""); // Selected reason from dropdown
   const [otherUrgentReason, setOtherUrgentReason] = useState(""); // Input for 'Others' option
 
-  // EXTRAS POPUP
-  const [showExtrasModal, setShowExtrasModal] = useState(false); // For new product extras popup
-  const [editExtrasModalItemId, setEditExtrasModalItemId] = useState(null); // For edit mode - which item's extras popup
-  const [editExtraSelected, setEditExtraSelected] = useState("");
-  const [editExtraSelectedColor, setEditExtraSelectedColor] = useState({ name: "", hex: "" });
   // Track active measurement category per expanded item
   const [expandedItemCategories, setExpandedItemCategories] = useState({}); // {[_id]: "Kurta/Choga/Kaftan"}
 
@@ -646,6 +431,12 @@ export default function ProductForm() {
   // also re-runs when colours / extras / saved measurements finish loading; it
   // must not reset the SA's choices for the SAME product (e.g. after Back).
   const defaultsForProductRef = useRef(null);
+  const justAddedRef = useRef(false); // set by the Add button, so a restored order does not scroll
+  const defaultsDoneRef = useRef({ colours: false, extras: false }); // those defaults were applied once: the SA's changes stay
+  const restoredProductRef = useRef(null); // the product came back with its choices (Back, refresh, draft)
+  const [designsLoaded, setDesignsLoaded] = useState(!!lastDesigns);
+  // A draft opened later: { since } until the SA has seen that prices changed.
+  const [resumedDraft, setResumedDraft] = useState(null);
 
   // ==================== RELEASE 35: SCAN A PIECE LABEL ====================
   // Scanning a label (NAS-RED-ST-L-001) picks the product and fills size and
@@ -656,11 +447,7 @@ export default function ProductForm() {
   const [scannedPiece, setScannedPiece] = useState(null); // { code, productId, size, colour, kind, stockHeld, heldUntil }
   const [scanBusy, setScanBusy] = useState(false);
   const [scanBoxOpen, setScanBoxOpen] = useState(false);
-  const [scanText, setScanText] = useState("");
-  const [cameraOn, setCameraOn] = useState(false);
-  // Stable for the camera (a new function each render would restart it).
-  const pieceScanRef = useRef(null);
-  const onCameraCode = useRef((code) => { setCameraOn(false); pieceScanRef.current?.(code); }).current;
+  const [scanIssue, setScanIssue] = useState(null); // shown in the scan window, the camera stays on
   const [variantsReadyFor, setVariantsReadyFor] = useState(null);
   const pendingScanRef = useRef(null);
 
@@ -889,11 +676,37 @@ export default function ProductForm() {
     updateItem(item._id, p);
   };
 
+  /**
+   * Today's price of an old (not new-style) product line, or null when the
+   * product is not in the list. An LXRTS piece is priced per size on its
+   * website product, so its own price is kept and only the customisations move.
+   */
+  const linePriceNow = (line, before = line) => {
+    const work = (l) => (l.additionals || []).reduce((n, a) => n + (a.name?.trim() ? Number(a.price || 0) : 0), 0);
+    if (line.sync_enabled) return Math.round(Number(before.price || 0) - work(before) + work(line));
+    const product = products.find((p) => p.id === line.product_id);
+    if (!product) return null;
+    let base = isPrivateSA ? 0 : isCustomMensProduct(line) ? Number(line.custom_price || 0) : Number(product.base_price || 0);
+    if (line.isKids && KIDS_DISCOUNT_PERCENT[line.size]) base -= (base * KIDS_DISCOUNT_PERCENT[line.size]) / 100;
+    return Math.round(base + work(line));
+  };
+
+  // A draft keeps the prices of the day it was written. When the catalogue has
+  // changed since, the SA is told and updates them with one tap.
+  const pricedToday = (saved) => {
+    const line = { ...saved, extras_per_piece: true };
+    if (line.custom_piece_id || line.stock_piece_code) return line;
+    if (isDesignLine(line)) {
+      return designs[line.design_id] ? repriceDesignLine(line, designs[line.design_id], catalogueSettings, kidsPctFor, sizeChartRow) : line;
+    }
+    const price = linePriceNow(line);
+    return price === null ? line : { ...line, price };
+  };
   const updateItem = (id, patch) =>
     setOrderItems((prev) =>
       prev.map((it) => {
         if (it._id !== id) return it;
-        const updated = { ...it, ...patch };
+        const updated = withExtrasRule({ ...it, ...patch }, it);
         // A design line: name, price, advance and Standard/Custom follow the
         // new choice (catalogue step 4). Old lines keep the code below.
         if (isDesignLine(updated)) {
@@ -905,28 +718,10 @@ export default function ProductForm() {
         updated.order_type = getItemOrderType(updated);
         updated.payment_order_type = getItemPaymentOrderType(updated);
 
-        // Recalculate price when additionals change
-        if (patch.additionals !== undefined) {
-          const product = products.find((p) => p.id === updated.product_id);
-          if (product) {
-            let basePrice = isPrivateSA ? 0
-              : isCustomMensProduct(updated) ? Number(updated.custom_price || 0)
-              : Number(product.base_price || 0);
-
-            // Kids discount
-            if (updated.isKids && updated.size && KIDS_DISCOUNT_PERCENT[updated.size]) {
-              basePrice = basePrice - (basePrice * KIDS_DISCOUNT_PERCENT[updated.size] / 100);
-            }
-
-            // Add additionals
-            (updated.additionals || []).forEach((add) => {
-              if (add.name && add.name.trim() !== "") {
-                basePrice += Number(add.price || 0);
-              }
-            });
-
-            updated.price = Math.round(basePrice);
-          }
+        // The customisations and the (kids) size decide the price.
+        if (patch.additionals !== undefined || patch.size !== undefined) {
+          const price = linePriceNow(updated, it);
+          if (price !== null) updated.price = price;
         }
 
         return updated;
@@ -1064,348 +859,139 @@ export default function ProductForm() {
     return customerSavedMeasurements && Object.keys(customerSavedMeasurements).length > 0;
   };
 
-  // CHANGE #3: Add prompt when adding extra without color
-  const handleAddExtra = () => {
-    if (!selectedExtra) return;
-
-    // Check if color is selected
-    if (!selectedExtraColor.name) {
-      showPopup({
-        title: "Color Required",
-        message: "Please select a color for the extra before adding.",
-        type: "warning",
-      });
-      return;
-    }
-
-    const extraDetails = globalExtras.find((e) => e.name === selectedExtra);
-    setSelectedExtrasWithColors((prev) => [
-      ...prev,
-      {
-        name: selectedExtra,
-        color: selectedExtraColor,
-        price: extraDetails?.price || 0,
-      },
-    ]);
-    setSelectedExtra("");
-    setSelectedExtraColor({ name: "", hex: "" });
-  };
-
-  const handleRemoveExtra = (index) => {
-    setSelectedExtrasWithColors((prev) => prev.filter((_, i) => i !== index));
-  };
-  // Add extra to a specific item in edit mode
-  const handleAddExtraToItem = (itemId, extraName, extraColor) => {
-    if (!extraName) return;
-
-    // Check if color is selected
-    // if (!extraColor || !extraColor.name) {
-    //   showPopup({
-    //     title: "Color Required",
-    //     message: "Please select a color for the extra before adding.",
-    //     type: "warning",
-    //   });
-    //   return;
-    // }
-
-    const extraDetails = globalExtras.find((e) => e.name === extraName);
-    setOrderItems((prev) =>
-      prev.map((it) => {
-        if (it._id !== itemId) return it;
-        return {
-          ...it,
-          extras: [
-            ...(it.extras || []),
-            {
-              name: extraName,
-              color: extraColor,
-              price: extraDetails?.price || 0,
-            },
-          ],
-        };
-      })
-    );
-  };
-
-  // ==================== LOAD DRAFT DATA FROM LOCATION STATE ====================
-  useEffect(() => {
-    // Check if we're continuing from a draft
-    if (location.state?.fromDraft && location.state?.draftData) {
-      const draftData = location.state.draftData;
-      const draftId = location.state.draftId;
-
-      // Set the draft ID so we can delete it after order placement
-      setCurrentDraftId(draftId);
-
-      // Load all the form data from draft
-      try {
-        // Product & Colors
-        if (draftData.selectedProduct) setSelectedProduct(draftData.selectedProduct);
-        if (draftData.selectedColor) setSelectedColor(draftData.selectedColor);
-        if (draftData.selectedTop) setSelectedTop(draftData.selectedTop);
-        if (draftData.selectedBottom) setSelectedBottom(draftData.selectedBottom);
-        if (draftData.selectedTopColor) setSelectedTopColor(draftData.selectedTopColor);
-        if (draftData.selectedBottomColor) setSelectedBottomColor(draftData.selectedBottomColor);
-
-        // Extras
-        if (draftData.selectedExtra) setSelectedExtra(draftData.selectedExtra);
-        if (draftData.selectedExtraColor) setSelectedExtraColor(draftData.selectedExtraColor);
-        if (draftData.selectedExtrasWithColors) setSelectedExtrasWithColors(draftData.selectedExtrasWithColors);
-
-        // Additionals
-        if (draftData.selectedAdditionals && draftData.selectedAdditionals.length > 0) {
-          setSelectedAdditionals(draftData.selectedAdditionals);
-        }
-        if (draftData.showAdditionals !== undefined) setShowAdditionals(draftData.showAdditionals);
-
-        // Dupatta
-        if (draftData.includesDupatta !== undefined) setIncludesDupatta(draftData.includesDupatta);
-        if (draftData.selectedDupattaColor !== undefined) setSelectedDupattaColor(draftData.selectedDupattaColor);
-        if (draftData.designChoice) setDesignChoice(draftData.designChoice);
-        if (draftData.designReady !== undefined) setDesignReady(!!draftData.designReady);
-        if (draftData.customPiece !== undefined) setCustomPiece(draftData.customPiece || null);
-
-        // Size & Quantity
-        if (draftData.selectedSize) setSelectedSize(draftData.selectedSize);
-        defaultsForProductRef.current = draftData.selectedProduct?.id ?? null;
-        if (draftData.quantity) setQuantity(draftData.quantity);
-        if (draftData.availableSizes) setAvailableSizes(draftData.availableSizes);
-
-        // Measurements
-        if (draftData.measurements) setMeasurements(draftData.measurements);
-        if (draftData.showMeasurements !== undefined) setShowMeasurements(draftData.showMeasurements);
-        if (draftData.activeCategory) setActiveCategory(draftData.activeCategory);
-
-        // Order Items & Expanded States
-        if (draftData.orderItems) setOrderItems(draftData.orderItems);
-        if (draftData.expandedRowIds) setExpandedRowIds(draftData.expandedRowIds);
-        if (draftData.expandedItemCategories) setExpandedItemCategories(draftData.expandedItemCategories);
-
-        // Delivery & Order Details
-        if (draftData.deliveryDate) setDeliveryDate(draftData.deliveryDate);
-        if (draftData.deliveryNotes) setDeliveryNotes(draftData.deliveryNotes);
-        if (draftData.modeOfDelivery) setModeOfDelivery(draftData.modeOfDelivery);
-        if (draftData.productionHead) setProductionHead(draftData.productionHead);
-        if (draftData.orderFlag) setOrderFlag(draftData.orderFlag);
-        if (draftData.comments) setComments(draftData.comments);
-        if (draftData.attachments) setAttachments(draftData.attachments);
-
-        // Kids Product
-        if (draftData.isKidsProduct !== undefined) setIsKidsProduct(draftData.isKidsProduct);
-        setIsMenProduct(draftData.isMenProduct === true);
-        if (draftData.customMensPrice != null) setCustomMensPrice(draftData.customMensPrice);
-
-        // Gifting Order
-        if (draftData.isGiftingOrder !== undefined) setIsGiftingOrder(draftData.isGiftingOrder);
-
-        // Urgent
-        if (draftData.urgentReason) setUrgentReason(draftData.urgentReason);
-        if (draftData.otherUrgentReason) setOtherUrgentReason(draftData.otherUrgentReason);
-
-        // Product Options
-        if (draftData.tops) setTops(draftData.tops);
-        if (draftData.bottoms) setBottoms(draftData.bottoms);
-
-        // Sync product states
-        if (draftData.isSyncProduct !== undefined) setIsSyncProduct(draftData.isSyncProduct);
-        if (draftData.productVariants) setProductVariants(draftData.productVariants);
-        if (draftData.localInventory) setLocalInventory(draftData.localInventory);
-
-        // Mark as restored so other useEffects don't override
-        isRestoredRef.current = true;
-
-        showPopup({
-          title: "Draft Loaded",
-          message: "Your draft order has been loaded. Continue where you left off!",
-          type: "success",
-        });
-      } catch (e) {
-        console.error("Error loading draft data:", e);
-      }
-    }
-  }, [location.state]);
-
   // ==================== SESSION STORAGE RESTORE ====================
+  // The same for Back, a refresh and a draft opened from the dashboard
+  // (resumeDraft puts the draft into this tab first).
   useEffect(() => {
-    const saved = sessionStorage.getItem("screen4FormData");
-    if (saved) {
-      try {
-        isRestoredRef.current = true;
-        const data = JSON.parse(saved);
+    let data = null;
+    try { data = JSON.parse(sessionStorage.getItem("screen4FormData") || "null"); } catch (e) { console.error("Error restoring form data:", e); }
+    if (!data) return;
+    isRestoredRef.current = true;
+    const put = (key, set) => { if (data[key] !== undefined && data[key] !== null) set(data[key]); };
 
-        // Product & Colors
-        if (data.selectedProduct) setSelectedProduct(data.selectedProduct);
-        if (data.selectedColor) setSelectedColor(data.selectedColor);
-        if (data.selectedTop) setSelectedTop(data.selectedTop);
-        if (data.selectedBottom) setSelectedBottom(data.selectedBottom);
-        if (data.selectedTopColor) setSelectedTopColor(data.selectedTopColor);
-        if (data.selectedBottomColor) setSelectedBottomColor(data.selectedBottomColor);
+    defaultsForProductRef.current = data.selectedProduct?.id ?? null;
+    restoredProductRef.current = data.selectedProduct?.id ?? null;
+    defaultsDoneRef.current = { colours: true, extras: true };
 
-        // Extras
-        if (data.selectedExtra) setSelectedExtra(data.selectedExtra);
-        if (data.selectedExtraColor) setSelectedExtraColor(data.selectedExtraColor);
-        if (data.selectedExtrasWithColors) setSelectedExtrasWithColors(data.selectedExtrasWithColors);
+    put("selectedProduct", setSelectedProduct);
+    put("selectedColor", setSelectedColor);
+    put("selectedTop", setSelectedTop);
+    put("selectedBottom", setSelectedBottom);
+    put("selectedTopColor", setSelectedTopColor);
+    put("selectedBottomColor", setSelectedBottomColor);
+    put("selectedExtrasWithColors", setSelectedExtrasWithColors);
+    if (data.selectedAdditionals?.length) setSelectedAdditionals(data.selectedAdditionals);
+    put("workOpen", setWorkOpen);
+    put("includesDupatta", setIncludesDupatta);
+    put("selectedDupattaColor", setSelectedDupattaColor);
+    put("designChoice", setDesignChoice);
+    put("designReady", (v) => setDesignReady(!!v));
+    put("customPiece", setCustomPiece);
+    put("scannedPiece", setScannedPiece);
 
-        // Additionals - ensure at least one empty row and keep open
-        if (data.selectedAdditionals && data.selectedAdditionals.length > 0) {
-          setSelectedAdditionals(data.selectedAdditionals);
-        }
-        // Don't restore empty additionals - keep the default one empty row
-        if (data.showAdditionals !== undefined) setShowAdditionals(data.showAdditionals);
+    put("selectedSize", setSelectedSize);
+    if (data.quantity) setQuantity(data.quantity);
+    put("availableSizes", setAvailableSizes);
+    put("measurements", setMeasurements);
+    put("showMeasurements", setShowMeasurements);
+    if (data.activeCategory) setActiveCategory(data.activeCategory);
 
-        // Dupatta
-        if (data.includesDupatta !== undefined) setIncludesDupatta(data.includesDupatta);
-        if (data.selectedDupattaColor !== undefined) setSelectedDupattaColor(data.selectedDupattaColor);
-        if (data.designChoice) setDesignChoice(data.designChoice);
-        if (data.designReady !== undefined) setDesignReady(!!data.designReady);
-        if (data.customPiece !== undefined) setCustomPiece(data.customPiece || null);
+    put("orderItems", setOrderItems);
+    put("expandedItemCategories", setExpandedItemCategories);
 
-        // Size & Quantity
-        if (data.selectedSize) setSelectedSize(data.selectedSize);
-        defaultsForProductRef.current = data.selectedProduct?.id ?? null;
-        if (data.quantity) setQuantity(data.quantity);
-        if (data.availableSizes) setAvailableSizes(data.availableSizes);
+    if (data.deliveryDate) setDeliveryDate(data.deliveryDate);
+    put("deliveryNotes", setDeliveryNotes);
+    if (data.modeOfDelivery) setModeOfDelivery(data.modeOfDelivery);
+    put("productionHead", setProductionHead);
+    if (data.orderFlag) setOrderFlag(data.orderFlag);
+    put("comments", setComments);
+    put("attachments", setAttachments);
 
-        // Measurements
-        if (data.measurements) setMeasurements(data.measurements);
-        if (data.showMeasurements !== undefined) setShowMeasurements(data.showMeasurements); // ✅ ADD
-        if (data.activeCategory) setActiveCategory(data.activeCategory); // ✅ ADD
+    put("isKidsProduct", setIsKidsProduct);
+    setIsMenProduct(data.isMenProduct === true);
+    put("customMensPrice", setCustomMensPrice);
+    put("isGiftingOrder", setIsGiftingOrder);
+    put("urgentReason", setUrgentReason);
+    put("otherUrgentReason", setOtherUrgentReason);
+    put("tops", setTops);
+    put("bottoms", setBottoms);
+    put("isSyncProduct", setIsSyncProduct);
+    put("productVariants", setProductVariants);
+    put("localInventory", setLocalInventory);
 
-        // Order Items & Expanded States
-        if (data.orderItems) setOrderItems(data.orderItems);
-        if (data.expandedRowIds) setExpandedRowIds(data.expandedRowIds); // ✅ ADD
-        if (data.expandedItemCategories) setExpandedItemCategories(data.expandedItemCategories); // ✅ ADD
-
-        // Delivery & Order Details
-        if (data.deliveryDate) setDeliveryDate(data.deliveryDate);
-        if (data.deliveryNotes) setDeliveryNotes(data.deliveryNotes); // ✅ ADD
-        if (data.modeOfDelivery) setModeOfDelivery(data.modeOfDelivery);
-        if (data.productionHead) setProductionHead(data.productionHead);
-        if (data.orderFlag) setOrderFlag(data.orderFlag);
-        if (data.comments) setComments(data.comments);
-        if (data.attachments) setAttachments(data.attachments);
-
-        // Kids Product
-        if (data.isKidsProduct !== undefined) setIsKidsProduct(data.isKidsProduct);
-        setIsMenProduct(data.isMenProduct === true);
-        if (data.customMensPrice != null) setCustomMensPrice(data.customMensPrice);
-
-        // Gifting Order
-        if (data.isGiftingOrder !== undefined) setIsGiftingOrder(data.isGiftingOrder);
-
-        // Urgent
-        if (data.urgentReason) setUrgentReason(data.urgentReason);
-        if (data.otherUrgentReason) setOtherUrgentReason(data.otherUrgentReason);
-
-        // Product Options (dropdown data)
-        if (data.tops) setTops(data.tops);
-        if (data.bottoms) setBottoms(data.bottoms);
-
-        // Sync product states
-        if (data.isSyncProduct !== undefined) setIsSyncProduct(data.isSyncProduct);
-        if (data.productVariants) setProductVariants(data.productVariants);
-        if (data.localInventory) setLocalInventory(data.localInventory);
-
-      } catch (e) {
-        console.error("Error restoring form data:", e);
-        isRestoredRef.current = false;
-      }
+    if (data.resumed) {
+      setResumedDraft({ since: data.resumed });
+      holdDraftPieces(data);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // ==================== SESSION STORAGE SAVE ====================
-  useEffect(() => {
-    const formData = {
-      selectedProduct,
-      selectedColor,
-      selectedTop,
-      selectedBottom,
-      selectedTopColor,
-      selectedBottomColor,
-      selectedExtra,
-      selectedExtraColor,
-      selectedExtrasWithColors,
-      selectedAdditionals,
-      showAdditionals,
-      includesDupatta,
-      selectedDupattaColor,
-      designChoice,
-      designReady,
-      customPiece,
-      selectedSize,
-      quantity,
-      measurements,
-      orderItems,
-      deliveryDate,
-      deliveryNotes,
-      modeOfDelivery,
-      productionHead,
-      orderFlag,
-      comments,
-      attachments,
-      isKidsProduct,
-      isMenProduct,
-      customMensPrice,
-      isGiftingOrder,
-      urgentReason,
-      otherUrgentReason,
-      availableSizes,
-      tops,
-      bottoms,
-      showMeasurements,
-      activeCategory,
-      expandedRowIds,
-      expandedItemCategories,
-      // Sync product states
-      isSyncProduct,
-      productVariants,
-      localInventory,
+  /**
+   * A draft opened later: its scanned and custom pieces went back on sale when
+   * it was left. Hold them again; one that has gone is taken out, and said so.
+   */
+  const holdDraftPieces = async (data) => {
+    const lines = data.orderItems || [];
+    const gone = [];
+    const sp = JSON.parse(sessionStorage.getItem("currentSalesperson") || "{}");
+    const held = [];
+    const holdCustom = async (id, code) => {
+      try { await holdCustomPiece(id, sp.name); held.push(id); return true; } catch { gone.push(code || "a custom piece"); return false; }
     };
-    sessionStorage.setItem("screen4FormData", JSON.stringify(formData));
+    const holdScan = async (code) => {
+      const r = await holdStockPiece(code).catch(() => ({ ok: false }));
+      if (r.ok && !scanProblem({ ...r, code })) return true;
+      gone.push(code);
+      return false;
+    };
+    const lost = new Set();
+    for (const it of lines) {
+      if (it.custom_piece_id && !(await holdCustom(it.custom_piece_id, it.custom_piece_code))) lost.add(it._id);
+      if (it.stock_piece_code && it.stock_piece_kind !== "mto" && !(await holdScan(it.stock_piece_code))) lost.add(it._id);
+    }
+    if (data.customPiece && !(await holdCustom(data.customPiece.id, data.customPiece.code))) setCustomPiece(null);
+    if (data.scannedPiece && data.scannedPiece.kind !== "mto" && !(await holdScan(data.scannedPiece.code))) setScannedPiece(null);
+    writeCustomHolds([...readCustomHolds(), ...held]);
+    if (lost.size) setOrderItems((prev) => prev.filter((it) => !lost.has(it._id)));
+    if (gone.length) {
+      showPopup({
+        title: "A piece is no longer available",
+        message: `${gone.join(", ")} was sold or is held by someone else since this draft was saved, so it was taken out of the order.`,
+        type: "warning",
+      });
+    }
+  };
+
+  // ==================== SESSION STORAGE SAVE ====================
+  // Everything the SA has entered: kept in this tab on every change (Back and
+  // refresh), and saved as a draft by itself a moment later.
+  const touchDraft = autoDraft.touch;
+  const firstSaveRef = useRef(true);
+  const totalRef = useRef(0); // the order total on screen, shown in the list of drafts
+  useEffect(() => {
+    // The first run is the empty form, before the restore above is applied.
+    if (firstSaveRef.current) {
+      firstSaveRef.current = false;
+      if (sessionStorage.getItem("screen4FormData")) return;
+    }
+    sessionStorage.setItem("screen4FormData", JSON.stringify({
+      total: totalRef.current,
+      selectedProduct, selectedColor, selectedTop, selectedBottom, selectedTopColor, selectedBottomColor,
+      selectedExtrasWithColors, selectedAdditionals, workOpen, includesDupatta, selectedDupattaColor, designChoice,
+      designReady, customPiece, scannedPiece, selectedSize, quantity, measurements, orderItems,
+      deliveryDate, deliveryNotes, modeOfDelivery, productionHead, orderFlag, comments, attachments, isKidsProduct,
+      isMenProduct, customMensPrice, isGiftingOrder, urgentReason, otherUrgentReason, availableSizes, tops, bottoms,
+      showMeasurements, activeCategory, expandedItemCategories, isSyncProduct, productVariants, localInventory,
+    }));
+    touchDraft();
   }, [
-    selectedProduct,
-    selectedColor,
-    selectedTop,
-    selectedBottom,
-    selectedTopColor,
-    selectedBottomColor,
-    selectedExtra,
-    selectedExtraColor,
-    selectedExtrasWithColors,
-    selectedAdditionals,
-    showAdditionals,
-    includesDupatta,
-    selectedDupattaColor,
-    designChoice,
-    designReady,
-    customPiece,
-    selectedSize,
-    quantity,
-    measurements,
-    orderItems,
-    deliveryDate,
-    deliveryNotes,
-    modeOfDelivery,
-    productionHead,
-    orderFlag,
-    comments,
-    attachments,
-    isKidsProduct,
-    isMenProduct,
-    customMensPrice,
-    isGiftingOrder,
-    urgentReason,
-    otherUrgentReason,
-    availableSizes,
-    tops,
-    bottoms,
-    showMeasurements,
-    activeCategory,
-    expandedRowIds,
-    expandedItemCategories,
-    isSyncProduct,
-    productVariants,
-    localInventory,
+    selectedProduct, selectedColor, selectedTop, selectedBottom, selectedTopColor, selectedBottomColor,
+    selectedExtrasWithColors, selectedAdditionals, workOpen, includesDupatta, selectedDupattaColor, designChoice,
+    designReady, customPiece, scannedPiece, selectedSize, quantity, measurements, orderItems,
+    deliveryDate, deliveryNotes, modeOfDelivery, productionHead, orderFlag, comments, attachments, isKidsProduct,
+    isMenProduct, customMensPrice, isGiftingOrder, urgentReason, otherUrgentReason, availableSizes, tops, bottoms,
+    showMeasurements, activeCategory, expandedItemCategories, isSyncProduct, productVariants, localInventory,
+    touchDraft, designsLoaded,
   ]);
 
   // Fetch products
@@ -1453,11 +1039,13 @@ export default function ProductForm() {
     let alive = true;
     Promise.all([loadSellableDesigns(), loadCatalogueSettings()]).then(([d, settings]) => {
       if (!alive) return;
+      lastDesigns = { designs: d, settings };
       setDesigns(d);
+      setDesignsLoaded(true);
       setCatalogueSettings(settings);
       const extra = Object.values(d).map((x) => x.product);
       if (extra.length) setProducts((prev) => withDesignProducts(prev, extra));
-    }).catch((e) => console.warn("Designs not loaded:", e.message));
+    }).catch((e) => { console.warn("Designs not loaded:", e.message); if (alive) setDesignsLoaded(true); });
     return () => { alive = false; };
   }, []);
 
@@ -1553,6 +1141,16 @@ export default function ProductForm() {
 
   // ==================== FETCH VARIANTS FOR SYNC PRODUCTS ====================
   useEffect(() => {
+    let alive = true; // another product picked meanwhile: this answer is not shown
+    // Pieces of this product already in the order are not free any more (a
+    // scanned one is held, so the website count has already dropped).
+    const lessCart = (inventory) => {
+      const left = { ...inventory };
+      orderItems.forEach((it) => {
+        if (it.product_id === selectedProduct?.id && !it.stock_piece_code && left[it.size] !== undefined) left[it.size] = Math.max(0, left[it.size] - (it.quantity || 1));
+      });
+      return left;
+    };
     const fetchVariants = async () => {
       if (!selectedProduct || !selectedProduct.sync_enabled) {
         setIsSyncProduct(false);
@@ -1575,7 +1173,8 @@ export default function ProductForm() {
         // Fetch latest inventory from Shopify (the function also refreshes
         // product_variants). null = Shopify could not be read → DB fallback below.
         const live = await fetchShopifyInventory(selectedProduct.id);
-        const result = live ? { success: true, inventory: live } : { success: false };
+        if (!alive) return;
+        const result = live ? { success: true, inventory: lessCart(live) } : { success: false };
 
         if (result.success && result.inventory) {
           // Use inventory from Shopify sync
@@ -1586,6 +1185,7 @@ export default function ProductForm() {
             .from("product_variants")
             .select("*")
             .eq("product_id", selectedProduct.id);
+          if (!alive) return;
           setProductVariants(variants || []);
 
           // Set available sizes for sync products
@@ -1601,10 +1201,8 @@ export default function ProductForm() {
           });
           setAvailableSizes(syncSizes);
 
-          // Set default size if current not in list
-          if (!syncSizes.includes(selectedSize) && syncSizes.length > 0) {
-            setSelectedSize(syncSizes[0]);
-          }
+          // The SA picks the size; one that is not in stock is cleared.
+          setSelectedSize((cur) => (syncSizes.includes(cur) ? cur : ""));
         } else {
           // Fallback to database if Shopify sync fails
 
@@ -1613,16 +1211,18 @@ export default function ProductForm() {
             .select("*")
             .eq("product_id", selectedProduct.id);
 
+          if (!alive) return;
           if (!error) {
             setProductVariants(variants || []);
 
-            const inventoryMap = {};
+            let inventoryMap = {};
             (variants || []).forEach((v) => {
               if (v.inventory > 0) {
                 inventoryMap[v.size] = (inventoryMap[v.size] || 0) + v.inventory;
               }
             });
 
+            inventoryMap = lessCart(inventoryMap);
             setLocalInventory(inventoryMap);
 
             const syncSizes = Object.keys(inventoryMap).filter(size => inventoryMap[size] > 0);
@@ -1637,23 +1237,33 @@ export default function ProductForm() {
             });
             setAvailableSizes(syncSizes);
 
-            if (!syncSizes.includes(selectedSize) && syncSizes.length > 0) {
-              setSelectedSize(syncSizes[0]);
-            }
+            setSelectedSize((cur) => (syncSizes.includes(cur) ? cur : ""));
           }
         }
       } catch (err) {
         console.error("Error fetching variants:", err);
       } finally {
-        setSyncLoading(false);
-        setVariantsReadyFor(selectedProduct.id);
+        if (alive) {
+          setSyncLoading(false);
+          setVariantsReadyFor(selectedProduct.id);
+        }
       }
     };
 
     if (!isRestoredRef.current) {
       fetchVariants();
     }
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedProduct]);
+
+  // The garment lists grow when the catalogue finishes loading (after Back or
+  // a refresh the product is there first).
+  useEffect(() => {
+    if (!selectedProduct || selectedProduct.sync_enabled) return;
+    setTops(mergeOptions(allTopOptions, selectedProduct.top_options || []));
+    setBottoms(mergeOptions(allBottomOptions, selectedProduct.bottom_options || []));
+  }, [selectedProduct, allTopOptions, allBottomOptions]);
 
   // When product or isKidsProduct changes, load options
   // Skip if data was just restored from sessionStorage
@@ -1677,12 +1287,8 @@ export default function ProductForm() {
       setSelectedBottom("");
       setSelectedTopColor({ name: "", hex: "" });
       setSelectedBottomColor({ name: "", hex: "" });
-      setSelectedExtra("");
-      setSelectedExtraColor({ name: "", hex: "" });
       setSelectedExtrasWithColors([]);
-      setShowExtrasModal(false);
       setSelectedAdditionals([{ name: "", price: "" }]);
-      setShowAdditionals(true);
       setQuantity(1);
       setMeasurements({});
       defaultsForProductRef.current = null;
@@ -1692,16 +1298,17 @@ export default function ProductForm() {
       return;
     }
 
+    // Defaults belong to a newly picked product. The same product again
+    // (colours loaded, Women / Kids switched, Back) keeps the SA's choices.
+    const isNew = defaultsForProductRef.current !== selectedProduct.id;
+    if (isNew) {
+      defaultsDoneRef.current = { colours: false, extras: false };
+      restoredProductRef.current = null;
+    }
+
     // Check if sync product
     const syncEnabled = selectedProduct.sync_enabled || false;
     setIsSyncProduct(syncEnabled);
-
-    // Auto-flip Custom Piece mode when the selected product is flagged as one.
-    // This covers the case where the SA picks a custom product without first
-    // toggling the Custom Piece switch (or when restoring from a draft).
-    if (selectedProduct.is_custom_piece === true && !isCustomPieceMode) {
-      setIsCustomPieceMode(true);
-    }
 
     // Force Women for sync products or custom-piece products
     if ((syncEnabled || selectedProduct.is_custom_piece === true) && isKidsProduct) {
@@ -1717,8 +1324,9 @@ export default function ProductForm() {
     // Pre-fill the dupatta toggle from the product. Staff can still override
     // before adding to the cart (e.g. a customer who declines the dupatta).
     // Only when the product itself changes: not on a re-run for the same product.
-    if (defaultsForProductRef.current !== selectedProduct.id) {
+    if (isNew) {
       defaultsForProductRef.current = selectedProduct.id;
+      setQuantity(1);
       // A new-style design sets its dupatta from its first combination (below).
       if (!designs[selectedProduct.id]) {
         setIncludesDupatta(selectedProduct.has_dupatta === true);
@@ -1748,23 +1356,15 @@ export default function ProductForm() {
       newAvailableSizes = selectedProduct.available_size || [];
     }
 
-    // Only set sizes for non-sync products
-    if (newAvailableSizes !== null) {
-      setAvailableSizes(newAvailableSizes);
-
-      // Only set default size if current size is not in new sizes
-      // Custom is always allowed (it is never in a product's size list): keeping
-      // it is what stops the custom measurements being replaced by size-chart
-      // values when the SA comes Back to this page (client, 23 Nov 2026).
-      setSelectedSize((currentSize) => {
-        if (currentSize === CUSTOM_SIZE || newAvailableSizes.includes(currentSize)) {
-          return currentSize;
-        }
-        return isKidsProduct
-          ? KIDS_SIZE_OPTIONS[0] || ""
-          : selectedProduct.available_size?.[0] || "";
-      });
-    }
+    // The SA always picks the size: a new product starts with none, and a size
+    // the new list does not have is cleared. Custom is never in a product's
+    // list but always allowed (client, 23 Nov 2026).
+    if (newAvailableSizes !== null) setAvailableSizes(newAvailableSizes);
+    setSelectedSize((cur) => {
+      if (isNew) return "";
+      if (newAvailableSizes === null || cur === CUSTOM_SIZE || newAvailableSizes.includes(cur)) return cur;
+      return "";
+    });
 
     const topOptions = selectedProduct.top_options || [];
     const bottomOptions = selectedProduct.bottom_options || [];
@@ -1787,39 +1387,25 @@ export default function ProductForm() {
       setSelectedBottom(defaultBottom);
       setSelectedBottomColor(defaultBottom ? defaultBottomColor : { name: "", hex: "" });
       setSelectedExtrasWithColors([]); // No extras for sync products
-      setSelectedExtra("");
-      setSelectedExtraColor({ name: "", hex: "" });
     } else {
-      // Only set defaults if not already set
-      setSelectedTop((current) => current || defaultTop);
-      setSelectedTopColor((current) =>
-        current?.name ? current : (defaultTop ? defaultTopColor : { name: "", hex: "" })
-      );
-
-      setSelectedBottom((current) => current || defaultBottom);
-      setSelectedBottomColor((current) =>
-        current?.name ? current : (defaultBottom ? defaultBottomColor : { name: "", hex: "" })
-      );
-
-      // Auto-populate default extra only if no extras selected
-      setSelectedExtrasWithColors((current) => {
-        if (current.length > 0) return current;
-        if (selectedProduct.default_extra) {
-          const extraDetails = globalExtras.find((e) => e.name === selectedProduct.default_extra);
-          if (extraDetails) {
-            return [{
-              name: selectedProduct.default_extra,
-              color: defaultColor,
-              price: extraDetails.price || 0,
-            }];
-          }
-        }
-        return [];
-      });
-
-      // Reset temporary selection states
-      setSelectedExtra("");
-      setSelectedExtraColor({ name: "", hex: "" });
+      if (isNew) {
+        setSelectedTop(defaultTop);
+        setSelectedBottom(defaultBottom);
+        setSelectedExtrasWithColors([]);
+      }
+      const done = defaultsDoneRef.current;
+      if (!done.colours) {
+        const none = { name: "", hex: "" };
+        setSelectedTopColor((cur) => (!isNew && cur?.name ? cur : defaultTop ? defaultTopColor : none));
+        setSelectedBottomColor((cur) => (!isNew && cur?.name ? cur : defaultBottom ? defaultBottomColor : none));
+        done.colours = colors.length > 0;
+      }
+      // The product's own extra, once: removing it must not bring it back.
+      if (!done.extras && globalExtras.length > 0) {
+        const extra = globalExtras.find((e) => e.name === selectedProduct.default_extra);
+        if (extra) setSelectedExtrasWithColors((cur) => (cur.length ? cur : [{ name: extra.name, color: defaultColor, price: extra.price || 0 }]));
+        done.extras = true;
+      }
     }
 
   }, [selectedProduct, isKidsProduct, colors, globalExtras, customerSavedMeasurements]);
@@ -2007,15 +1593,30 @@ export default function ProductForm() {
     setScannedPiece((cur) => (cur && cur.code === piece.code ? null : cur));
   };
 
+  const openScanBox = () => { setScanIssue(null); setScanBoxOpen(true); };
+  const closeScanBox = () => { setScanBoxOpen(false); setScanIssue(null); };
+  // A label that cannot be taken: said inside the scan window while it is open
+  // (the next label can be held up at once), else as a pop-up.
+  const scanSays = (p) => (scanBoxOpen ? setScanIssue(p) : showPopup(p));
+
+  // One-off pieces and other products go in separate orders.
+  const mixesKinds = (p) => orderItems.length > 0 && !!orderItems[0].is_custom_piece !== (p.is_custom_piece === true);
+  const mixMessage = (p) => ({
+    title: "Please place a separate order", type: "warning",
+    message: p.is_custom_piece ? `${p.name} is a one-off piece. It cannot be in the same order as the products already added.`
+      : `This order has a one-off piece, so ${p.name} cannot be added to it.`,
+  });
+
   const handlePieceScan = async (rawCode) => {
     const code = String(rawCode || "").trim().toUpperCase();
     if (!code || scanBusy) return;
+    setScanIssue(null);
     if (!scanAllowed) {
-      showPopup({ title: "Scan not available", message: "Piece labels can't be scanned on stock or Comms orders.", type: "warning" });
+      scanSays({ title: "Scan not available", message: "Piece labels can't be scanned on stock or Comms orders.", type: "warning" });
       return;
     }
     if (orderItems.some((it) => String(it.stock_piece_code || "").toUpperCase() === code) || scannedPiece?.code === code) {
-      showPopup({ title: "Already scanned", message: `${code} is already in this order.`, type: "warning" });
+      scanSays({ title: "Already scanned", message: `${code} is already in this order.`, type: "warning" });
       return;
     }
     if (isCustomPieceCode(code)) { await scanCustomPiece(code); return; }
@@ -2023,12 +1624,12 @@ export default function ProductForm() {
     try {
       const r = await holdStockPiece(code);
       if (!r.ok) {
-        showPopup({ title: "Scan failed", message: r.error || "The label could not be checked. Try again.", type: "error" });
+        scanSays({ title: "Scan failed", message: r.error || "The label could not be checked. Try again.", type: "error" });
         return;
       }
       const problem = scanProblem({ ...r, code });
       if (problem) {
-        showPopup({ ...problem, type: "warning" });
+        scanSays({ ...problem, type: "warning" });
         return;
       }
       const piece = r.piece;
@@ -2039,7 +1640,12 @@ export default function ProductForm() {
       }
       if (!product) {
         if (r.kind !== "mto") releaseStockPiece(code).catch(() => null);
-        showPopup({ title: "Product not on the order form", message: `${code} belongs to a design that is not live on the order form.`, type: "warning" });
+        scanSays({ title: "Product not on the order form", message: `${code} belongs to a design that is not live on the order form.`, type: "warning" });
+        return;
+      }
+      if (mixesKinds(product)) {
+        if (r.kind !== "mto") releaseStockPiece(code).catch(() => null);
+        scanSays(mixMessage(product));
         return;
       }
       // A different piece scanned before this one and not added yet: put it back.
@@ -2058,18 +1664,19 @@ export default function ProductForm() {
         pendingScanRef.current = next;
       }
       setScannedPiece(next);
-      setIsCustomPieceMode(product.is_custom_piece === true);
       if (pendingStockScanRef.current && selectedProduct?.id === product.id && selectedDesign) {
         applyScanIfSameDesign(product.id);
-        setScanBoxOpen(false); setCameraOn(false); setScanText("");
+        closeScanBox();
         return;
       }
-      if (product.sync_enabled || product.is_custom_piece) { setIsKidsProduct(false); setIsMenProduct(false); }
+      // Women / Men / Kids follows the garment that was scanned.
+      setIsMenProduct(isCustomMensProduct(product));
+      setIsKidsProduct(!product.sync_enabled && !product.is_custom_piece && KIDS_SIZE_OPTIONS.includes(piece.size));
+      // Scanned again for the same product: wait for its fresh stock, not the old count.
+      if (selectedProduct?.id === product.id) setVariantsReadyFor(null);
       // Same design scanned again: a fresh object still re-runs the fill below.
       setSelectedProduct(selectedProduct?.id === product.id ? { ...product } : product);
-      setScanBoxOpen(false);
-      setCameraOn(false);
-      setScanText("");
+      closeScanBox();
       if (next.shopifyError) {
         showPopup({
           title: "Held, but the website was not updated",
@@ -2082,42 +1689,37 @@ export default function ProductForm() {
     }
   };
 
-  pieceScanRef.current = handlePieceScan;
-  useBarcodeScanner({ onScan: handlePieceScan, enabled: scanAllowed && !scanBusy });
+  useLabelGun({ onScan: handlePieceScan, enabled: scanAllowed && !scanBusy });
   /** Release 40: a custom piece's own label (RAH-CP-M-001) picks that piece. */
   const scanCustomPiece = async (code) => {
     if (orderItems.some((it) => String(it.custom_piece_code || "").toUpperCase() === code) || customPiece?.code === code) {
-      showPopup({ title: "Already scanned", message: `${code} is already in this order.`, type: "warning" });
+      scanSays({ title: "Already scanned", message: `${code} is already in this order.`, type: "warning" });
       return;
     }
     setScanBusy(true);
     try {
       const piece = await findCustomPieceByCode(code);
-      if (!piece) { showPopup({ title: "Label not recognised", message: `No piece has the code ${code}. Check the label or scan again.`, type: "warning" }); return; }
-      if (piece.status === "sold") { showPopup({ title: "Already sold", message: `${code} was sold on order ${piece.sold_order_no || "—"}.`, type: "warning" }); return; }
-      if (piece.status === "void") { showPopup({ title: "Label cancelled", message: `${code} was removed by the Stock Room${piece.void_reason ? ` (${piece.void_reason})` : ""}.`, type: "warning" }); return; }
+      if (!piece) { scanSays({ title: "Label not recognised", message: `No piece has the code ${code}. Check the label or scan again.`, type: "warning" }); return; }
+      if (piece.status === "sold") { scanSays({ title: "Already sold", message: `${code} was sold on order ${piece.sold_order_no || "—"}.`, type: "warning" }); return; }
+      if (piece.status === "void") { scanSays({ title: "Label cancelled", message: `${code} was removed by the Stock Room${piece.void_reason ? ` (${piece.void_reason})` : ""}.`, type: "warning" }); return; }
       let product = products.find((pr) => pr.id === piece.product_id);
       if (!product) {
         const { data } = await supabase.from("products_live").select("*, product_extra_prices (*)").eq("id", piece.product_id).maybeSingle();
         product = data;
       }
-      if (!product) { showPopup({ title: "Design not on the order form", message: `${code} belongs to a design that is not live on the order form.`, type: "warning" }); return; }
+      if (!product) { scanSays({ title: "Design not on the order form", message: `${code} belongs to a design that is not live on the order form.`, type: "warning" }); return; }
       if (scannedPiece) dropScannedPiece(scannedPiece);
       pendingStockScanRef.current = { productId: product.id, piece };
       if (selectedProduct?.id === product.id && selectedDesign) applyScanIfSameDesign(product.id);
       else setSelectedProduct(product);
-      setScanBoxOpen(false);
-      setCameraOn(false);
-      setScanText("");
+      closeScanBox();
     } catch (e) {
-      showPopup({ title: "Scan failed", message: e.message || "The label could not be checked. Try again.", type: "error" });
+      scanSays({ title: "Scan failed", message: e.message || "The label could not be checked. Try again.", type: "error" });
     } finally {
       setScanBusy(false);
     }
   };
 
-  const openScanBox = () => { setScanText(""); setCameraOn(prefersCamera()); setScanBoxOpen(true); };
-  const closeScanBox = () => { setCameraOn(false); setScanBoxOpen(false); };
 
   // Fill size and colour once the product's sizes are known.
   useEffect(() => {
@@ -2159,6 +1761,11 @@ export default function ProductForm() {
   // ─── new-style design (catalogue step 4) ───────────────────
   const findNamedColour = (n) => colors.find((c) => String(c.name).toLowerCase() === String(n || "").toLowerCase()) || { name: n || "", hex: "" };
 
+  /** The colour an extra starts in: the top's, in a design's own words. */
+  const outfitColour = (d, name) => {
+    const row = designColour(d, name);
+    return row?.top_color?.name ? row.top_color : findNamedColour(name);
+  };
   /** A design colour fills the item, top, bottom and dupatta colours. */
   const applyDesignColour = (d, name) => {
     const row = designColour(d, name);
@@ -2179,6 +1786,7 @@ export default function ProductForm() {
     const first = d.variations.find((v) => v.top === selectedProduct.default_top && v.bottom === selectedProduct.default_bottom) || d.variations[0] || {};
     const colour = defaultDesignColour(d);
     setDesignChoice({ productId: selectedProduct.id, colour, fabric: first.fabric || "", dupatta: first.dupatta || "", extra: first.extra || "" });
+    setSelectedExtrasWithColors(startingExtras(d, first, extrasOnOffer({ product: selectedProduct, design: d, all: globalExtras, choice: first }), outfitColour(d, colour)));
     setDesignReady(false);
     if (first.top) setSelectedTop(first.top);
     if (first.bottom) setSelectedBottom(first.bottom);
@@ -2194,16 +1802,24 @@ export default function ProductForm() {
     if (hasDupatta(designChoice.dupatta)) return designChoice.dupatta;
     return (selectedDesign && designChoiceLists(selectedDesign).dupattas.find((d) => hasDupatta(d))) || "";
   };
-  const currentDesignChoice = () => ({
-    colour: designChoice.colour || selectedTopColor?.name || "",
-    fabric: designChoice.fabric,
-    top: selectedTop,
-    bottom: selectedBottom,
-    dupatta: designDupatta(),
-    extra: designChoice.extra,
-    size: selectedSize,
-  });
-  const designReadyHere = selectedDesign ? readyCount(selectedDesign, currentDesignChoice()) : 0;
+  const currentDesignChoice = () => {
+    const choice = {
+      colour: designChoice.colour || selectedTopColor?.name || "",
+      fabric: designChoice.fabric,
+      top: selectedTop,
+      bottom: selectedBottom,
+      dupatta: designDupatta(),
+      extra: "",
+      size: selectedSize,
+    };
+    return { ...choice, extra: combinationExtra(selectedDesign, choice, selectedExtrasWithColors, designReady) };
+  };
+  // Ready pieces already in this order are not free any more (a scanned one has left the count already).
+  const readyInOrder = (variationId, size, exceptId = null) => orderItems
+    .filter((it) => it._id !== exceptId && it.fulfilment === "ready" && !it.custom_piece_id && !it.stock_piece_code && it.variation_id === variationId && sameSize(it.size, size))
+    .reduce((n, it) => n + (Number(it.quantity) || 1), 0);
+  const designReadyHere = selectedDesign
+    ? Math.max(0, readyCount(selectedDesign, currentDesignChoice()) - readyInOrder(variationFor(selectedDesign, currentDesignChoice())?.id, selectedSize)) : 0;
   const designReadyLock = selectedDesign && !designColour(selectedDesign, designChoice.colour)
     ? "Ready pieces are only in the design's own colours" : null;
   const designReadyOn = !!selectedDesign && designReady && designReadyHere > 0 && !designReadyLock && selectedSize !== CUSTOM_SIZE;
@@ -2219,13 +1835,40 @@ export default function ProductForm() {
       ready: designReadyOn,
       sizeChart: sizeChartRow(selectedSize, isKidsProduct),
       measurements,
+      extras: selectedExtrasWithColors,
     })
     : null);
 
   // A ready piece that is no longer possible (size, garments or colour changed) becomes made to order.
   useEffect(() => {
-    if (designReady && !designReadyOn) setDesignReady(false);
-  }, [designReady, designReadyOn]);
+    // Not while the designs are still loading: a ready piece must not become
+    // made to order just because the SA came back to this page.
+    if (selectedDesign && designReady && !designReadyOn) setDesignReady(false);
+  }, [selectedDesign, designReady, designReadyOn]);
+
+  /** What is free of a design right now, read fresh, less the pieces already in this order. */
+  const stockNow = async (pid, lineId = null) => {
+    const { stock, pieces } = await loadDesignStockNow(pid);
+    setDesigns((prev) => (prev[pid] ? { ...prev, [pid]: { ...prev[pid], stock } } : prev));
+    const mine = new Set(readCustomHolds());
+    return {
+      productId: pid, lineId,
+      stock: stock.map((x) => ({ ...x, inventory: Number(x.inventory) - readyInOrder(x.variation_id, x.size, lineId) })).filter((x) => x.inventory > 0),
+      pieces: pieces.filter((x) => !mine.has(x.id) && !orderItems.some((it) => it.custom_piece_id === x.id)),
+    };
+  };
+  /** The stock window again: for the product being added, or for one already in the order. */
+  const openStock = async (pid, lineId = null) => {
+    if (stockBusy) return;
+    setStockBusy(true);
+    try {
+      const found = await stockNow(pid, lineId);
+      if (found.stock.length || found.pieces.length) setStockPopup(found);
+      else showPopup({ title: "Nothing in stock", message: "There are no other pieces of this product in stock right now. It can be made to order.", type: "info" });
+    } finally {
+      setStockBusy(false);
+    }
+  };
 
   // ── Release 40 (plan 14.4): "<design> in stock" ──
   // Read fresh each time a design is picked, so stock recorded in the Stock
@@ -2241,13 +1884,10 @@ export default function ProductForm() {
       const t = setTimeout(() => applyScannedStock(scanned), 0);
       return () => clearTimeout(t);
     }
+    if (restoredProductRef.current === pid) return; // came back with its choices: do not ask again
     let alive = true;
-    loadDesignStockNow(pid).then(({ stock, pieces }) => {
-      if (!alive) return;
-      setDesigns((prev) => (prev[pid] ? { ...prev, [pid]: { ...prev[pid], stock } } : prev));
-      const mine = new Set(readCustomHolds());
-      const free = pieces.filter((x) => !mine.has(x.id) && !orderItems.some((it) => it.custom_piece_id === x.id));
-      if (stock.length || free.length) setStockPopup({ productId: pid, stock, pieces: free });
+    stockNow(pid).then((found) => {
+      if (alive && (found.stock.length || found.pieces.length)) setStockPopup(found);
     });
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -2292,9 +1932,11 @@ export default function ProductForm() {
     if (choice.bottom) setSelectedBottom(choice.bottom);
     setIncludesDupatta(hasDupatta(choice.dupatta));
     if (colour) applyDesignColour(d, colour);
+    setSelectedExtrasWithColors(startingExtras(d, choice, extrasOnOffer({ product: d.product, design: d, all: globalExtras, choice }), outfitColour(d, colour), true));
     setSelectedSize(size);
   };
   const pickStandardStock = (group, size) => {
+    dropCustomPiece();
     applyStockChoice({ ...group.variation, colour: group.colour }, size);
     setDesignReady(true);
     setStockPopup(null);
@@ -2304,13 +1946,13 @@ export default function ProductForm() {
     try {
       const sp = JSON.parse(sessionStorage.getItem("currentSalesperson") || "{}");
       const held = await holdCustomPiece(piece.id, sp.name, piece);
+      dropCustomPiece(); // one chosen before goes back on sale
       writeCustomHolds([...readCustomHolds(), piece.id]);
       setCustomPiece({ ...piece, ...held });
       applyStockChoice(piece, piece.size);
       setDesignReady(false);
       setSelectedAdditionals([{ name: "", price: "" }]);
       setSelectedExtrasWithColors([]);
-      setSelectedExtra("");
       setQuantity(1);
       setStockPopup(null);
     } catch (e) {
@@ -2319,17 +1961,92 @@ export default function ProductForm() {
       setStockBusy(false);
     }
   };
+  const letGoOfPiece = (id) => {
+    releaseCustomPiece(id);
+    writeCustomHolds(readCustomHolds().filter((x) => x !== id));
+  };
   const dropCustomPiece = () => {
     if (!customPiece) return;
-    releaseCustomPiece(customPiece.id);
-    writeCustomHolds(readCustomHolds().filter((x) => x !== customPiece.id));
+    letGoOfPiece(customPiece.id);
     setCustomPiece(null);
   };
+
+  // The same three choices for a product already in the order.
+  const NOT_A_PIECE = { custom_piece_id: null, custom_piece_code: null, customised: null, piece_measurements: null, custom_piece_photo: null };
+  const lineColours = (d, colour, withDupatta) => {
+    const row = designColour(d, colour);
+    const named = findNamedColour(colour);
+    return {
+      color: named, design_colour: colour, design_colour_listed: !!row,
+      top_color: row?.top_color?.name ? row.top_color : named,
+      bottom_color: row?.bottom_color?.name ? row.bottom_color : named,
+      dupatta_color: withDupatta ? (row?.dupatta_color?.name || colour || null) : null,
+    };
+  };
+  const lineMeasurements = (line, top, bottom, size) => {
+    const kids = KIDS_SIZE_OPTIONS.includes(size);
+    const keys = [top, bottom].map((g) => g && CATEGORY_KEY_MAP[g]).filter(Boolean);
+    const chart = kids ? KIDS_SIZE_CHART : SIZE_CHART_US;
+    return measurementsForSize(line.measurements, chart[size], keys, kids ? KIDS_MEASUREMENT_FIELDS : measurementFields,
+      new Set([...SIZE_CHART_VALUE_SET, ...chartValueSet(KIDS_SIZE_CHART)]));
+  };
+  /** The line's extras for another ready combination: that combination's own, and the add-ons it had. */
+  const extrasOfStock = (line, v, colour) => {
+    const d = designs[line.design_id];
+    const isOwn = (x, name) => String(x?.name || "").trim().toLowerCase() === String(name || "").trim().toLowerCase();
+    const added = (line.extras || []).filter((x) => !isOwn(x, line.design_extra) && !isOwn(x, v.extra));
+    return { extras: [...startingExtras(d, v, extrasOnOffer({ product: d.product, design: d, all: globalExtras, choice: v }), outfitColour(d, colour), true), ...added] };
+  };
+  const lineToStandard = (line, group, size) => {
+    const v = group.variation;
+    const withDupatta = hasDupatta(v.dupatta);
+    const free = (stockPopup?.stock || []).filter((x) => x.variation_id === v.id && sameSize(x.size, size)).reduce((n, x) => n + x.inventory, 0);
+    const kids = KIDS_SIZE_OPTIONS.includes(size);
+    updateItem(line._id, {
+      ...NOT_A_PIECE, ...lineColours(designs[line.design_id], group.colour || line.design_colour || "", withDupatta),
+      fabric: v.fabric || null, top: v.top || "", bottom: v.bottom || "", design_extra: v.extra || "",
+      ...extrasOfStock(line, v, group.colour || line.design_colour || ""),
+      includes_dupatta: withDupatta, dupatta_type: withDupatta ? v.dupatta : null,
+      size, isKids: kids, category: kids ? "Kids" : "Women", quantity: Math.max(1, Math.min(line.quantity || 1, free)),
+      measurements: lineMeasurements(line, v.top, v.bottom, size), fulfilment: "ready",
+    });
+    if (line.custom_piece_id) letGoOfPiece(line.custom_piece_id);
+    setStockPopup(null);
+  };
+  const lineToCustomPiece = async (line, piece) => {
+    setStockBusy(true);
+    try {
+      const sp = JSON.parse(sessionStorage.getItem("currentSalesperson") || "{}");
+      const held = await holdCustomPiece(piece.id, sp.name, piece);
+      writeCustomHolds([...readCustomHolds(), piece.id]);
+      const d = designs[line.design_id];
+      const fields = customPieceLineFields({ ...piece, ...held }, d, advancePctFor(d.product, catalogueSettings, false));
+      updateItem(line._id, {
+        ...lineColours(d, piece.colour || "", fields.includes_dupatta),
+        image_url: designPhoto(d, piece), ...fields,
+        isKids: false, category: "Women", extras: [], additionals: [], quantity: 1,
+        measurements: lineMeasurements(line, piece.top, piece.bottom, piece.size),
+      });
+      if (line.custom_piece_id) letGoOfPiece(line.custom_piece_id);
+      setStockPopup(null);
+    } catch (e) {
+      showPopup({ title: "Piece not available", message: e.message, type: "warning" });
+    } finally {
+      setStockBusy(false);
+    }
+  };
+  const lineToMadeToOrder = (line) => {
+    updateItem(line._id, { ...NOT_A_PIECE, fulfilment: "make" });
+    if (line.custom_piece_id) letGoOfPiece(line.custom_piece_id);
+    setStockPopup(null);
+  };
+  /** A scanned piece is a garment in the SA's hand, so it is not swapped here. */
+  const canSeeStock = (line) => isDesignLine(line) && !!designs[line.design_id] && !line.stock_piece_code;
   /** A custom piece is sold as-is: nothing may be added or changed. */
   const customPieceProblem = () => {
     if (!activeCustomPiece) return null;
     if (selectedAdditionals.some((a) => a.name && a.name.trim())) return "A custom piece is sold as-is: remove the additional customisation.";
-    if (selectedExtrasWithColors.length || selectedExtra) return "A custom piece is sold as-is: remove the extras.";
+    if (selectedExtrasWithColors.length) return "A custom piece is sold as-is: remove the extras.";
     if (Number(quantity) !== 1) return "A custom piece is one piece: set the quantity to 1.";
     return null;
   };
@@ -2364,310 +2081,174 @@ export default function ProductForm() {
     if (!dl) return null;
     if (activeCustomPiece) return { ...dl, color: findNamedColour(activeCustomPiece.colour) };
     const colour = currentDesignChoice().colour;
-    return { ...dl, design_extra: designChoice.extra || null, color: designChoice.colour ? selectedColor : findNamedColour(colour) };
+    return { ...dl, design_extra: currentDesignChoice().extra || null, color: designChoice.colour ? selectedColor : findNamedColour(colour) };
   };
 
-  const handleAddProduct = async () => {
-    if (!selectedProduct) {
-      showPopup({
-        title: "Product Required",
-        message: "Please select a product before adding.",
-        type: "warning",
-      });
-      return;
+  /** Comms reservations: { title, message } when this product (or size) is reserved now. */
+  const commsReservation = async () => {
+    // Comms' own orders and stock orders are exempt.
+    if (isCommsOrder || isStockOrder) return null;
+    try {
+      const today = new Date().toISOString().slice(0, 10);
+      const reserved = async (column, id) => (await supabase.from("comms_inventory_blocks").select("end_date, purpose")
+        .eq(column, id).eq("status", "active").gte("end_date", today).limit(1)).data?.[0];
+      const until = (b) => `by the Comms team for "${b.purpose}" until ${new Date(b.end_date).toLocaleDateString("en-GB")}`;
+      const whole = await reserved("product_id", selectedProduct.id);
+      if (whole) return { title: "Product Reserved", message: `This product is reserved ${until(whole)}. Please pick a different product or contact Nazreen.` };
+      if (isSyncProduct) {
+        const variant = productVariants.find((v) => v.size === selectedSize && v.product_id === selectedProduct.id);
+        const one = variant && await reserved("variant_id", variant.id);
+        if (one) return { title: "Size Reserved", message: `Size ${selectedSize} of this product is reserved ${until(one)}. Pick a different size or contact Nazreen.` };
+      }
+    } catch (err) {
+      // A failed check never stops an order.
+      console.warn("Comms block check failed (non-blocking):", err);
     }
+    return null;
+  };
 
-    // A product whose `available_size` is empty used to add silently with
-    // size:"" — the warehouse PDF then hid the Size field entirely and the
-    // tailor got nothing (SAs were typing "XL size" into Notes instead).
-    // Refuse the add rather than write a sizeless line item; the Custom
-    // button below is always offered, so there is always a valid choice.
-    if (!selectedSize) {
-      showPopup({
-        title: "Size Required",
-        message: "Please select a size before adding this product.",
-        type: "warning",
-      });
-      return;
-    }
-
+  /**
+   * What stops the product in the form from going into the order, or null.
+   * Used by both "Add and choose another" and "Continue", so neither can let
+   * through something the other refuses.
+   */
+  const pendingProblem = async () => {
+    if (!selectedProduct) return { title: "Product Required", message: "Please select a product before adding." };
+    if (isNewDesign && !selectedDesign) return { title: "Product Not Loaded", message: "The details of this product could not be loaded. Please refresh the page. Your order is kept." };
+    // A line without a size reaches the tailor with nothing, so it is refused.
+    if (!selectedSize) return { title: "Size Required", message: "Please select a size for this product." };
     // Custom Men's Product: the garment(s) and the price are typed in.
     if (isCustomMens) {
-      if (!selectedTop.trim() && !selectedBottom.trim()) {
-        showPopup({
-          title: "Garment Required",
-          message: "Please type the Top and/or Bottom for this Custom Men's Product.",
-          type: "warning",
-        });
-        return;
-      }
-      if (!isPrivateSA && !(Number(customMensPrice) > 0)) {
-        showPopup({
-          title: "Price Required",
-          message: "Please enter the price for this Custom Men's Product.",
-          type: "warning",
-        });
-        return;
-      }
+      if (!selectedTop.trim() && !selectedBottom.trim()) return { title: "Garment Required", message: "Please type the Top and/or Bottom for this Custom Men's Product." };
+      if (!isPrivateSA && !(Number(customMensPrice) > 0)) return { title: "Price Required", message: "Please enter the price for this Custom Men's Product." };
     }
-
-    // Comms inventory block check — refuse to add a product that's currently
-    // reserved by Nazreen for a shoot/event. Comms-placed orders and stock
-    // orders are exempt: Nazreen shouldn't be blocked by her own reservations,
-    // and stock orders are internal warehouse moves.
-    if (!isCommsOrder && !isStockOrder) {
-      try {
-        const todayIso = new Date().toISOString().slice(0, 10);
-        // Product-level block (non-LXRTS or product-wide LXRTS block)
-        const { data: blocks } = await supabase
-          .from("comms_inventory_blocks")
-          .select("end_date, purpose")
-          .eq("product_id", selectedProduct.id)
-          .eq("status", "active")
-          .gte("end_date", todayIso)
-          .limit(1);
-        if (blocks && blocks.length > 0) {
-          const b = blocks[0];
-          showPopup({
-            title: "Product Reserved",
-            message: `This product is reserved by the Comms team for "${b.purpose}" until ${new Date(b.end_date).toLocaleDateString("en-GB")}. Please pick a different product or contact Nazreen.`,
-            type: "warning",
-            confirmText: "Ok",
-          });
-          return;
-        }
-        // Variant-level block (LXRTS — checks the specific size variant)
-        if (isSyncProduct && selectedSize) {
-          const { data: variants } = await supabase
-            .from("product_variants")
-            .select("id")
-            .eq("product_id", selectedProduct.id)
-            .eq("size", selectedSize)
-            .limit(1);
-          if (variants && variants.length > 0) {
-            const { data: vBlocks } = await supabase
-              .from("comms_inventory_blocks")
-              .select("end_date, purpose")
-              .eq("variant_id", variants[0].id)
-              .eq("status", "active")
-              .gte("end_date", todayIso)
-              .limit(1);
-            if (vBlocks && vBlocks.length > 0) {
-              const b = vBlocks[0];
-              showPopup({
-                title: "Size Reserved",
-                message: `Size ${selectedSize} of this product is reserved by Comms for "${b.purpose}" until ${new Date(b.end_date).toLocaleDateString("en-GB")}. Pick a different size or contact Nazreen.`,
-                type: "warning",
-                confirmText: "Ok",
-              });
-              return;
-            }
-          }
-        }
-      } catch (blockErr) {
-        // Don't block the order on a block-check failure — log and continue.
-        // Better to let the order through than to break placement because of
-        // a Supabase hiccup. If a legitimate block exists, it'll be caught on
-        // the next attempt.
-        console.warn("Comms block check failed (non-blocking):", blockErr);
-      }
-    }
-
-    // For sync products: validate inventory
     if (isSyncProduct) {
-      const availableQty = localInventory[selectedSize] || 0;
-      if (availableQty <= 0) {
-        showPopup({
-          title: "Out of Stock",
-          message: `Size ${selectedSize} is out of stock.`,
-          type: "warning",
-        });
-        return;
-      }
-      if (quantity > availableQty) {
-        showPopup({
-          title: "Insufficient Stock",
-          message: `Only ${availableQty} available for size ${selectedSize}.`,
-          type: "warning",
-        });
-        return;
-      }
+      const free = localInventory[selectedSize] || 0;
+      if (free <= 0) return { title: "Out of Stock", message: `Size ${selectedSize} is out of stock.` };
+      if (quantity > free) return { title: "Insufficient Stock", message: `Only ${free} available for size ${selectedSize}.` };
     }
-
-    // Validate delivery date for this product. Comms orders capture it once on
-    // CommsOrderForm (auto-stamped onto each item; field hidden here), so skip.
-    if (!isCommsOrder && !deliveryDate) {
-      showPopup({
-        title: "Delivery Date Required",
-        message: "Please select a delivery date for this product.",
-        type: "warning",
-      });
-      return;
+    // Comms orders set one delivery date on the Comms form.
+    if (!isCommsOrder && !deliveryDate) return { title: "Delivery Date Required", message: "Please select a delivery date for this product." };
+    if (!isCommsOrder && deliveryDate < dateIn(0)) return { title: "Delivery Date Has Passed", message: "Please select a new delivery date for this product." };
+    const noColour = extraWithoutColour(selectedExtrasWithColors);
+    if (noColour) return { title: "Colour Required", message: `Please choose a colour for the extra "${noColour.name.trim()}", or remove it.` };
+    if (orderItems.length > 0 && !!orderItems[0].is_gifting !== isGiftingOrder) {
+      return { title: "Cannot Mix Order Types", message: "Regular and Gifting items cannot be part of the same order. Please place them as separate orders." };
     }
-
-    // Capture pending extra if selected but not added
-    let finalExtras = [...selectedExtrasWithColors];
-    if (selectedExtra) {
-      // Check if extra has color
-      if (!selectedExtraColor.name) {
-        showPopup({
-          title: "Color Required",
-          message: "Please select a color for the extra before adding the product.",
-          type: "warning",
-        });
-        return;
-      }
-      const extraDetails = globalExtras.find((e) => e.name === selectedExtra);
-      finalExtras.push({
-        name: selectedExtra,
-        color: selectedExtraColor,
-        price: extraDetails?.price || 0,
-      });
-    }
-
-    // Gifting order restriction: prevent mixing Regular and Gifting items
-    if (orderItems.length > 0) {
-      const existingIsGifting = orderItems[0].is_gifting || false;
-      if (existingIsGifting !== isGiftingOrder) {
-        showPopup({
-          title: "Cannot Mix Order Types",
-          message: "Regular and Gifting items cannot be part of the same order. Please place them as separate orders.",
-          type: "warning",
-        });
-        return;
-      }
-    }
-
     const scanned = scannedPieceFields();
-    if (scanned.error) {
-      showPopup({ title: "Scanned piece", message: scanned.error, type: "warning" });
-      return;
-    }
-
-    if (customPieceProblem()) {
-      showPopup({ title: "Custom piece", message: customPieceProblem(), type: "warning" });
-      return;
-    }
-
+    if (scanned.error) return { title: "Scanned piece", message: scanned.error };
+    const piece = customPieceProblem();
+    if (piece) return { title: "Custom piece", message: piece };
     if (designReadyOn && quantity > designReadyHere) {
-      showPopup({ title: "Not enough ready pieces", message: `Only ${designReadyHere} ready piece(s) in size ${selectedSize}. Lower the quantity or choose Make to order.`, type: "warning" });
-      return;
+      return { title: "Not enough ready pieces", message: `Only ${designReadyHere} ready piece(s) in size ${selectedSize}. Lower the quantity or choose Make to order.` };
     }
+    return commsReservation();
+  };
 
-    const newProduct = {
-      ...scanned.fields,
-      _id: makeId(),
-      product_id: selectedProduct.id,
-      product_name: selectedProduct.name,
-      sku_id: selectedProduct.sku_id,
-      ...(isCustomMens ? { custom_price: Number(customMensPrice) || 0 } : {}),
-      color: selectedColor, // Now an object { name, hex }
-      top: selectedTop,
-      top_color: selectedTopColor, // Now an object { name, hex }
-      bottom: selectedBottom,
-      bottom_color: selectedBottomColor,
-      // Dupatta is tracked as its own warehouse component/barcode when present.
-      includes_dupatta: includesDupatta,
-      dupatta_color: includesDupatta ? (selectedDupattaColor || null) : null,
-      extras: finalExtras,
-      additionals: selectedAdditionals.filter(a => a.name && a.name.trim() !== ""),
-      size: selectedSize,
-      quantity: quantity,
-      price: getBasePrice(), // CHANGE #1: Use base price without extras
-      // Part of the price that takes no % discount (a "with dupatta / potli"
-      // design's dupatta or potli charge; client sheet, 26 Nov 2026). Per unit.
-      discount_exempt: Number(selectedProduct.discount_exempt_amount) || 0,
-      measurements: getRelevantMeasurements(),
-      image_url: selectedProduct.image_url || selectedProduct.image || null,
-      notes: comments, // Initialize notes as empty for new products
-      isKids: isKidsProduct,
-      category: isKidsProduct ? "Kids" : isMenProduct ? "Men" : "Women", // Store category string
-      is_gifting: isGiftingOrder,
-      // Custom piece flag — item-level so a mixed cart (custom + non-custom)
-      // can be represented honestly. Driven by the form's toggle, falls back
-      // to the product's flag (in case the toggle is off but the product
-      // somehow has is_custom_piece=true on it).
-      is_custom_piece: isCustomPieceMode || selectedProduct.is_custom_piece === true,
-      order_type: getOrderType(),
-      payment_order_type: getPaymentOrderType(),
-      delivery_date: deliveryDate, // Add delivery date per product
-      mode_of_delivery: modeOfDelivery, // Add delivery location per product
-      // Sync product metadata
-      sync_enabled: isSyncProduct,
-      shopify_product_id: selectedProduct.shopify_product_id || null,
-      // New-style design: built name, rule price, design fields (catalogue step 4).
-      ...(designFieldsForNewLine() || {}),
-    };
+  /** The product in the form as an order line. */
+  const buildLine = () => ({
+    ...scannedPieceFields().fields,
+    _id: makeId(),
+    product_id: selectedProduct.id,
+    product_name: selectedProduct.name,
+    sku_id: selectedProduct.sku_id,
+    ...(isCustomMens ? { custom_price: Number(customMensPrice) || 0 } : {}),
+    color: selectedColor, // { name, hex }, like every colour here
+    top: selectedTop,
+    top_color: selectedTopColor,
+    bottom: selectedBottom,
+    bottom_color: selectedBottomColor,
+    // Dupatta is tracked as its own warehouse component/barcode when present.
+    includes_dupatta: includesDupatta,
+    dupatta_color: includesDupatta ? (selectedDupattaColor || null) : null,
+    extras: selectedExtrasWithColors,
+    extras_per_piece: true, // an extra is charged for every piece
+    additionals: selectedAdditionals.filter((a) => a.name && a.name.trim() !== ""),
+    size: selectedSize,
+    quantity,
+    price: getBasePrice(), // without extras
+    // Part of the price that takes no % discount (a "with dupatta / potli"
+    // design's dupatta or potli charge; client sheet, 26 Nov 2026). Per unit.
+    discount_exempt: Number(selectedProduct.discount_exempt_amount) || 0,
+    measurements: getRelevantMeasurements(),
+    image_url: selectedProduct.image_url || selectedProduct.image || null,
+    notes: comments,
+    isKids: isKidsProduct,
+    category: isKidsProduct ? "Kids" : isMenProduct ? "Men" : "Women",
+    is_gifting: isGiftingOrder,
+    is_custom_piece: isOneOff,
+    order_type: getOrderType(),
+    payment_order_type: getPaymentOrderType(),
+    delivery_date: deliveryDate,
+    mode_of_delivery: modeOfDelivery,
+    sync_enabled: isSyncProduct,
+    shopify_product_id: selectedProduct.shopify_product_id || null,
+    // New-style design: built name, rule price, design fields (catalogue step 4).
+    ...(designFieldsForNewLine() || {}),
+  });
 
-    setOrderItems((prev) => [...prev, newProduct]);
-    if (scanned.fields.stock_piece_code) setScannedPiece(null); // the line now carries the piece
+  // One press at a time: a second tap while the first is checking does nothing.
+  const pressRef = useRef(false);
+  const [checking, setChecking] = useState(false);
+  // Right after Back or a refresh the product's design may still be loading:
+  // the press is remembered and carried out when it is there.
+  const isNewDesign = selectedProduct?.new_catalogue === true || selectedProduct?.is_design === true;
+  const waitForDesign = isNewDesign && !designsLoaded;
+  const [pressed, setPressed] = useState(null); // "add" | "save"
+  const once = async (job, name) => {
+    if (pressRef.current) return;
+    if (waitForDesign) { setPressed(name); return; }
+    pressRef.current = true;
+    setChecking(true);
+    try { await job(); } finally { pressRef.current = false; setChecking(false); }
+  };
 
-    // For sync products: decrease local inventory
-    if (isSyncProduct) {
-      setLocalInventory((prev) => ({
-        ...prev,
-        [selectedSize]: Math.max(0, (prev[selectedSize] || 0) - quantity),
-      }));
-    }
+  const handleAddProduct = () => once(async () => {
+    const problem = await pendingProblem();
+    if (problem) { showPopup({ ...problem, type: "warning" }); return; }
+    const line = buildLine();
+    justAddedRef.current = true;
+    setOrderItems((prev) => [...prev, line]);
+    if (line.stock_piece_code) setScannedPiece(null); // the line now carries the piece
 
-    // Reset inputs
+    // Clear the form for the next product. The delivery date stays: the next
+    // product usually has the same one, and it is in plain sight to change.
     setSelectedProduct(null);
     setCustomMensPrice("");
-    setSelectedColor({ name: "", hex: "" }); // Reset to initial object structure
+    setSelectedColor({ name: "", hex: "" });
     setSelectedTop("");
     setSelectedBottom("");
-    setSelectedTopColor({ name: "", hex: "" }); // Reset to initial object structure
-    setSelectedBottomColor({ name: "", hex: "" }); // Reset to initial object structure
-    setSelectedExtra("");
-    setSelectedExtraColor({ name: "", hex: "" }); // Reset to initial object structure
+    setSelectedTopColor({ name: "", hex: "" });
+    setSelectedBottomColor({ name: "", hex: "" });
     setSelectedExtrasWithColors([]);
-    setSelectedAdditionals([{ name: "", price: "" }]); // ✅ RESET ADDITIONALS to one empty row
-    setShowAdditionals(true);  // Keep additionals open
+    setSelectedAdditionals([{ name: "", price: "" }]);
+    setWorkOpen(false);
     setIncludesDupatta(false);
     setSelectedDupattaColor("");
     setDesignChoice({ productId: null, colour: "", fabric: "", dupatta: "", extra: "" });
     setDesignReady(false);
     setCustomPiece(null); // the line now carries it; the hold stays until the order is placed
-    setSelectedSize("S");
+    setSelectedSize("");
     setQuantity(1);
     setMeasurements({});
-    setDeliveryDate(""); // Reset delivery date for next product
     setComments("");
     setIsSyncProduct(false);
     setProductVariants([]);
     setLocalInventory({});
-  };
+  }, "add");
 
   // LIVE SUMMARY CALC
   // CHANGE #4: Calculate extras count for quantity
   const getExtrasCount = (items) => {
     return items.reduce((total, item) => {
-      return total + (item.extras?.length || 0);
+      return total + (item.extras?.length || 0) * extrasQty(item);
     }, 0);
   };
 
   const cartQuantity = orderItems.reduce((a, b) => a + b.quantity, 0) + getExtrasCount(orderItems);
-  const cartSubtotal = orderItems.reduce((a, b) => {
-    // Product price * quantity
-    let itemTotal = b.price * b.quantity;
-    // Add extras prices
-    if (b.extras && b.extras.length > 0) {
-      b.extras.forEach(extra => {
-        itemTotal += Number(extra.price || 0);
-      });
-    }
-    // Add additionals prices
-    // if (b.additionals && b.additionals.length > 0) {
-    //   b.additionals.forEach(additional => {
-    //     if (additional.name && additional.name.trim() !== "") {
-    //       itemTotal += Number(additional.price || 0);
-    //     }
-    //   });
-    // }
-    return a + itemTotal;
-  }, 0);
+  const cartSubtotal = orderItems.reduce((sum, it) => sum + lineTotal(it), 0);
 
-  const liveQuantity = quantity + selectedExtrasWithColors.length;
+  const liveQuantity = quantity + selectedExtrasWithColors.length * quantity;
 
   const isPrivateSA = (() => {
     try {
@@ -2748,12 +2329,7 @@ export default function ProductForm() {
     let price = getBasePrice();
 
     // ➕ ADD EXTRAS PRICE
-    selectedExtrasWithColors.forEach((extraItem) => {
-      const extraRow = globalExtras.find((e) => e.name === extraItem.name);
-      if (extraRow) {
-        price += Number(extraRow.price || 0);
-      }
-    });
+    selectedExtrasWithColors.forEach((extraItem) => { price += Number(extraItem.price || 0); });
 
     return Math.round(price);
   };
@@ -2841,7 +2417,7 @@ export default function ProductForm() {
 
   // LIVE (single product)
   // const livePrice = getLivePrice();
-  const liveSubtotalInclTax = getBasePrice() * quantity + selectedExtrasWithColors.reduce((sum, e) => sum + Number(e.price || 0), 0);
+  const liveSubtotalInclTax = lineTotal({ price: getBasePrice(), quantity, extras: selectedExtrasWithColors, extras_per_piece: true });
 
   // CART + LIVE inclusive subtotal — the summary counts what is already added
   // AND the product being filled in right now, so it moves as you type on the
@@ -2859,6 +2435,7 @@ export default function ProductForm() {
 
   // Final payable (already tax-inclusive)
   const totalOrder = inclusiveSubtotal;
+  totalRef.current = Math.round(totalOrder) || 0;
 
   //====================
 
@@ -2907,163 +2484,8 @@ export default function ProductForm() {
     event.target.value = "";
   };
 
-  // ==================== SAVE AS DRAFT ====================
-  const handleSaveAsDraft = async () => {
-    // Validate we have at least something to save
-    if (!selectedProduct && orderItems.length === 0) {
-      showPopup({
-        title: "Nothing to Save",
-        message: "Please add at least one product or select a product before saving as draft.",
-        type: "warning",
-      });
-      return;
-    }
-
-    setSaveDraftLoading(true);
-
-    try {
-      // Get current salesperson info from saved session
-      let salespersonName = "";
-      let salespersonEmail = "";
-      const savedSession = sessionStorage.getItem("associateSession");
-
-      if (savedSession) {
-        try {
-          const session = JSON.parse(savedSession);
-          salespersonEmail = session.user?.email || "";
-
-          // Get salesperson name
-          const { data: spData } = await supabase
-            .from("salesperson")
-            .select("saleperson, email")
-            .eq("email", session.user?.email)
-            .single();
-          if (spData) {
-            salespersonName = spData.saleperson;
-          }
-        } catch (e) {
-        }
-      }
-
-      // Fallback to current user if no saved session
-      if (!salespersonEmail) {
-        const { data: { user: authUser } } = await supabase.auth.getUser();
-        if (authUser?.email) {
-          salespersonEmail = authUser.email;
-        }
-      }
-
-      // Collect all form data (same as sessionStorage)
-      const formData = {
-        selectedProduct,
-        selectedColor,
-        selectedTop,
-        selectedBottom,
-        selectedTopColor,
-        selectedBottomColor,
-        selectedExtra,
-        selectedExtraColor,
-        selectedExtrasWithColors,
-        selectedAdditionals,
-        showAdditionals,
-        selectedSize,
-        quantity,
-        measurements,
-        orderItems,
-        deliveryDate,
-        deliveryNotes,
-        modeOfDelivery,
-        orderFlag,
-        comments,
-        attachments,
-        isKidsProduct,
-        isMenProduct,
-        customMensPrice,
-        isGiftingOrder,
-        urgentReason,
-        otherUrgentReason,
-        availableSizes,
-        tops,
-        bottoms,
-        showMeasurements,
-        activeCategory,
-        expandedRowIds,
-        expandedItemCategories,
-        isSyncProduct,
-        productVariants,
-        localInventory,
-      };
-
-      // Generate draft name from products
-      const productNames = orderItems.length > 0
-        ? orderItems.map(item => item.product_name).join(", ")
-        : selectedProduct?.name || "Untitled Draft";
-
-      const draftName = productNames.length > 50
-        ? productNames.substring(0, 47) + "..."
-        : productNames;
-
-      // If updating existing draft
-      if (currentDraftId) {
-        const { error } = await supabase
-          .from("draft_orders")
-          .update({
-            form_data: formData,
-            draft_name: draftName,
-            updated_at: new Date().toISOString(),
-          })
-          .eq("id", currentDraftId);
-
-        if (error) throw error;
-
-        showPopup({
-          title: "Draft Updated",
-          message: "Your draft order has been updated successfully!",
-          type: "success",
-        });
-      } else {
-        // Create new draft
-        const { error } = await supabase
-          .from("draft_orders")
-          .insert({
-            customer_id: user?.id,
-            salesperson_email: salespersonEmail,
-            salesperson_name: salespersonName,
-            draft_name: draftName,
-            form_data: formData,
-          });
-
-        if (error) throw error;
-
-        showPopup({
-          title: "Draft Saved",
-          message: "Your order has been saved as a draft. You can continue later from the customer's profile.",
-          type: "success",
-        });
-      }
-
-      // Clear form data and navigate back
-      sessionStorage.removeItem("screen4FormData");
-
-      // Navigate back to dashboard after short delay
-      setTimeout(() => {
-        handleLogout();
-      }, 1500);
-
-    } catch (err) {
-      console.error("Save draft error:", err);
-      showPopup({
-        title: "Save Failed",
-        message: "Failed to save draft: " + err.message,
-        type: "error",
-      });
-    } finally {
-      setSaveDraftLoading(false);
-    }
-  };
-
   // SAVE ORDER
-  const saveOrder = () => {
+  const saveOrder = () => once(async () => {
     // VALIDATION
     if (!modeOfDelivery) {
       showPopup({
@@ -3084,137 +2506,12 @@ export default function ProductForm() {
 
     let finalItems = [...orderItems];
 
-    // AUTO ADD LAST PRODUCT IF USER DIDN'T CLICK "ADD PRODUCT".
-    // Fires whenever a product is still pending in the form — NOT just when the
-    // cart is empty. Gating this on `orderItems.length === 0` silently dropped
-    // the pending product from `items` on any order that already had one, while
-    // the payable total (computed further down from finalItems) still counted
-    // it: the customer was billed for a garment production never received a
-    // barcode for.
+    // A product still in the form goes into the order too (never dropped, with
+    // or without other products: the total on screen already counts it).
     if (selectedProduct) {
-      // Validate delivery date for this product. Comms orders capture it once
-      // on CommsOrderForm (auto-stamped; field hidden here), so skip.
-      if (!isCommsOrder && !deliveryDate) {
-        showPopup({
-          title: "Delivery Date Required",
-          message: "Please select a delivery date for this product.",
-          type: "warning",
-        });
-        return;
-      }
-      // Same size guard as the manual "Add Product" path — this submit-time
-      // auto-add is the other way a sizeless line item reached the warehouse.
-      if (!selectedSize) {
-        showPopup({
-          title: "Size Required",
-          message: "Please select a size for this product before continuing.",
-          type: "warning",
-        });
-        return;
-      }
-
-      if (customPieceProblem()) {
-        showPopup({ title: "Custom piece", message: customPieceProblem(), type: "warning" });
-        return;
-      }
-
-      // Custom Men's Product: the garment(s) and the price are typed in.
-      if (isCustomMens) {
-        if (!selectedTop.trim() && !selectedBottom.trim()) {
-          showPopup({
-            title: "Garment Required",
-            message: "Please type the Top and/or Bottom for this Custom Men's Product.",
-            type: "warning",
-          });
-          return;
-        }
-        if (!isPrivateSA && !(Number(customMensPrice) > 0)) {
-          showPopup({
-            title: "Price Required",
-            message: "Please enter the price for this Custom Men's Product.",
-            type: "warning",
-          });
-          return;
-        }
-      }
-
-      // Capture pending extra if selected but not added
-      let finalExtras = [...selectedExtrasWithColors];
-      if (selectedExtra) {
-        // Check if extra has color
-        if (!selectedExtraColor.name) {
-          showPopup({
-            title: "Color Required",
-            message: "Please select a color for the extra before continuing.",
-            type: "warning",
-          });
-          return;
-        }
-        const extraDetails = globalExtras.find((e) => e.name === selectedExtra);
-        finalExtras.push({
-          name: selectedExtra,
-          color: selectedExtraColor,
-          price: extraDetails?.price || 0,
-        });
-      }
-
-      // Same mixing guard the manual "Add Product" path applies. Now that this
-      // block can run with a non-empty cart, a pending product could otherwise
-      // slip a Gifting item into a Regular order (or vice versa) at submit time.
-      if (orderItems.length > 0) {
-        const existingIsGifting = orderItems[0].is_gifting || false;
-        if (existingIsGifting !== isGiftingOrder) {
-          showPopup({
-            title: "Cannot Mix Order Types",
-            message: "Regular and Gifting items cannot be part of the same order. Please place them as separate orders.",
-            type: "warning",
-          });
-          return;
-        }
-      }
-      const scanned = scannedPieceFields();
-      if (scanned.error) {
-        showPopup({ title: "Scanned piece", message: scanned.error, type: "warning" });
-        return;
-      }
-      finalItems.push({
-        ...scanned.fields,
-        _id: makeId(), // Ensure a unique ID for the item
-        product_id: selectedProduct.id,
-        product_name: selectedProduct.name,
-        sku_id: selectedProduct.sku_id,
-        ...(isCustomMens ? { custom_price: Number(customMensPrice) || 0 } : {}),
-        color: selectedColor,
-        top: selectedTop,
-        top_color: selectedTopColor,
-        bottom: selectedBottom,
-        bottom_color: selectedBottomColor,
-        includes_dupatta: includesDupatta,
-        dupatta_color: includesDupatta ? (selectedDupattaColor || null) : null,
-        extras: finalExtras,
-        additionals: selectedAdditionals.filter(a => a.name && a.name.trim() !== ""),
-        size: selectedSize,
-        quantity,
-        price: getBasePrice(), // Use base price
-        discount_exempt: Number(selectedProduct.discount_exempt_amount) || 0, // no % discount on this part (per unit)
-        measurements: getRelevantMeasurements(),
-        image_url: selectedProduct.image_url || selectedProduct.image || null,
-        notes: comments, // Initialize notes as empty for auto-added products
-        isKids: isKidsProduct,
-        // `category` and `is_custom_piece` were missing here while the manual
-        // "Add Product" path set both — an auto-added item rendered with no
-        // category on the PDFs and lost its custom-piece flag.
-        category: isKidsProduct ? "Kids" : isMenProduct ? "Men" : "Women",
-        is_custom_piece: isCustomPieceMode || selectedProduct.is_custom_piece === true,
-        is_gifting: isGiftingOrder,
-        order_type: getOrderType(),
-        payment_order_type: getPaymentOrderType(),
-        delivery_date: deliveryDate, // Add delivery date per product
-        mode_of_delivery: modeOfDelivery, // Add delivery location per product
-        sync_enabled: isSyncProduct,
-        shopify_product_id: selectedProduct.shopify_product_id || null,
-        ...(designFieldsForNewLine() || {}),
-      });
+      const problem = await pendingProblem();
+      if (problem) { showPopup({ ...problem, type: "warning" }); return; }
+      finalItems.push(buildLine());
     }
 
     // NEW VALIDATION: Ensure at least one product is in the order
@@ -3240,6 +2537,12 @@ export default function ProductForm() {
           : `${itemsWithoutDeliveryDate.length} product(s) are missing delivery dates. Please expand and add delivery dates.`,
         type: "warning",
       });
+      return;
+    }
+
+    const lateLine = !isCommsOrder && finalItems.find((item) => item.delivery_date < dateIn(0));
+    if (lateLine) {
+      showPopup({ title: "Delivery Date Has Passed", message: `The delivery date of "${lateLine.product_name}" has passed. Open Edit in the order summary and choose a new one.`, type: "warning" });
       return;
     }
 
@@ -3390,20 +2693,20 @@ export default function ProductForm() {
     if (isStockOrder) targetRoute = "/orderDetail";
     else if (isCommsOrder) targetRoute = "/comms-review-order";
     else targetRoute = "/confirmDetail";
+    orderStep.finish(targetRoute === "/confirmDetail" ? 2 : 3); // stock and Comms orders have no payment page
     navigate(targetRoute, {
       state: {
         orderPayload,
-        draftId: currentDraftId, // Pass draft ID to delete after order placement
+        draftId: currentDraftId(), // removed once the order is placed
       }
     });
-  };
-
-  // Exit the order flow: discard the customer order-placing session, restore
-  // the associate's login session, and return to the dashboard. Shared with
-  // the OTP / customer-details back buttons so every exit behaves identically.
-  const handleLogout = async () => {
-    await restoreAssociateSession(navigate);
-  };
+  }, "save");
+  useEffect(() => {
+    if (!pressed || waitForDesign) return;
+    setPressed(null);
+    if (pressed === "add") handleAddProduct(); else saveOrder();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pressed, waitForDesign]);
 
   const toOptions = (arr = []) =>
     arr.map((x) => ({ label: String(x), value: x }));
@@ -3413,19 +2716,6 @@ export default function ProductForm() {
       value: c.name, // ← Returns just the name string
       hex: c.hex,
     }));
-  // const toExtraOptions = (extras = []) =>
-  //   extras.map((e) => ({
-  //     label: `${e.name} (₹${formatIndianNumber(e.price)})`,
-  //     value: { name: e.name, hex: e.hex },
-  //     price: e.price, // Also store price in the option object
-  //   }));
-  const toExtraOptions = (extras = []) =>
-    extras.map((e) => ({
-      label: `${e.name} (₹${formatIndianNumber(e.price)})`,
-      value: e.name,           // ✅ STRING ONLY
-      price: e.price,
-    }));
-
   // const categoryKey = CATEGORY_KEY_MAP[activeCategory];
   // Get product's available tops/bottoms for edit mode
   const getProductOptions = (productId) => {
@@ -3449,1397 +2739,579 @@ export default function ProductForm() {
     return localInventory[selectedSize] || 0;
   };
 
+  // ==================== SCREEN (Release 46) ====================
+  // Everything below is layout. Prices, stock, checks and the order itself
+  // come from the functions above.
+
+  // After a product is added the form goes back to the product search.
+  const pickerRef = useRef(null);
+  useEffect(() => {
+    if (!justAddedRef.current || !orderItems.length) return;
+    justAddedRef.current = false;
+    pickerRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [orderItems.length]);
+
+  const colourNamed = (n) => colors.find((c) => c.name === n) || { name: "", hex: "" };
+  const closePreview = useCallback(() => setPreviewOpen(false), []);
+  const garmentsLocked = isSyncProduct || designReadyOn || !!activeCustomPiece;
+  const choiceLists = designFieldsOn ? designChoiceLists(selectedDesign) : { dupattas: [], fabrics: [] };
+  const typedPrice = isCustomMens && !isPrivateSA;
+
+  const pickAudience = (v) => {
+    setIsKidsProduct(v === "kids");
+    setIsMenProduct(v === "men");
+    // Men lists only the Custom Men's Product and Women / Kids never do: drop
+    // a picked product that no longer belongs.
+    if (selectedProduct && (v === "men") !== isCustomMensProduct(selectedProduct)) setSelectedProduct(null);
+  };
+  const pickGifting = (v) => {
+    const next = v === "gifting";
+    if (orderItems.length > 0 && !!orderItems[0].is_gifting !== next) {
+      showPopup({
+        title: "Cannot Mix Order Types",
+        message: `This order already has ${next ? "Regular" : "Gifting"} products. Remove them first or place a separate order.`,
+        type: "warning",
+      });
+      return;
+    }
+    setIsGiftingOrder(next);
+  };
+  const pickProduct = (val) => {
+    const next = products.find((p) => String(p.id) === String(val)) || null;
+    if (next && mixesKinds(next)) { showPopup(mixMessage(next)); return; }
+    // Custom Men's Product starts blank: garments and price are typed in.
+    if (isCustomMensProduct(next) && !isCustomMensProduct(selectedProduct)) {
+      setSelectedTop("");
+      setSelectedBottom("");
+      setSelectedTopColor({ name: "", hex: "" });
+      setSelectedBottomColor({ name: "", hex: "" });
+      setCustomMensPrice("");
+    }
+    if (scannedPiece && next?.id !== scannedPiece.productId) dropScannedPiece();
+    setSelectedProduct(next);
+  };
+  const productOptionList = products
+    .filter((p) => isProductVisibleForStore(p, saStore))
+    .filter((p) => (isMenProduct ? isCustomMensProduct(p) : !isCustomMensProduct(p)))
+    .map((p) => ({
+      label: p.name,
+      value: p.id,
+      search: p.sku_id || "",
+      image: p.image_url || "",
+      note: p.sync_enabled ? "Ready stock (LXRTS)" : p.is_custom_piece ? (Number(p.inventory) > 0 ? "One-off piece" : "One-off piece, none in stock") : "",
+      meta: isPrivateSA || !Number(p.base_price) ? "" : `₹${formatIndianNumber(p.base_price)}`,
+      badge: p.new_catalogue ? "NEW" : designs[p.id]?.product.is_draft ? "DRAFT" : null,
+    }));
+
+  const measureKey = getCategoryKeyFromDisplayName(activeCategory) || activeCategory;
+  const measureCount = countMeasurements(measurements);
+  const copyFirstMeasurements = () => {
+    const first = orderItems[0];
+    const has = first?.measurements && Object.keys(first.measurements).length > 0;
+    if (has) setMeasurements(first.measurements);
+    showPopup(has
+      ? { title: "Measurements Copied", message: `Measurements copied from "${first.product_name}"`, type: "success" }
+      : { title: "No Measurements", message: "The first product has no measurements to copy.", type: "info" });
+  };
+  // A private SA prices the product through the customisation rows, so they stay open.
+  const namedWork = selectedAdditionals.filter((a) => a.name?.trim());
+  const workShown = isPrivateSA || workOpen;
+  const toggleWork = () => {
+    const opening = !workShown;
+    setWorkOpen(opening);
+    if (opening && selectedAdditionals.length === 0) setSelectedAdditionals([{ name: "", price: "" }]);
+  };
+  const dateChoices = [
+    { label: "1 week", value: dateIn(7) }, { label: "2 weeks", value: dateIn(14) }, { label: "3 weeks", value: dateIn(21) },
+  ];
+  const missing = !selectedProduct ? [] : [
+    isCustomMens && !selectedTop.trim() && !selectedBottom.trim() && "top or bottom",
+    typedPrice && !(Number(customMensPrice) > 0) && "price",
+    !selectedSize && "size",
+    extraWithoutColour(selectedExtrasWithColors) && "colour of an extra",
+    !isCommsOrder && !deliveryDate && "delivery date",
+  ].filter(Boolean);
+  const started = !!selectedProduct || orderItems.length > 0;
+  // The photo follows the chosen combination and colour; the main photo when there is none.
+  const photo = activeCustomPiece?.photo_url || (selectedDesign && designPhoto(selectedDesign, currentDesignChoice())) || selectedProduct?.image_url || null;
+  const oldPriceLines = resumedDraft && designsLoaded && catalogueSettings && products.length
+    ? orderItems.filter((it) => lineTotal(pricedToday(it)) !== lineTotal(it)) : [];
+  const useTodaysPrices = () => { setOrderItems((prev) => prev.map(pricedToday)); setResumedDraft(null); };
+  // A scanned piece is that one garment: its size and quantity are fixed.
+  const oneScanned = !!scannedPiece && scannedPiece.productId === selectedProduct?.id;
+
+  // "₹4,000 more for ₹2,200 off": only where codes can be used at all.
+  const showOffers = canDraft && !isPrivateSA && started;
+  const pendingExempt = selectedProduct && showOffers ? discountExempt([{
+    price: getBasePrice(), quantity, extras: selectedExtrasWithColors, extras_per_piece: true,
+    discount_exempt: selectedDesign ? currentDesignLine()?.discount_exempt : selectedProduct.discount_exempt_amount,
+  }]) : 0;
+  const offers = showOffers ? spendOffers(totalOrder - discountExempt(orderItems) - pendingExempt) : { best: null, next: null };
+  // A hint only when it is within reach (a quarter of what is in the order).
+  const nextOffer = offers.next && offers.next.short <= totalOrder / 4 ? offers.next : null;
+
+  const draftNote = !canDraft || !started ? "" : autoDraft.status === "failed" ? "Draft not saved yet, trying again"
+    : autoDraft.status === "saving" ? "Saving draft" : autoDraft.status === "saved" ? "Draft saved" : "";
+
   return (
-    <div className="screen4-bg pf-page">
+    <div className="of">
       {/* Popup Component */}
       {PopupComponent}
-      {exchangeCtx && (
-        <div data-testid="exchange-banner" style={{ border: "1px solid #d5b85a", background: "#fbf6e6", borderRadius: 8, padding: "10px 12px", margin: "10px 16px" }}>
-          <b>Exchange for {exchangeCtx.originalNo}</b> · {exchangeCtx.clientName}<br />
-          Giving back: {exchangeCtx.itemsText} · ₹{formatIndianNumber(exchangeCtx.returnedValue)} is taken off this order.
-          Choose the new product below.
-        </div>
+      {scanBoxOpen && <ScanLabelWindow onCode={handlePieceScan} onClose={closeScanBox} busy={scanBusy} problem={scanIssue} />}
+      {leaveDialog}
+      {previewOpen && (
+        <OrderPreview
+          customer={customerInfo?.name?.split(" ")[0]}
+          items={[...orderItems, ...(selectedProduct ? [buildLine()] : [])]}
+          hexFor={(n) => colourNamed(n).hex}
+          showPrices={!isStockOrder}
+          details={[
+            { label: "Order type", value: isGiftingOrder ? "Gift" : "" },
+            { label: "Priority", value: orderFlag === "Urgent" ? "Urgent" : "" },
+          ]}
+          totals={[{ label: "Total, taxes included", value: `₹${formatIndianNumber(Math.round(totalOrder))}`, total: true }]}
+          onClose={closePreview}
+          onConfirm={saveOrder}
+        />
       )}
-      {scanBoxOpen && (
-        <div className="pf-scan-overlay" onClick={closeScanBox}>
-          <form className="pf-scan-box" onClick={(e) => e.stopPropagation()}
-            onSubmit={(e) => { e.preventDefault(); handlePieceScan(scanText); }}>
-            <h3>Scan a piece label</h3>
-            {cameraOn ? (
-              <CameraScanner onDetected={onCameraCode} />
-            ) : (
-              <button type="button" className="pf-scan-camera-btn" onClick={() => setCameraOn(true)} disabled={scanBusy}>
-                {scanBusy ? "Checking\u2026" : "Scan with camera"}
-              </button>
-            )}
-            <p>{cameraOn ? "Camera not working? Type the code under the barcode:" : "Or use the scanner gun, or type the code under the barcode:"}</p>
-            <input autoFocus={!cameraOn} className="input-line" value={scanText} placeholder="e.g. NAS-RED-ST-L-001"
-              onChange={(e) => setScanText(e.target.value.toUpperCase())} aria-label="Label code" />
-            <div className="pf-scan-actions">
-              <button type="button" onClick={closeScanBox}>Cancel</button>
-              <button type="submit" className="primary" disabled={!scanText.trim() || scanBusy}>{scanBusy ? "Checking\u2026" : "Find piece"}</button>
+      <FlowTop title={isStockOrder ? "Stock Order" : isCommsOrder ? "Comms Order" : "New Order"}
+        step={isStockOrder || isCommsOrder ? undefined : 3} onBack={askLeave} onLogo={askLeave} />
+
+      <div className="of-body">
+        {/* Across both columns, so the product and summary cards start level. */}
+        <div className="of-head">
+          <CustomerStrip info={customerInfo} />
+          {oldPriceLines.length > 0 && (
+            <div className="of-note" role="status">
+              <span><b>Prices have changed since this draft was saved</b><br />
+                {oldPriceLines.map((it) => `${it.product_name}: ₹${formatIndianNumber(lineTotal(it))}, now ₹${formatIndianNumber(lineTotal(pricedToday(it)))}`).join(" · ")}</span>
+              <button type="button" className="of-btn is-strong" onClick={useTodaysPrices}>Use today's prices</button>
             </div>
-          </form>
-        </div>
-      )}
-
-      {/* HEADER */}
-      <header className="pf-header">
-        <img src={Logo} alt="logo" className="pf-header-logo" onClick={handleLogout} />
-        <h1 className="pf-header-title">Order Form</h1>
-      </header>
-
-      <div className="screen4-card">
-        <div className="screen4-layout">
-          {/*left side */}
-          <div className="screen4-form">
-            <h4 className="product-title">Product</h4>
-
-            {/* Category Dropdowns Row */}
-            <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px', flexWrap: 'wrap' }}>
-
-              {/* Category Dropdown - Women/Men/Kids */}
-              <div className="category-dropdown-container">
-                <select
-                  className="category-select"
-                  value={isKidsProduct ? "kids" : isMenProduct ? "men" : "women"}
-                  onChange={(e) => {
-                    const v = e.target.value;
-                    setIsKidsProduct(v === "kids");
-                    setIsMenProduct(v === "men");
-                    // Men lists only the Custom Men's Product and Women / Kids
-                    // never do: drop a picked product that no longer belongs.
-                    if (selectedProduct && (v === "men") !== isCustomMensProduct(selectedProduct)) {
-                      setSelectedProduct(null);
-                    }
-                  }}
-                  disabled={isSyncProduct || isCustomPieceMode}
-                >
-                  <option value="women">Women</option>
-                  <option value="men">Men</option>
-                  <option value="kids">Kids</option>
-                </select>
-                {isSyncProduct && <span className="sync-badge">LXRTS</span>}
-                {isCustomPieceMode && !isSyncProduct && (
-                  <span className="sync-badge">NON-STD SKU</span>
-                )}
-              </div>
-
-              {/* Gifting Order Dropdown */}
-              <div className="category-dropdown-container" style={{ marginLeft: '10px' }}>
-                <select
-                  className="category-select"
-                  value={isGiftingOrder ? "gifting" : "regular"}
-                  onChange={(e) => {
-                    const newVal = e.target.value === "gifting";
-                    // Prevent switching if cart already has items of the other type
-                    if (orderItems.length > 0) {
-                      const existingIsGifting = orderItems[0].is_gifting || false;
-                      if (existingIsGifting !== newVal) {
-                        showPopup({
-                          title: "Cannot Mix Order Types",
-                          message: "Cart already has " + (existingIsGifting ? "Gifting" : "Regular") + " items. Clear the cart first or place a separate order.",
-                          type: "warning",
-                        });
-                        return;
-                      }
-                    }
-                    setIsGiftingOrder(newVal);
-                  }}
-                >
-                  <option value="regular">Regular Order</option>
-                  <option value="gifting">Gifting Order</option>
-                </select>
-                {isGiftingOrder && <span className="sync-badge" style={{ background: '#e91e63', color: '#fff' }}>GIFT</span>}
-              </div>
-
-              {/* Custom Piece Mode toggle — independent of Gifting. When ON,
-                  the product list filters to is_custom_piece=true products,
-                  Women/Kids is locked to Women, and each item gets is_custom_piece. */}
-              <div className="category-dropdown-container" style={{ marginLeft: '10px' }}>
-                <select
-                  className="category-select"
-                  value={isCustomPieceMode ? "custom" : "standard"}
-                  onChange={(e) => {
-                    const newVal = e.target.value === "custom";
-                    // Switching mode mid-cart is confusing — block it if items already added.
-                    if (orderItems.length > 0) {
-                      const existingIsCustom = !!orderItems[0].is_custom_piece;
-                      if (existingIsCustom !== newVal) {
-                        showPopup({
-                          title: "Cannot Mix Modes",
-                          message: "Cart already has " + (existingIsCustom ? "Non-standard SKU" : "Standard") + " items. Clear the cart first or place a separate order.",
-                          type: "warning",
-                        });
-                        return;
-                      }
-                    }
-                    setIsCustomPieceMode(newVal);
-                    // Clear the currently selected product since the list will change
-                    setSelectedProduct(null);
-                  }}
-                  disabled={isSyncProduct}
-                >
-                  <option value="standard">Standard Product</option>
-                  <option value="custom">Non-standard SKU</option>
-                </select>
-                {isCustomPieceMode && <span className="sync-badge">NON-STD SKU</span>}
-              </div>
-            </div> {/* End of dropdowns row */}
-
-            {/* Product Image - Inline for tablet/mobile */}
-            {selectedProduct?.image_url && (
-              <div className="screen4-image-inline">
-                <img src={selectedProduct.image_url} alt={selectedProduct.name} />
-              </div>
-            )}
-
-            {/* ADDED PRODUCTS INSIDE CARD */}
-            {orderItems.length > 0 && (
-              <div className="added-products-box added-products-top">
-                {orderItems.map((item, i) => {
-                  const expanded = !!expandedRowIds[item._id];
-                  const itemActiveCategory = expandedItemCategories[item._id] || "Kurta/Choga/Kaftan";
-                  // const itemCategoryKey = CATEGORY_KEY_MAP[itemActiveCategory];
-                  const productOptions = getProductOptions(item.product_id);
-                  const itemIsKids = item.isKids || false;
-                  const itemSizes = itemIsKids ? KIDS_SIZE_OPTIONS : productOptions.sizes;
-
-                  return (
-                    <div className="added-product-row" key={item._id}>
-                      <span className="product-info">
-                        {i + 1}. {item.product_name} | {getItemCategory(item)} | Size: {item.size} | Qty: {formatIndianNumber(item.quantity)} | ₹{formatIndianNumber(item.price)} | Delivery: {item.delivery_date ? formatDate(item.delivery_date) : "Not set"}
-                      </span>
-
-                      <div className="product-buttons">
-                        <button
-                          className="expand"
-                          onClick={() => toggleExpand(item._id)}
-                          title={expanded ? "Collapse" : "Expand to edit"}
-                        >
-                          {expanded ? "−" : "✚"}
-                        </button>
-                        <button
-                          className="delete"
-                          onClick={() => handleDelete(item._id)}
-                          title="Remove"
-                        >
-                          🗑
-                        </button>
-                      </div>
-
-                      {/* FULL EDITABLE FORM */}
-                      {expanded && (
-                        <div className="expand-panel full-edit">
-                          {/* New-style design: colour, fabric, dupatta (catalogue step 4) */}
-                          {isDesignLine(item) && (
-                            item.custom_piece_id
-                              ? <div style={{ fontSize: 12, color: "#e65100" }}>Custom piece {item.custom_piece_code}: sold as-is. {item.customised}</div>
-                              : <DesignLineEditor design={designs[item.design_id]} item={item} onChange={(patch) => onDesignLineChange(item, patch)} />
-                          )}
-
-                          {/* ROW 1: Top, Top Color, Bottom, Bottom Color */}
-                          <div className="row">
-                            <div className="field">
-                              <label>Top</label>
-                              {isCustomMensProduct(item) ? (
-                                <input
-                                  type="text"
-                                  className="input-line"
-                                  value={item.top || ""}
-                                  onChange={(e) => updateItem(item._id, { top: e.target.value })}
-                                  placeholder="Top"
-                                />
-                              ) : (
-                              <SearchableSelect
-                                options={toOptions(productOptions.tops)}
-                                value={item.top || ""}
-                                onChange={(val) => updateItem(item._id, { top: val })}
-                                placeholder="Select Top"
-                                disabled={item.fulfilment === "ready"}
-                              />
-                              )}
-                            </div>
-
-                            {item.top && (
-                              <div className="field">
-                                <label>Top Color</label>
-                                <SearchableSelect
-                                  options={toColorOptions(colors)}
-                                  value={item.top_color?.name || ""}
-                                  onChange={(colorName) => {
-                                    const colorObj = colors.find(c => c.name === colorName) || { name: "", hex: "" };
-                                    updateItem(item._id, { top_color: colorObj });
-                                  }}
-                                  placeholder="Select Top Color"
-                                />
-                              </div>
-                            )}
-
-                            <div className="field">
-                              <label>Bottom</label>
-                              {isCustomMensProduct(item) ? (
-                                <input
-                                  type="text"
-                                  className="input-line"
-                                  value={item.bottom || ""}
-                                  onChange={(e) => updateItem(item._id, { bottom: e.target.value })}
-                                  placeholder="Bottom"
-                                />
-                              ) : (
-                              <SearchableSelect
-                                options={toOptions(productOptions.bottoms)}
-                                value={item.bottom || ""}
-                                onChange={(val) => updateItem(item._id, { bottom: val })}
-                                placeholder="Select Bottom"
-                                disabled={item.fulfilment === "ready"}
-                              />
-                              )}
-                            </div>
-
-                            {item.bottom && (
-                              <div className="field">
-                                <label>Bottom Color</label>
-                                <SearchableSelect
-                                  options={toColorOptions(colors)}
-                                  value={item.bottom_color?.name || ""}
-                                  onChange={(colorName) => {
-                                    const colorObj = colors.find(c => c.name === colorName) || { name: "", hex: "" };
-                                    updateItem(item._id, { bottom_color: colorObj });
-                                  }}
-                                  placeholder="Select Bottom Color"
-                                />
-                              </div>
-                            )}
-                          </div>
-
-                          {/* ROW 2: Extras Section */}
-                          <div className="row">
-                            <div className="field extras-field">
-                              <label>Extras</label>
-                              {item.extras && item.extras.length > 0 ? (
-                                <div className="extras-list">
-                                  {item.extras.map((extraItem, idx) => (
-                                    <div key={idx} className="added-extra-item-edit">
-                                      <span className="extra-name">{extraItem.name}</span>
-                                      <SearchableSelect
-                                        options={toColorOptions(colors)}
-                                        value={extraItem.color?.name || ""}
-                                        onChange={(colorName) => {
-                                          const colorObj = colors.find(c => c.name === colorName) || { name: "", hex: "" };
-                                          const newExtras = [...item.extras];
-                                          newExtras[idx].color = colorObj;
-                                          updateItem(item._id, { extras: newExtras });
-                                        }}
-                                        placeholder="Color"
-                                      />
-                                      <span className="extra-price">
-                                        ₹{formatIndianNumber(extraItem.price)}
-                                      </span>
-                                      <button
-                                        className="remove-extra-btn"
-                                        onClick={() => {
-                                          const newExtras = item.extras.filter((_, i) => i !== idx);
-                                          updateItem(item._id, { extras: newExtras });
-                                        }}
-                                      >
-                                        ×
-                                      </button>
-                                    </div>
-                                  ))}
-                                </div>
-                              ) : (
-                                <p className="muted">No extras added</p>
-                              )}
-
-                              {/* Add Extras button - opens popup */}
-                              <button
-                                className="add-extra-btn"
-                                style={{
-                                  background: "#d5b85a",
-                                  border: "none",
-                                  color: "white",
-                                  borderRadius: "3px",
-                                  cursor: "pointer",
-                                  padding: "6px 14px",
-                                  fontSize: "13px",
-                                  marginTop: "8px",
-                                }}
-                                onClick={() => {
-                                  setEditExtrasModalItemId(item._id);
-                                  setEditExtraSelected("");
-                                  setEditExtraSelectedColor({ name: "", hex: "" });
-                                }}
-                              >
-                                + Add Extras
-                              </button>
-                            </div>
-                          </div>
-
-                          {/* ROW: Additionals Section */}
-                          <div className="row">
-                            <div className="field additionals-field">
-                              <label>Additionals</label>
-                              {item.additionals && item.additionals.length > 0 ? (
-                                <div className="additionals-list">
-                                  {item.additionals.map((additional, idx) => (
-                                    <div key={idx} className="additional-row-edit">
-                                      <input
-                                        type="text"
-                                        className="input-line additional-name"
-                                        placeholder="Item name"
-                                        value={additional.name}
-                                        onChange={(e) => {
-                                          const newAdditionals = [...item.additionals];
-                                          newAdditionals[idx].name = e.target.value;
-                                          updateItem(item._id, { additionals: newAdditionals });
-                                        }}
-                                      />
-                                      <input
-                                        type="number"
-                                        className="input-line additional-price"
-                                        placeholder="Price"
-                                        min={0}
-                                        value={additional.price}
-                                        onChange={(e) => {
-                                          const newAdditionals = [...item.additionals];
-                                          newAdditionals[idx].price = Number(e.target.value) || 0;
-                                          updateItem(item._id, { additionals: newAdditionals });
-                                        }}
-                                      />
-                                      <button
-                                        className="remove-additional-btn"
-                                        onClick={() => {
-                                          const newAdditionals = item.additionals.filter((_, i) => i !== idx);
-                                          updateItem(item._id, { additionals: newAdditionals });
-                                        }}
-                                      >
-                                        ×
-                                      </button>
-                                    </div>
-                                  ))}
-                                </div>
-                              ) : (
-                                <p className="muted">No additionals added</p>
-                              )}
-
-                              <button
-                                className="add-additional-btn"
-                                onClick={() => {
-                                  const newAdditionals = [...(item.additionals || []), { name: "", price: 0 }];
-                                  updateItem(item._id, { additionals: newAdditionals });
-                                }}
-                              >
-                                + Add Additional
-                              </button>
-                            </div>
-                          </div>
-
-                          {/* ROW 3: Size Selection */}
-                          <div className="size-box edit-size-box">
-                            <span className="size-label">Size:</span>
-                            <div className="sizes">
-                              {itemSizes.length > 0 ? (
-                                <>
-                                  {itemSizes.map((s, idx) => (
-                                    <button
-                                      key={idx}
-                                      className={item.size === s ? "size-btn active" : "size-btn"}
-                                      onClick={() => selectSizeForItem(item, s)}
-                                    >
-                                      {s}
-                                    </button>
-                                  ))}
-                                  {/* CUSTOM — clears chart-derived measurements on
-                                      this item so they can be entered manually. */}
-                                  {!item.sync_enabled && (
-                                    <button
-                                      className={item.size === CUSTOM_SIZE ? "size-btn active" : "size-btn"}
-                                      onClick={() => selectCustomSizeForItem(item)}
-                                    >
-                                      {CUSTOM_SIZE}
-                                    </button>
-                                  )}
-                                </>
-                              ) : item.sync_enabled ? (
-                                <span style={{ opacity: 0.6 }}>No sizes available</span>
-                              ) : (
-                                /* No configured sizes — Custom is the only way
-                                   to give the warehouse a size. See handleAddProduct. */
-                                <button
-                                  className={item.size === CUSTOM_SIZE ? "size-btn active" : "size-btn"}
-                                  onClick={() => selectCustomSizeForItem(item)}
-                                >
-                                  {CUSTOM_SIZE}
-                                </button>
-                              )}
-                            </div>
-                          </div>
-
-                          {/* ROW 4: Custom Measurements */}
-                          <div className="measure-container edit-measure-container">
-                            <div className="measure-menu">
-                              {(() => {
-                                const categoryKeys = new Set();
-
-                                // Always include Height
-                                categoryKeys.add("Height");
-
-                                if (item.top && CATEGORY_KEY_MAP[item.top]) {
-                                  categoryKeys.add(CATEGORY_KEY_MAP[item.top]);
-                                }
-                                if (item.bottom && CATEGORY_KEY_MAP[item.bottom]) {
-                                  categoryKeys.add(CATEGORY_KEY_MAP[item.bottom]);
-                                }
-
-                                const displayNames = categoryKeys.size > 1
-                                  ? Array.from(categoryKeys).map(key => CATEGORY_DISPLAY_NAMES[key])
-                                  : ALL_MEASUREMENT_CATEGORIES;
-
-                                return displayNames.map((displayName) => {
-                                  const categoryKey = getCategoryKeyFromDisplayName(displayName);
-                                  const itemCategoryKey = getCategoryKeyFromDisplayName(itemActiveCategory) || itemActiveCategory;
-
-                                  return (
-                                    <div
-                                      key={displayName}
-                                      className={
-                                        categoryKey === itemCategoryKey || displayName === itemActiveCategory
-                                          ? "measure-item active break-words"
-                                          : "measure-item break-words"
-                                      }
-                                      onClick={() =>
-                                        setExpandedItemCategories((prev) => ({
-                                          ...prev,
-                                          [item._id]: displayName,
-                                        }))
-                                      }
-                                    >
-                                      {displayName}
-                                    </div>
-                                  );
-                                });
-                              })()}
-                            </div>
-
-                            <div className="measure-fields">
-                              <h3 className="measure-title">Custom Body Measurements (in)</h3>
-                              <div className="measure-grid">
-                                {(() => {
-                                  const itemCategoryKey = getCategoryKeyFromDisplayName(itemActiveCategory) || itemActiveCategory;
-                                  const fields = itemIsKids
-                                    ? KIDS_MEASUREMENT_FIELDS[itemCategoryKey] || []
-                                    : measurementFields[itemCategoryKey] || [];
-
-                                  return fields.map((field) => {
-                                    const currentSizeChart = itemIsKids ? KIDS_SIZE_CHART : SIZE_CHART_US;
-                                    const sizeData = currentSizeChart[item.size] || {};
-                                    const autoFilledFields = ["Bust", "Waist", "Hip", "Length"];
-                                    const isAutoField = autoFilledFields.includes(field);
-                                    const sizeChartValue = sizeData[field];
-                                    const currentValue = item.measurements?.[itemCategoryKey]?.[field];
-
-                                    const isEdited = isAutoField &&
-                                      currentValue !== undefined &&
-                                      currentValue !== "" &&
-                                      sizeChartValue !== undefined &&
-                                      Number(currentValue) !== Number(sizeChartValue);
-
-                                    const isAutoFilled = isAutoField && !isEdited && currentValue !== undefined && currentValue !== "";
-
-                                    // Check if auto-populated value changed by more than 2 inches
-                                    const hasLargeDeviation = isAutoField &&
-                                      sizeChartValue !== undefined &&
-                                      currentValue !== undefined &&
-                                      currentValue !== "" &&
-                                      Math.abs(Number(currentValue) - Number(sizeChartValue)) > 2;
-
-                                    return (
-                                      <div className="measure-field" key={field}>
-                                        <label>{field}</label>
-                                        <div className="measure-input-wrapper">
-                                          <input
-                                            type="number"
-                                            className={`input-line ${isAutoFilled ? "auto-filled" : "manual-input"} ${hasLargeDeviation ? "large-deviation" : ""}`}
-                                            value={currentValue || ""}
-                                            onChange={(e) =>
-                                              updateItemMeasurement(
-                                                item._id,
-                                                itemCategoryKey,
-                                                field,
-                                                e.target.value
-                                              )
-                                            }
-                                          />
-                                          {hasLargeDeviation && (
-                                            <span className="deviation-warning" title={`Changed by more than 2" from size chart (${sizeChartValue}")`}>
-                                              ⚠️
-                                            </span>
-                                          )}
-                                        </div>
-                                      </div>
-                                    );
-                                  });
-                                })()}
-                              </div>
-                            </div>
-                          </div>
-
-                          {/* ROW 5: Quantity, Price, Delivery Date */}
-                          <div className="row">
-                            <div className="qty-field">
-                              <label>Qty</label>
-                              <div className="qty-controls">
-                                <button
-                                  onClick={() =>
-                                    updateItem(item._id, {
-                                      quantity: Math.max(1, (item.quantity || 1) - 1),
-                                    })
-                                  }
-                                >
-                                  −
-                                </button>
-                                <span>{item.quantity || 1}</span>
-                                <button
-                                  onClick={() =>
-                                    updateItem(item._id, {
-                                      quantity: (item.quantity || 1) + 1,
-                                    })
-                                  }
-                                >
-                                  +
-                                </button>
-                              </div>
-                            </div>
-
-                            <div className="field" style={{ maxWidth: 200 }}>
-                              <label>Price (₹)</label>
-                              <span className="input-line" style={{
-                                display: 'flex',
-                                alignItems: 'center',
-                                cursor: 'not-allowed'
-                              }}>
-                                {formatIndianNumber(item.price ?? 0)}
-                              </span>
-                            </div>
-
-                            {/* Per-item Delivery Date — hidden for comms orders,
-                                which set a single delivery date on the Comms
-                                order form (auto-stamped onto each item). */}
-                            {!isCommsOrder && (
-                            <div className="field" style={{ maxWidth: 200 }}>
-                              {/* <label>Delivery Date*</label> */}
-                              <input
-                                type="date"
-                                className="input-line"
-                                value={item.delivery_date || ""}
-                                min={new Date().toISOString().split("T")[0]}
-                                onChange={(e) =>
-                                  updateItem(item._id, {
-                                    delivery_date: e.target.value,
-                                  })
-                                }
-                              />
-                            </div>
-                            )}
-
-                            <div className="field" style={{ maxWidth: 200 }}>
-                              {/* <label>Delivery Location</label> */}
-                              <SearchableSelect
-                                options={DELIVERY_OPTIONS}
-                                value={item.mode_of_delivery || modeOfDelivery || ""}
-                                onChange={(val) =>
-                                  updateItem(item._id, {
-                                    mode_of_delivery: val,
-                                  })
-                                }
-                                placeholder="Delivery Location"
-                              />
-                            </div>
-                          </div>
-
-                          {/* ROW 6: Notes */}
-                          <div className="row">
-                            <div className="field full-width-field">
-                              {/* <label>Notes:</label> */}
-                              <textarea
-                                className="input-line"
-                                placeholder="Add notes for this product item..."
-                                value={item.notes || ""}
-                                onChange={(e) =>
-                                  updateItem(item._id, { notes: e.target.value })
-                                }
-                                rows={2}
-                              />
-                            </div>
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-
-            {/* PRODUCT ROW */}
-            <div className="row">
-              {/* PRODUCT SELECT */}
-              <div className="flex items-center gap-2 pt-2 min-h-10 flex-1" style={{ borderBottom: "2px solid #D5B85A", margin: 0 }}>
-                <SearchableSelect
-                  options={products
-                    .filter((p) => isCustomPieceMode ? p.is_custom_piece === true : !p.is_custom_piece)
-                    .filter((p) => isProductVisibleForStore(p, saStore))
-                    .filter((p) => isMenProduct ? isCustomMensProduct(p) : !isCustomMensProduct(p))
-                    .map((p) => ({
-                      label: p.name,
-                      value: p.id,
-                      // Release 38: the new catalogue is marked while the old one is still live.
-                      badge: p.new_catalogue ? "NEW" : designs[p.id] ? (designs[p.id].product.is_draft ? "DRAFT" : "DESIGN") : null,
-                    }))}
-                  value={selectedProduct?.id || ""}
-                  onChange={(val) => {
-                    const next = products.find((p) => String(p.id) === String(val)) || null;
-                    // Custom Men's Product starts blank: garments and price are typed in.
-                    if (isCustomMensProduct(next) && !isCustomMensProduct(selectedProduct)) {
-                      setSelectedTop("");
-                      setSelectedBottom("");
-                      setSelectedTopColor({ name: "", hex: "" });
-                      setSelectedBottomColor({ name: "", hex: "" });
-                      setCustomMensPrice("");
-                    }
-                    if (scannedPiece && next?.id !== scannedPiece.productId) dropScannedPiece();
-                    setSelectedProduct(next);
-                  }}
-                  placeholder="Select Product"
-                  className="product-select"
-                />
-
-                {/* CHANGE #1: Price Display - Show base price without extras */}
-                {selectedProduct && isCustomMens && !isPrivateSA && (
-                  <p className="product-price">
-                    Price ₹:{" "}
-                    <input
-                      type="number"
-                      min="1"
-                      className="input-line"
-                      style={{ width: 130 }}
-                      placeholder="Amount"
-                      value={customMensPrice}
-                      onChange={(e) => setCustomMensPrice(e.target.value)}
-                    />
-                  </p>
-                )}
-                {selectedProduct && !(isCustomMens && !isPrivateSA) && (
-                  <p className="product-price">
-                    {selectedProduct.new_catalogue && <span className="pf-opt-badge" style={{ marginLeft: 0, marginRight: 8 }}>NEW</span>}
-                    Price:{" "}
-                    <strong>₹{formatIndianNumber(getBasePrice())}</strong>
-                    {isSyncProduct && selectedSize && localInventory[selectedSize] !== undefined && (
-                      <span className="inventory-badge">
-                        {" "}| Stock: {localInventory[selectedSize]}
-                      </span>
-                    )}
-                  </p>
-                )}
-                {syncLoading && <p className="sync-loading">Loading inventory...</p>}
-                {scanAllowed && (
-                  <button type="button" className="pf-scan-btn" onClick={openScanBox} disabled={scanBusy}
-                    title="Scan a piece label with the scanner gun, or type its code">
-                    {scanBusy ? "Checking…" : "Scan label"}
-                  </button>
-                )}
-              </div>
-              {scannedPiece && (
-                <div className="pf-scan-chip" role="status">
-                  <span>
-                    Scanned <b>{scannedPiece.code}</b> {"·"} {scannedPiece.colour} {"·"} {scannedPiece.size}
-                    {scannedPiece.kind === "mto"
-                      ? " · made-to-order sample (nothing held)"
-                      : scannedPiece.dryRun
-                        ? " · test copy: not really held"
-                        : ` · held for you until ${scannedPiece.heldUntil ? new Date(scannedPiece.heldUntil).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" }) : "—"} (kept while this order is open)`}
-                  </span>
-                  <button type="button" onClick={() => dropScannedPiece()}>Remove scan</button>
-                </div>
-              )}
-
-              {/* COLOR */}
-              {/* <div className="field" >
-                <SearchableSelect
-                  options={toColorOptions(colors)}
-                  value={selectedColor.name} // Display name, but onChange gets object
-                  onChange={(colorObj) => setSelectedColor(colorObj)}
-                  placeholder="Select Color"
-                />
-              </div> */}
-
-              {/* QUANTITY */}
-              <div className="qty-field">
-                <label>Qty</label>
-                <div className="qty-controls">
-                  <button onClick={() => setQuantity((q) => Math.max(1, q - 1))}>
-                    −
-                  </button>
-                  <span>{quantity}</span>
-                  <button
-                    onClick={() => setQuantity((q) => Math.min(getMaxQuantity(), q + 1))}
-                    disabled={isSyncProduct && quantity >= getMaxQuantity()}
-                  >
-                    +
-                  </button>
-                </div>
-                {isSyncProduct && <span className="qty-max">Max: {getMaxQuantity()}</span>}
-              </div>
-            </div>
-
-            {/* NEW-STYLE DESIGN: colour, fabric, dupatta, ready or make (catalogue step 4) */}
-            {selectedDesign && activeCustomPiece && (
-              <div data-testid="custom-piece-banner" style={{ border: "1px solid #e65100", background: "#fff8f0", borderRadius: 8, padding: "10px 12px", margin: "10px 0" }}>
-                <div style={{ fontWeight: 600 }}>
-                  Custom piece {activeCustomPiece.code} · Size {activeCustomPiece.size} · ₹{Math.round(Number(activeCustomPiece.price) || 0).toLocaleString("en-IN")}
-                </div>
-                <div style={{ fontSize: 13 }}>{pieceChoiceText(activeCustomPiece)}</div>
-                <div style={{ fontSize: 13 }}><b>Customised:</b> {activeCustomPiece.customised}</div>
-                {measurementsText(activeCustomPiece.measurements) && <div style={{ fontSize: 13 }}>Measurements: {measurementsText(activeCustomPiece.measurements)}</div>}
-                <div style={{ fontSize: 12, color: "#e65100", marginTop: 4 }}>
-                  Held for this order. Sold as-is: Custom ({currentDesignLine()?.advance_pct}% advance, not returnable). Nothing can be changed.
-                </div>
-                <button type="button" className="oh-modal-btn cancel" style={{ marginTop: 6 }} onClick={dropCustomPiece}>Release this piece</button>
-              </div>
-            )}
-            {stockPopup && selectedDesign && stockPopup.productId === selectedProduct?.id && (
-              <DesignStockPopup
-                design={selectedDesign}
-                stock={stockPopup.stock}
-                pieces={stockPopup.pieces}
-                busy={stockBusy}
-                advanceCustom={advancePctFor(selectedDesign.product, catalogueSettings, false)}
-                locationName={(id) => stockLocations.find((l) => l.id === id)?.name || ""}
-                onPickStandard={pickStandardStock}
-                onPickCustom={pickCustomPiece}
-                onMakeToOrder={() => { setStockPopup(null); setDesignReady(false); }}
-              />
-            )}
-
-            {/* TOP / BOTTOM / EXTRA */}
-            <div className="row">
-              <div className="field">
-                {isCustomMens ? (
-                  <input
-                    type="text"
-                    className="input-line"
-                    placeholder="Top (type, e.g. Sherwani)"
-                    value={selectedTop}
-                    onChange={(e) => setSelectedTop(e.target.value)}
-                    onBlur={(e) => setSelectedTop(e.target.value.trim())}
-                  />
-                ) : (
-                <SearchableSelect
-                  options={toOptions(tops)}
-                  value={selectedTop}
-                  onChange={setSelectedTop}
-                  placeholder="Select Top"
-                  disabled={isSyncProduct || designReadyOn || !!activeCustomPiece}
-                />
-                )}
-              </div>
-
-              {selectedTop && (
-                <div className="field">
-                  {/* <label>Top Color</label> */}
-                  <SearchableSelect
-                    options={designFieldsOn ? designColourOptions(selectedDesign, colors) : toColorOptions(colors)}
-                    value={selectedTopColor.name} // Display name, but onChange gets object
-                    onChange={(colorName) => {
-                      if (designFieldsOn) { onDesignTopColour(colorName); return; }
-                      const colorObj = colors.find(c => c.name === colorName) || { name: "", hex: "" };
-                      setSelectedTopColor(colorObj);
-                    }}
-                    placeholder="Select Top Color"
-                    disabled={isSyncProduct || designReadyOn || !!activeCustomPiece}
-                  />
-                </div>
-              )}
-
-              <div className="field">
-                {isCustomMens ? (
-                  <input
-                    type="text"
-                    className="input-line"
-                    placeholder="Bottom (type, e.g. Churidar)"
-                    value={selectedBottom}
-                    onChange={(e) => setSelectedBottom(e.target.value)}
-                    onBlur={(e) => setSelectedBottom(e.target.value.trim())}
-                  />
-                ) : (
-                <SearchableSelect
-                  options={toOptions(bottoms)}
-                  value={selectedBottom}
-                  onChange={setSelectedBottom}
-                  placeholder="Select Bottom"
-                  disabled={isSyncProduct || designReadyOn || !!activeCustomPiece}
-                />
-                )}
-              </div>
-              {selectedBottom && (
-                <div className="field">
-                  {/* <label>Bottom Color</label> */}
-                  <SearchableSelect
-                    options={toColorOptions(colors)}
-                    value={selectedBottomColor.name} // Display name, but onChange gets object
-                    onChange={(colorName) => {
-                      const colorObj = colors.find(c => c.name === colorName) || { name: "", hex: "" };
-                      setSelectedBottomColor(colorObj);
-                    }}
-                    placeholder="Select Bottom Color"
-                    disabled={isSyncProduct || designReadyOn || !!activeCustomPiece}
-                  />
-                </div>
-              )}
-
-              <div className="">
-                <button
-                  className="add-extra-btn"
-                  style={{
-                    background: "#d5b85a",
-                    border: "none",
-                    color: "white",
-                    borderRadius: "3px",
-                    cursor: "pointer",
-                    padding: "8px 16px",
-                    fontSize: "13px",
-                  }}
-                  onClick={() => setShowExtrasModal(true)}
-                >
-                  + Add Extras
-                </button>
-              </div>
-            </div>
-
-            {/* Display selected extras */}
-            {selectedExtrasWithColors.map((extra, index) => (
-              <div key={index} className="selected-extra-item">
-                <span>
-                  {extra.name} (₹{formatIndianNumber(extra.price)})
-                  {extra.color?.name && ` (${extra.color.name})`}
-                </span>
-                <button onClick={() => handleRemoveExtra(index)}>x</button>
-              </div>
-            ))}
-
-
-            {/* TOP / BOTTOM COLORS */}
-
-            {/* DUPATTA — driven by the product's has_dupatta flag (no manual
-                toggle). When the product includes a dupatta, it is tracked as
-                its own piece and the SA picks its colour (pre-filled from the
-                product's default_dupatta_color). */}
-            {/* A design's dupatta (with its price) and fabric, in the normal fields. */}
-            {designFieldsOn && (designChoiceLists(selectedDesign).dupattas.length > 0 || designChoiceLists(selectedDesign).fabrics.length > 1) && (
-              <div className="row" data-testid="design-fields">
-                {designChoiceLists(selectedDesign).dupattas.length > 0 && (
-                  <div className="field" style={{ maxWidth: 300 }}>
-                    <SearchableSelect
-                      options={designDupattaOptions(selectedDesign, currentDesignChoice())}
-                      value={designDupatta()}
-                      onChange={(v) => onDesignChange({ dupatta: v || NO_DUPATTA })}
-                      placeholder="Dupatta"
-                      disabled={designReadyOn}
-                    />
-                  </div>
-                )}
-                {designChoiceLists(selectedDesign).fabrics.length > 1 && (
-                  <div className="field" style={{ maxWidth: 300 }}>
-                    <SearchableSelect
-                      options={designChoiceLists(selectedDesign).fabrics}
-                      value={designChoice.fabric || ""}
-                      onChange={(v) => onDesignChange({ fabric: v })}
-                      placeholder="Fabric"
-                      disabled={designReadyOn}
-                    />
-                  </div>
-                )}
-              </div>
-            )}
-
-            {includesDupatta && (
-              <div className="dupatta-box" style={{ margin: "10px 0" }}>
-                <span style={{ fontSize: "14px", fontWeight: 600 }}>
-                  Dupatta included — tracked as a separate piece with its own barcode
-                </span>
-                <div className="field" style={{ marginTop: 8 }}>
-                  <SearchableSelect
-                    options={toOptions(dupattaColors)}
-                    value={selectedDupattaColor}
-                    onChange={setSelectedDupattaColor}
-                    placeholder="Select Dupatta Color"
-                  />
-                </div>
-              </div>
-            )}
-
-            {/* SIZE */}
-
-            <div className="size-box">
-              <span className="size-label">Size:</span>
-
-              <div className="sizes">
-                {syncLoading ? (
-                  <span style={{ opacity: 0.6 }}>Loading sizes...</span>
-                ) : Array.isArray(availableSizes) && availableSizes.length > 0 ? (
-                  <>
-                    {availableSizes.map((s, i) => (
-                      <button
-                        key={i}
-                        className={selectedSize === s ? "size-btn active" : "size-btn"}
-                        disabled={!!activeCustomPiece}
-                        onClick={() => {
-                          setSelectedSize(s);
-                          if (isSyncProduct) setQuantity(1);
-                        }}
-                      >
-                        {s}
-                        {isSyncProduct && localInventory[s] !== undefined && (
-                          <span className="size-inventory">({localInventory[s]})</span>
-                        )}
-                      </button>
-                    ))}
-                    {/* CUSTOM size — no size-chart auto-fill. Selecting it clears
-                        any chart-derived measurements so the user enters their
-                        own. Not offered for sync (LXRTS) products, which sell
-                        fixed Shopify variant sizes. */}
-                    {!isSyncProduct && (
-                      <button
-                        className={selectedSize === CUSTOM_SIZE ? "size-btn active" : "size-btn"}
-                        disabled={!!activeCustomPiece}
-                        onClick={() => selectCustomSize()}
-                      >
-                        {CUSTOM_SIZE}
-                      </button>
-                    )}
-                  </>
-                ) : isSyncProduct ? (
-                  <span style={{ opacity: 0.6 }}>No sizes in stock</span>
-                ) : (
-                  /* Product has no `available_size` configured. Still offer
-                     Custom — otherwise there is no way to set a size at all
-                     and the line item would go to the warehouse sizeless. */
-                  <button
-                    className={selectedSize === CUSTOM_SIZE ? "size-btn active" : "size-btn"}
-                    disabled={!!activeCustomPiece}
-                    onClick={() => selectCustomSize()}
-                  >
-                    {CUSTOM_SIZE}
-                  </button>
-                )}
-              </div>
-            </div>
-            {designFieldsOn && (
-              <DesignSummary
-                ready={designReadyOn}
-                readyHere={designReadyLock ? 0 : designReadyHere}
-                line={currentDesignLine()}
-                lockReason={designReadyLock || (selectedSize === CUSTOM_SIZE ? "A ready piece has a standard size" : null)}
-                onReady={(r) => setDesignReady(!!r)}
-              />
-            )}
-
-            {/* MEASUREMENTS */}
-            <div className="measure-bar">
-              <span>Custom Body Measurements </span>
-              <button
-                className="plus-btn"
-                onClick={() => setShowMeasurements(!showMeasurements)}
-              >
-                {showMeasurements ? "−" : "+"}
-              </button>
-            </div>
-
-            {showMeasurements && (
-              <div className="measure-container">
-                <div className="measure-menu">
-                  {getRelevantMeasurementCategories().map((displayName) => {
-                    const categoryKey = getCategoryKeyFromDisplayName(displayName);
-                    return (
-                      <div
-                        key={displayName}
-                        className={
-                          getCategoryKeyFromDisplayName(activeCategory) === categoryKey ||
-                            activeCategory === displayName
-                            ? "measure-item active break-words"
-                            : "measure-item break-words"
-                        }
-                        onClick={() => setActiveCategory(displayName)}
-                      >
-                        {displayName}
-                      </div>
-                    );
-                  })}
-                </div>
-
-                <div className="measure-fields">
-                  <div className="measure-header">
-                    <h3 className="measure-title">Custom Body Measurements (in)</h3>
-                    <div style={{ display: "flex", gap: "10px" }}>
-                      <button
-                        className="auto-populate-btn"
-                        onClick={handleAutoPopulate}
-                        disabled={!hasAutoPopulateData()}
-                        title={hasAutoPopulateData() ? "Auto-fill from saved profile or size chart" : "No saved data available"}
-                      >
-                        Auto Populate
-                      </button>
-                      {orderItems.length > 0 && (
-                        <button
-                          className="auto-populate-btn"
-                          style={{ background: "#1565c0" }}
-                          onClick={() => {
-                            const firstItem = orderItems[0];
-                            if (firstItem?.measurements && Object.keys(firstItem.measurements).length > 0) {
-                              setMeasurements(firstItem.measurements);
-                              showPopup({
-                                title: "Measurements Copied",
-                                message: `Measurements copied from "${firstItem.product_name}"`,
-                                type: "success",
-                              });
-                            } else {
-                              showPopup({
-                                title: "No Measurements",
-                                message: "First product has no measurements to copy.",
-                                type: "info",
-                              });
-                            }
-                          }}
-                          title="Copy measurements from first product"
-                        >
-                          Same as Before
-                        </button>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="measure-grid">
-                    {(() => {
-                      const categoryKey = getCategoryKeyFromDisplayName(activeCategory) || activeCategory;
-                      const fields = isKidsProduct
-                        ? KIDS_MEASUREMENT_FIELDS[categoryKey] || []
-                        : measurementFields[categoryKey] || [];
-
-                      return fields.map((field) => {
-                        const currentSizeChart = isKidsProduct ? KIDS_SIZE_CHART : SIZE_CHART_US;
-                        const sizeData = currentSizeChart[selectedSize] || {};
-                        const autoFilledFields = ["Bust", "Waist", "Hip", "Length"];
-                        const isAutoField = autoFilledFields.includes(field);
-                        const sizeChartValue = sizeData[field];
-                        const currentValue = measurements[categoryKey]?.[field];
-
-                        const isEdited = isAutoField &&
-                          currentValue !== undefined &&
-                          currentValue !== "" &&
-                          sizeChartValue !== undefined &&
-                          Number(currentValue) !== Number(sizeChartValue);
-
-                        const isAutoFilled = isAutoField && !isEdited && currentValue !== undefined && currentValue !== "";
-
-                        // Check if auto-populated value changed by more than 2 inches
-                        const hasLargeDeviation = isAutoField &&
-                          sizeChartValue !== undefined &&
-                          currentValue !== undefined &&
-                          currentValue !== "" &&
-                          Math.abs(Number(currentValue) - Number(sizeChartValue)) > 2;
-
-                        return (
-                          <div className="measure-field" key={field}>
-                            <label>{field}</label>
-                            <div className="measure-input-wrapper">
-                              <input
-                                type="number"
-                                className={`input-line ${isAutoFilled ? "auto-filled" : "manual-input"} ${hasLargeDeviation ? "large-deviation" : ""}`}
-                                value={currentValue || ""}
-                                onChange={(e) => {
-                                  const val = e.target.value;
-                                  setMeasurements((prev) => ({
-                                    ...prev,
-                                    [categoryKey]: {
-                                      ...(prev[categoryKey] || {}),
-                                      [field]: val,
-                                    },
-                                  }));
-                                }}
-                              />
-                              {hasLargeDeviation && (
-                                <span className="deviation-warning" title={`Changed by more than 2" from size chart (${sizeChartValue}")`}>
-                                  ⚠️
-                                </span>
-                              )}
-                            </div>
-                          </div>
-                        );
-                      });
-                    })()}
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* ADDITIONALS */}
-            <>
-              <div className="measure-bar">
-                <span>Additional Customization</span>
-                <button
-                  className="plus-btn"
-                  onClick={() => {
-                    const opening = !showAdditionals;
-                    setShowAdditionals(opening);
-                    // Auto-add one empty row when expanding if list is empty
-                    if (opening && selectedAdditionals.length === 0) {
-                      setSelectedAdditionals([{ name: "", price: "" }]);
-                    }
-                  }}
-                >
-                  {showAdditionals ? "−" : "+"}
-                </button>
-              </div>
-
-              {showAdditionals && (
-                <div className="additionals-container">
-                  <div className="additionals-list">
-                    {selectedAdditionals.map((item, index) => (
-                      <div key={index} className="additional-row">
-                        <input
-                          type="text"
-                          className="input-line additional-name"
-                          placeholder="Item name"
-                          value={item.name}
-                          onChange={(e) => {
-                            const newAdditionals = [...selectedAdditionals];
-                            newAdditionals[index].name = e.target.value;
-                            setSelectedAdditionals(newAdditionals);
-                          }}
-                        />
-                        <input
-                          type="number"
-                          className="input-line additional-price"
-                          placeholder="Price"
-                          min={0}
-                          value={item.price}
-                          onChange={(e) => {
-                            const newAdditionals = [...selectedAdditionals];
-                            newAdditionals[index].price = Number(e.target.value) || 0;
-                            setSelectedAdditionals(newAdditionals);
-                          }}
-                        />
-                        <button
-                          className="remove-additional-btn"
-                          onClick={() => {
-                            setSelectedAdditionals((prev) =>
-                              prev.filter((_, i) => i !== index)
-                            );
-                          }}
-                        >
-                          ×
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-
-                  <button
-                    className="add-additional-btn"
-                    onClick={() => {
-                      setSelectedAdditionals((prev) => [
-                        ...prev,
-                        { name: "", price: "" },
-                      ]);
-                    }}
-                  >
-                    + Add More
-                  </button>
-                </div>
-              )}
-            </>
-
-            {/* ORDER DETAILS */}
-            {/* Every field carries a label and a .field-control wrapper so the
-                labels, the controls and the gold underlines all line up across
-                both rows, regardless of whether the control is an input, a
-                SearchableSelect or the file-upload button. */}
-            <div className="row form-row-3">
-              {/* Delivery Date — hidden for comms orders, which capture a single
-                  delivery date on the Comms order form (it's the one stored on
-                  the order and is auto-applied to each item). Avoids asking the
-                  SA for the same date twice. */}
-              {!isCommsOrder && (
-              <div className="field">
-                <label>Delivery Date*</label>
-                <div className="field-control">
-                  <input
-                    type="date"
-                    className={`input-line ${deliveryDate ? "date-filled" : "date-empty"}`}
-                    value={deliveryDate}
-                    min={new Date().toISOString().split("T")[0]}
-                    onChange={(e) => setDeliveryDate(e.target.value)}
-                  />
-                </div>
-              </div>
-              )}
-
-              <div className="field">
-                <label>Mode of Delivery</label>
-                <div className="field-control">
-                  <SearchableSelect
-                    options={DELIVERY_OPTIONS}
-                    value={modeOfDelivery}
-                    onChange={setModeOfDelivery}
-                    placeholder="Mode of Delivery"
-                  />
-                </div>
-              </div>
-
-              {/* STOCK ONLY — assign a Production Head regardless of the channel
-                  this order is raised in. Optional: left blank, the order behaves
-                  exactly as before (channel decides). Picking one ADDS the order
-                  to that head's dashboard without removing it from the SA's, the
-                  warehouse's or the PM's. See utils/stockProductionHead.js. */}
-              {isStockOrder && (
-                <div className="field">
-                  <label>Production Head</label>
-                  <div className="field-control">
-                    <SearchableSelect
-                      options={STOCK_HEAD_OPTIONS.map((h) => ({
-                        label: `${h.name} (${h.designation})`,
-                        value: h.designation,
-                      }))}
-                      value={productionHead}
-                      onChange={setProductionHead}
-                      placeholder="Default (by channel)"
-                    />
-                  </div>
-                </div>
-              )}
-
-              <div className="field">
-                <label>Order Flag</label>
-                <div className="field-control">
-                  <SearchableSelect
-                    options={[
-                      { label: "Urgent", value: "Urgent" },
-                      { label: "Normal", value: "Normal" },
-                    ]}
-                    value={orderFlag}
-                    onChange={(val) => {
-                      if (val === "Urgent") {
-                        setShowUrgentModal(true);
-                      } else {
-                        setOrderFlag(val);
-                        setUrgentReason("");
-                      }
-                    }}
-                    placeholder="Order Flag"
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* GENERAL ORDER COMMENTS */}
-            <div className="row form-row-3">
-              <div className="field field-span-2">
-                <label>Notes</label>
-                <div className="field-control">
-                  <input
-                    className="input-line"
-                    placeholder=""
-                    value={comments}
-                    onChange={(e) => setComments(e.target.value)}
-                  />
-                </div>
-              </div>
-
-              <div className="field">
-                <label>Attachments</label>
-
-                <div className="field-control">
-                  <div className="custom-file-upload">
-                    <label className="upload-btn">
-                      Upload Files
-                      <input
-                        type="file"
-                        accept=".jpg,.jpeg,.png,.webp,.pdf,.doc,.docx,.xls,.xlsx"
-                        multiple
-                        onChange={handleFileUpload}
-                      />
-                    </label>
-                  </div>
-                </div>
-
-                {attachments && attachments.length > 0 && (
-                  <div className="attachment-preview">
-                    {attachments.map((url, idx) => (
-                      <span key={idx} className="file-item">
-                        {url.split("/").pop()}
-                        <button
-                          type="button"
-                          className="remove-attachment-btn"
-                          onClick={() => setAttachments((prev) => prev.filter((_, i) => i !== idx))}
-                        >
-                          ×
-                        </button>
-                      </span>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {/* ALWAYS-VISIBLE SUMMARY */}
-            <div className="summary-box-fixed">
-              <h3>Order Summary</h3>
-
-              <p>
-                Total Quantity:{" "}
-                <strong>{formatIndianNumber(totalQuantity)}</strong>
-              </p>
-              <p>
-                Subtotal:{" "}
-                <strong>₹{formatIndianNumber(subtotal.toFixed(2))}</strong>
-              </p>
-              <p>
-                Taxes (18%):{" "}
-                <strong>₹{formatIndianNumber(taxes.toFixed(2))}</strong>
-              </p>
-
-              <p className="grand-total">
-                Total:{" "}
-                <strong>₹{formatIndianNumber(totalOrder.toFixed(2))}</strong>
-              </p>
-            </div>
-
-            {/* BUTTONS */}
-            <div className="footer-btns">
-              <button className="productBtn" onClick={handleAddProduct}>
-                Add Product
-              </button>
-
-              <button
-                className="draftBtn"
-                onClick={handleSaveAsDraft}
-                disabled={saveDraftLoading}
-              >
-                {saveDraftLoading ? "Saving..." : "Save as Draft"}
-              </button>
-
-              <button className="continueBtn" onClick={saveOrder}>
-                Continue
-              </button>
-            </div>
-          </div>
-          {/* ================= RIGHT IMAGE ================= */}
-          {selectedProduct?.image_url && (
-            <div className="screen4-image-fixed">
-              <img src={selectedProduct.image_url} alt={selectedProduct.name} />
+          )}
+          {exchangeCtx && (
+            <div className="of-note" data-testid="exchange-banner">
+              <span>
+                <b>Exchange for {exchangeCtx.originalNo}</b> · {exchangeCtx.clientName}<br />
+                Giving back: {exchangeCtx.itemsText} · ₹{formatIndianNumber(exchangeCtx.returnedValue)} is taken off this order.
+                Choose the new product below.
+              </span>
             </div>
           )}
         </div>
+        <main className="of-main">
+          {/* ---------- product ---------- */}
+          <div ref={pickerRef} className="of-anchor" />
+          <Section
+            title={orderItems.length ? "Add another product" : "Product"}
+            action={scanAllowed && (
+              <button type="button" className="of-btn" onClick={openScanBox} disabled={scanBusy} title="Scan a piece label with the scanner gun or camera, or type its code">
+                {scanBusy ? "Checking" : "Scan label"}
+              </button>
+            )}
+          >
+            <div className="of-modes">
+              <Seg label="For" value={isKidsProduct ? "kids" : isMenProduct ? "men" : "women"} onChange={pickAudience} disabled={isSyncProduct || isOneOff}
+                options={[{ value: "women", label: "Women" }, { value: "men", label: "Men" }, { value: "kids", label: "Kids" }]} />
+              <Seg label="Order type" value={isGiftingOrder ? "gifting" : "regular"} onChange={pickGifting}
+                options={[{ value: "regular", label: "Regular" }, { value: "gifting", label: "Gifting" }]} />
+            </div>
+
+            <SearchableSelect options={productOptionList} value={selectedProduct?.id || ""} onChange={pickProduct}
+              placeholder={products.length ? "Search a product by name or SKU" : "Loading products"} className="of-product-search" />
+
+            {selectedProduct && (
+              <div className="of-product">
+                {photo
+                  ? <img src={photo} alt={selectedProduct.name} />
+                  : <span className="of-nophoto">No photo</span>}
+                <div className="of-product-info">
+                  <h3>{selectedProduct.name}</h3>
+                  <p className="of-tags">
+                    {selectedProduct.sku_id && <span>{selectedProduct.sku_id}</span>}
+                    {selectedProduct.new_catalogue && <i>New</i>}
+                    {isSyncProduct && <i>LXRTS</i>}
+                    {isGiftingOrder && <i>Gift</i>}
+                    {isOneOff && <i>One-off piece</i>}
+                  </p>
+                  {typedPrice ? (
+                    <Field label="Price (₹)" required>
+                      <input type="number" min="1" inputMode="numeric" className="of-input" placeholder="Amount" value={customMensPrice} onChange={(e) => setCustomMensPrice(e.target.value)} />
+                    </Field>
+                  ) : (
+                    <p className="of-price">₹{formatIndianNumber(getBasePrice())}</p>
+                  )}
+                  {selectedDesign && !scannedPiece && (
+                    <button type="button" className="of-btn of-see-stock" disabled={stockBusy} onClick={() => openStock(selectedProduct.id)}>See pieces in stock</button>
+                  )}
+                </div>
+                <div className="of-product-qty">
+                  <span className="of-label">Quantity</span>
+                  <Qty value={quantity} onMinus={() => setQuantity((q) => Math.max(1, q - 1))}
+                    onPlus={() => setQuantity((q) => Math.min(getMaxQuantity(), q + 1))}
+                    plusDisabled={oneScanned || !!activeCustomPiece || (isSyncProduct && quantity >= getMaxQuantity())}
+                    note={oneScanned ? "The scanned piece" : isSyncProduct && selectedSize ? `${getMaxQuantity()} in stock` : ""} />
+                </div>
+              </div>
+            )}
+
+            {scannedPiece && (
+              <div className="of-note" role="status">
+                <span>
+                  Scanned <b>{scannedPiece.code}</b> · {scannedPiece.colour} · {scannedPiece.size}
+                  {scannedPiece.kind === "mto"
+                    ? " · made-to-order sample (nothing held)"
+                    : scannedPiece.dryRun
+                      ? " · test copy: not really held"
+                      : ` · held for you until ${scannedPiece.heldUntil ? new Date(scannedPiece.heldUntil).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" }) : "—"} (kept while this order is open)`}
+                </span>
+                <button type="button" className="of-btn" onClick={() => dropScannedPiece()}>Remove scan</button>
+              </div>
+            )}
+            {selectedDesign && activeCustomPiece && (
+              <div className="of-note is-custom" data-testid="custom-piece-banner">
+                <span>
+                  <b>Custom piece {activeCustomPiece.code} · Size {activeCustomPiece.size} · ₹{formatIndianNumber(Math.round(Number(activeCustomPiece.price) || 0))}</b><br />
+                  {pieceChoiceText(activeCustomPiece)}<br />
+                  Customised: {activeCustomPiece.customised}
+                  {measurementsText(activeCustomPiece.measurements) && <><br />Measurements: {measurementsText(activeCustomPiece.measurements)}</>}
+                  <small>Held for this order and sold as it is: {currentDesignLine()?.advance_pct}% advance, not returnable. Nothing can be changed.</small>
+                </span>
+                <button type="button" className="of-btn" onClick={dropCustomPiece}>Release this piece</button>
+              </div>
+            )}
+          </Section>
+
+          {selectedProduct && (
+            <>
+              {/* ---------- outfit ---------- */}
+              <Section title="Outfit" hint={garmentsLocked && !activeCustomPiece ? "This is a ready piece, so its garments and colours are fixed." : ""}>
+                <div className="of-grid is-pairs">
+                  <Field label="Top">
+                    {isCustomMens ? (
+                      <input type="text" className="of-input" placeholder="e.g. Sherwani" value={selectedTop} onChange={(e) => setSelectedTop(e.target.value)} onBlur={(e) => setSelectedTop(e.target.value.trim())} />
+                    ) : (
+                      <SearchableSelect options={toOptions(tops)} value={selectedTop} onChange={setSelectedTop} placeholder="Choose top" disabled={garmentsLocked} />
+                    )}
+                  </Field>
+                  <Field label="Top colour">
+                    <SearchableSelect
+                      options={designFieldsOn ? designColourOptions(selectedDesign, colors) : toColorOptions(colors)}
+                      value={selectedTop ? selectedTopColor.name : ""}
+                      onChange={(name) => { if (designFieldsOn) onDesignTopColour(name); else setSelectedTopColor(colourNamed(name)); }}
+                      placeholder={selectedTop ? "Choose colour" : "Choose a top first"} disabled={garmentsLocked || !selectedTop} />
+                  </Field>
+                  <Field label="Bottom">
+                    {isCustomMens ? (
+                      <input type="text" className="of-input" placeholder="e.g. Churidar" value={selectedBottom} onChange={(e) => setSelectedBottom(e.target.value)} onBlur={(e) => setSelectedBottom(e.target.value.trim())} />
+                    ) : (
+                      <SearchableSelect options={toOptions(bottoms)} value={selectedBottom} onChange={setSelectedBottom} placeholder="Choose bottom" disabled={garmentsLocked} />
+                    )}
+                  </Field>
+                  <Field label="Bottom colour">
+                    <SearchableSelect options={toColorOptions(colors)} value={selectedBottom ? selectedBottomColor.name : ""} onChange={(name) => setSelectedBottomColor(colourNamed(name))}
+                      placeholder={selectedBottom ? "Choose colour" : "Choose a bottom first"} disabled={garmentsLocked || !selectedBottom} />
+                  </Field>
+                  {choiceLists.dupattas.length > 0 && (
+                    <Field label="Dupatta">
+                      <SearchableSelect options={designDupattaOptions(selectedDesign, currentDesignChoice())} value={designDupatta()} onChange={(v) => onDesignChange({ dupatta: v || NO_DUPATTA })} placeholder="Choose dupatta" disabled={designReadyOn} />
+                    </Field>
+                  )}
+                  {/* The dupatta is its own piece with its own barcode, so it has its own colour. */}
+                  {includesDupatta && (
+                    <Field label="Dupatta colour">
+                      <SearchableSelect options={dupattaColors.map((d) => ({ label: String(d), value: d, hex: colourNamed(d).hex }))} value={selectedDupattaColor} onChange={setSelectedDupattaColor} placeholder="Choose colour" />
+                    </Field>
+                  )}
+                  {choiceLists.fabrics.length > 1 && (
+                    <Field label="Fabric">
+                      <SearchableSelect options={choiceLists.fabrics} value={designChoice.fabric || ""} onChange={(v) => onDesignChange({ fabric: v })} placeholder="Choose fabric" disabled={designReadyOn} />
+                    </Field>
+                  )}
+                </div>
+                {!isSyncProduct && !activeCustomPiece && (
+                  <>
+                    <p className="of-label of-xp-title">Extras <span>one tap adds it, in the outfit's colour</span></p>
+                    <ExtrasPicker all={extrasOnOffer({ product: selectedProduct, design: selectedDesign, all: globalExtras, choice: currentDesignChoice() })} value={selectedExtrasWithColors} onChange={setSelectedExtrasWithColors}
+                      needed={extraStillNeeded(selectedDesign, currentDesignChoice(), selectedExtrasWithColors)}
+                      colours={colors} defaultColour={selectedTopColor?.name ? selectedTopColor : selectedBottomColor} />
+                  </>
+                )}
+              </Section>
+
+              {/* ---------- size ---------- */}
+              <Section title="Size" hint={!selectedSize && customerInfo?.usualSize && !isKidsProduct ? `Usually orders size ${customerInfo.usualSize}.` : ""}>
+                {syncLoading ? (
+                  <p className="of-muted" role="status">Checking the stock</p>
+                ) : isSyncProduct && !availableSizes.length ? (
+                  <p className="of-muted">No sizes in stock</p>
+                ) : (
+                  /* Custom: no size-chart auto-fill, the SA enters the measurements. Not for
+                     LXRTS, which sells fixed sizes. Always offered otherwise, so a product
+                     with no sizes set up can still get one. */
+                  <SizeChips sizes={availableSizes} value={selectedSize} disabled={!!activeCustomPiece || oneScanned}
+                    counts={isSyncProduct ? localInventory : null}
+                    onPick={(s) => { setSelectedSize(s); if (isSyncProduct) setQuantity(1); }}
+                    customLabel={CUSTOM_SIZE} onCustom={isSyncProduct ? null : selectCustomSize} />
+                )}
+                {designFieldsOn && (
+                  <DesignSummary
+                    ready={designReadyOn}
+                    readyHere={designReadyLock ? 0 : designReadyHere}
+                    line={currentDesignLine()}
+                    lockReason={designReadyLock || (selectedSize === CUSTOM_SIZE ? "A ready piece has a standard size" : null)}
+                    onReady={(v) => setDesignReady(!!v)}
+                  />
+                )}
+              </Section>
+
+              {/* ---------- measurements ---------- */}
+              <Fold title="Measurements" testId="measurements" open={showMeasurements} onToggle={() => setShowMeasurements(!showMeasurements)}
+                summary={measureCount ? `${measureCount} filled${selectedSize && selectedSize !== CUSTOM_SIZE ? ` (size ${selectedSize})` : ""}. Open to check or change.` : "Optional. Open to enter them in inches."}>
+                <div className="of-measure-bar">
+                  <MeasureTabs names={getRelevantMeasurementCategories()} onPick={setActiveCategory}
+                    isActive={(n) => n === activeCategory || (getCategoryKeyFromDisplayName(n) !== null && getCategoryKeyFromDisplayName(n) === getCategoryKeyFromDisplayName(activeCategory))} />
+                  <div className="of-btns">
+                    <button type="button" className="of-btn" onClick={handleAutoPopulate} disabled={!hasAutoPopulateData()}
+                      title={hasAutoPopulateData() ? "Fill from the client's saved measurements or the size chart" : "No saved measurements yet"}>
+                      Fill saved
+                    </button>
+                    {orderItems.length > 0 && <button type="button" className="of-btn" onClick={copyFirstMeasurements}>Same as first product</button>}
+                  </div>
+                </div>
+                <MeasureGrid
+                  fields={(isKidsProduct ? KIDS_MEASUREMENT_FIELDS : measurementFields)[measureKey] || []}
+                  chart={(isKidsProduct ? KIDS_SIZE_CHART : SIZE_CHART_US)[selectedSize] || {}}
+                  values={measurements[measureKey]}
+                  onChange={(field, val) => setMeasurements((prev) => ({ ...prev, [measureKey]: { ...(prev[measureKey] || {}), [field]: val } }))}
+                />
+              </Fold>
+
+              {/* ---------- customisation ---------- */}
+              <Fold title={isPrivateSA ? "Price and customisation" : "Customisation"} testId="customisation" open={workShown} onToggle={toggleWork}
+                summary={namedWork.length
+                  ? `${namedWork.map((a) => a.name.trim()).join(", ")} · ₹${formatIndianNumber(namedWork.reduce((s, a) => s + Number(a.price || 0), 0))}`
+                  : "Optional. Anything changed or added, with its price."}>
+                <ExtraWork rows={selectedAdditionals} onChange={setSelectedAdditionals} />
+              </Fold>
+            </>
+          )}
+
+          {/* ---------- delivery ---------- */}
+          {started && (
+            <Section title="Delivery and notes">
+              <div className="of-grid is-pairs">
+                {/* Comms orders set one delivery date on the Comms form. */}
+                {!isCommsOrder && selectedProduct && (
+                  <Field label="Delivery date" required wide>
+                    <div className="of-date">
+                      <input type="date" className="of-input" aria-label="Delivery date" value={deliveryDate} min={dateIn(0)} onChange={(e) => setDeliveryDate(e.target.value)} />
+                      {dateChoices.map((d) => (
+                        <button key={d.label} type="button" className="of-btn" aria-pressed={deliveryDate === d.value} onClick={() => setDeliveryDate(d.value)}>{d.label}</button>
+                      ))}
+                    </div>
+                  </Field>
+                )}
+                <Field label="Deliver to">
+                  <SearchableSelect options={DELIVERY_OPTIONS} value={modeOfDelivery} onChange={setModeOfDelivery} placeholder="Choose" className="is-fixed" />
+                </Field>
+                {/* Stock orders only: adds the order to that head's dashboard (utils/stockProductionHead.js). */}
+                {isStockOrder && (
+                  <Field label="Production head">
+                    <SearchableSelect options={STOCK_HEAD_OPTIONS.map((h) => ({ label: `${h.name} (${h.designation})`, value: h.designation }))} value={productionHead} onChange={setProductionHead} placeholder="Default (by channel)" />
+                  </Field>
+                )}
+                <Field label="Priority">
+                  <Seg label="Priority" value={orderFlag} options={[{ value: "Normal", label: "Normal" }, { value: "Urgent", label: "Urgent" }]}
+                    onChange={(v) => { if (v === "Urgent") setShowUrgentModal(true); else { setOrderFlag(v); setUrgentReason(""); } }} />
+                </Field>
+                <Field label="Notes" wide>
+                  <textarea className="of-input" rows={2} aria-label="Notes" placeholder="Anything the workshop should know" value={comments} onChange={(e) => setComments(e.target.value)} />
+                </Field>
+                <Field label="Attachments" wide>
+                  <div className="of-extras">
+                    {(attachments || []).map((url, idx) => (
+                      <span key={url} className="of-chip">
+                        <span className="of-file">{url.split("/").pop()}</span>
+                        <button type="button" aria-label="Remove attachment" onClick={() => setAttachments((prev) => prev.filter((_, i) => i !== idx))}>×</button>
+                      </span>
+                    ))}
+                    <label className="of-btn">
+                      Upload files
+                      <input type="file" accept=".jpg,.jpeg,.png,.webp,.pdf,.doc,.docx,.xls,.xlsx" multiple onChange={handleFileUpload} />
+                    </label>
+                  </div>
+                </Field>
+              </div>
+            </Section>
+          )}
+        </main>
+
+        {/* ---------- the order so far ---------- */}
+        <aside className="of-side">
+          <section className="of-card of-summary">
+            <div className="of-card-head"><div><h2>Order summary</h2></div>{draftNote && <small className="of-saved" role="status">{draftNote}</small>}</div>
+            {!started && <p className="of-muted">Nothing added yet. Search a product or scan its label to start.</p>}
+            {orderItems.length > 0 && (
+              <ul className="of-cart">
+                {orderItems.map((item) => (
+                  <li key={item._id}>
+                    {item.image_url ? <img src={item.image_url} alt="" /> : <span className="of-nophoto" />}
+                    <div>
+                      <b>{item.product_name}</b>
+                      <small>{[getItemCategory(item), `Size ${item.size}`, `Qty ${item.quantity}`].join(" · ")}</small>
+                      <small>{item.delivery_date ? `Delivery ${formatDate(item.delivery_date)}` : "No delivery date"}</small>
+                      <span className="of-cart-foot">
+                        <button type="button" onClick={() => toggleExpand(item._id)}>Edit</button>
+                        {canSeeStock(item) && <button type="button" disabled={stockBusy} onClick={() => openStock(item.design_id, item._id)}>In stock</button>}
+                        <button type="button" onClick={() => handleDelete(item._id)}>Remove</button>
+                        <b>₹{formatIndianNumber(lineTotal(item))}</b>
+                      </span>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {selectedProduct && (
+              <div className="of-now">
+                <b>{selectedProduct.name}</b>
+                <small>Being added{selectedSize ? ` · Size ${selectedSize}` : ""} · Qty {quantity}</small>
+              </div>
+            )}
+            {started && (
+              <dl className="of-totals">
+                <div><dt>Pieces</dt><dd>{formatIndianNumber(totalQuantity)}</dd></div>
+                <div><dt>Before tax</dt><dd>₹{formatIndianNumber(subtotal.toFixed(2))}</dd></div>
+                <div><dt>GST (18%, included)</dt><dd>₹{formatIndianNumber(taxes.toFixed(2))}</dd></div>
+                <div className="is-total"><dt>Total</dt><dd>₹{formatIndianNumber(totalOrder.toFixed(2))}</dd></div>
+              </dl>
+            )}
+            {(offers.best || nextOffer) && (
+              <p className="of-offer">
+                {offers.best && <>Gets <b>₹{formatIndianNumber(offers.best.amount)} off</b> with {offers.best.code}, on the payment screen. </>}
+                {nextOffer && <>₹{formatIndianNumber(nextOffer.short)} more gets <b>₹{formatIndianNumber(nextOffer.amount)} off</b>.</>}
+              </p>
+            )}
+          </section>
+          {started && (
+            <div className="of-actions">
+              {missing.length > 0 && <p className="of-missing" role="status">Still needed: {missing.join(", ")}</p>}
+              <p className="of-actions-total"><small>Total</small><b>₹{formatIndianNumber(Math.round(totalOrder))}</b></p>
+              <button type="button" className="of-btn is-primary" onClick={saveOrder} disabled={checking || !!pressed}>{checking || pressed ? "Checking" : "Continue"}</button>
+              {selectedProduct && <button type="button" className="of-btn is-strong" onClick={handleAddProduct} disabled={checking || !!pressed}>Add and choose another</button>}
+              <div className="of-actions-more">
+                <button type="button" className="of-btn" onClick={() => setPreviewOpen(true)}>Preview</button>
+                {canDraft && <button type="button" className="of-btn" onClick={keepAndLeave} disabled={!!leaving}>{leaving ? "Saving" : "Save and exit"}</button>}
+              </div>
+            </div>
+          )}
+        </aside>
       </div>
+
+      {/* ---------- edit a product already in the order ---------- */}
+      {orderItems.filter((it) => expandedRowIds[it._id]).slice(0, 1).map((item) => {
+        const opts = getProductOptions(item.product_id);
+        const kids = item.isKids || false;
+        const mens = isCustomMensProduct(item);
+        const asIs = !!item.custom_piece_id; // a custom piece from stock is sold as it is
+        const onePiece = asIs || !!item.stock_piece_code || !!item.sync_enabled; // an existing garment: size and quantity were checked when it was added
+        const fixed = onePiece || item.fulfilment === "ready";
+        const readyMax = !onePiece && item.fulfilment === "ready" && designs[item.design_id]
+          ? Math.max(1, readyCount(designs[item.design_id], choiceOfLine(item)) - readyInOrder(item.variation_id, item.size, item._id)) : Infinity;
+        const activeName = expandedItemCategories[item._id] || "Kurta/Choga/Kaftan";
+        const key = getCategoryKeyFromDisplayName(activeName) || activeName;
+        const keys = new Set(["Height"]);
+        if (item.top && CATEGORY_KEY_MAP[item.top]) keys.add(CATEGORY_KEY_MAP[item.top]);
+        if (item.bottom && CATEGORY_KEY_MAP[item.bottom]) keys.add(CATEGORY_KEY_MAP[item.bottom]);
+        const names = keys.size > 1 ? Array.from(keys).map((k) => CATEGORY_DISPLAY_NAMES[k]) : ALL_MEASUREMENT_CATEGORIES;
+        const set = (patch) => updateItem(item._id, patch);
+        const lineDesign = isDesignLine(item) ? designs[item.design_id] || null : null;
+        const close = () => toggleExpand(item._id);
+        return (
+          <div className="of-veil" key={item._id} onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
+            <div className="of-drawer" role="dialog" aria-modal="true" aria-label={`Edit ${item.product_name}`}>
+              <div className="of-drawer-head">
+                <div><h2>{item.product_name}</h2><small>₹{formatIndianNumber(item.price ?? 0)} each</small></div>
+                <button type="button" className="of-btn is-primary" onClick={close}>Done</button>
+              </div>
+              <div className="of-drawer-body">
+                {canSeeStock(item) && <button type="button" className="of-btn of-see-stock" disabled={stockBusy} onClick={() => openStock(item.design_id, item._id)}>See pieces in stock</button>}
+                {isDesignLine(item) && (asIs
+                  ? <div className="of-note is-custom">Custom piece {item.custom_piece_code}: sold as it is. {item.customised}</div>
+                  : <DesignLineEditor design={designs[item.design_id]} item={item} onChange={(patch) => onDesignLineChange(item, patch)} hideColour />)}
+
+                <div className="of-grid is-pairs">
+                  <Field label="Top">
+                    {mens
+                      ? <input type="text" className="of-input" value={item.top || ""} onChange={(e) => set({ top: e.target.value })} placeholder="Top" />
+                      : <SearchableSelect options={toOptions(opts.tops)} value={item.top || ""} onChange={(v) => set({ top: v })} placeholder="Choose top" disabled={fixed} />}
+                  </Field>
+                  <Field label="Top colour">
+                    {/* A design's top colour is its colour: the name, the other colours and the price follow it. */}
+                    {isDesignLine(item) && designs[item.design_id]
+                      ? <SearchableSelect options={designColourOptions(designs[item.design_id], colors)} value={item.design_colour || item.top_color?.name || ""} onChange={(n) => { if (n) onDesignLineChange(item, { design_colour: n }); }} placeholder="Choose colour" disabled={asIs} />
+                      : <SearchableSelect options={toColorOptions(colors)} value={item.top_color?.name || ""} onChange={(n) => set({ top_color: colourNamed(n) })} placeholder="Choose colour" disabled={asIs || !item.top} />}
+                  </Field>
+                  <Field label="Bottom">
+                    {mens
+                      ? <input type="text" className="of-input" value={item.bottom || ""} onChange={(e) => set({ bottom: e.target.value })} placeholder="Bottom" />
+                      : <SearchableSelect options={toOptions(opts.bottoms)} value={item.bottom || ""} onChange={(v) => set({ bottom: v })} placeholder="Choose bottom" disabled={fixed} />}
+                  </Field>
+                  <Field label="Bottom colour">
+                    <SearchableSelect options={toColorOptions(colors)} value={item.bottom_color?.name || ""} onChange={(n) => set({ bottom_color: colourNamed(n) })} placeholder="Choose colour" disabled={asIs || !item.bottom} />
+                  </Field>
+                </div>
+
+                <h3>Size</h3>
+                <SizeChips sizes={kids ? KIDS_SIZE_OPTIONS : opts.sizes} value={item.size} disabled={onePiece} onPick={(s) => selectSizeForItem(item, s)}
+                  customLabel={CUSTOM_SIZE} onCustom={item.sync_enabled ? null : () => selectCustomSizeForItem(item)} />
+
+                {onePiece && !asIs && <p className="of-muted of-drawer-hint">This piece is already made. To change its size or quantity, remove it and add it again.</p>}
+
+                {!asIs && (
+                  <>
+                    <h3>Extras</h3>
+                    <ExtrasPicker all={extrasOnOffer({ product: products.find((p) => p.id === item.product_id), design: lineDesign, all: globalExtras, choice: lineDesign ? choiceOfLine(item) : {} })} value={item.extras || []} onChange={(extras) => set(lineDesign ? { extras, design_extra: "" } : { extras })}
+                      needed={lineDesign ? extraStillNeeded(lineDesign, choiceOfLine(item), item.extras) : ""}
+                      colours={colors} defaultColour={item.top_color?.name ? item.top_color : item.bottom_color} />
+                  </>
+                )}
+
+                {!asIs && (
+                  <>
+                    <h3>Customisation</h3>
+                    <ExtraWork rows={item.additionals || []} onChange={(rows) => set({ additionals: rows })} addLabel="Add customisation" />
+
+                    <h3>Measurements (inches)</h3>
+                    <MeasureTabs names={names} isActive={(n) => n === activeName || getCategoryKeyFromDisplayName(n) === key} onPick={(n) => setExpandedItemCategories((prev) => ({ ...prev, [item._id]: n }))} />
+                    <MeasureGrid fields={(kids ? KIDS_MEASUREMENT_FIELDS : measurementFields)[key] || []} chart={(kids ? KIDS_SIZE_CHART : SIZE_CHART_US)[item.size] || {}}
+                      values={item.measurements?.[key]} onChange={(field, v) => updateItemMeasurement(item._id, key, field, v)} />
+                  </>
+                )}
+
+                <h3>Quantity and delivery</h3>
+                <div className="of-grid is-pairs">
+                  <Field label="Quantity">
+                    <Qty value={item.quantity || 1} plusDisabled={onePiece || (item.quantity || 1) >= readyMax} note={readyMax < Infinity ? `${readyMax} in stock` : ""}
+                      onMinus={() => set({ quantity: Math.max(1, (item.quantity || 1) - 1) })} onPlus={() => set({ quantity: (item.quantity || 1) + 1 })} />
+                  </Field>
+                  {!isCommsOrder && (
+                    <Field label="Delivery date" required>
+                      <input type="date" className="of-input" value={item.delivery_date || ""} min={dateIn(0)} onChange={(e) => set({ delivery_date: e.target.value })} />
+                    </Field>
+                  )}
+                  <Field label="Deliver to">
+                    <SearchableSelect options={DELIVERY_OPTIONS} value={item.mode_of_delivery || modeOfDelivery || ""} onChange={(v) => set({ mode_of_delivery: v })} placeholder="Choose" className="is-fixed" />
+                  </Field>
+                  <Field label="Notes" wide>
+                    <textarea className="of-input" rows={2} placeholder="Notes for this product" value={item.notes || ""} onChange={(e) => set({ notes: e.target.value })} />
+                  </Field>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })}
+
       {/*Urgent reason modal ------------------------------------- */}
       {showUrgentModal && (
         <div className="modal-overlay">
@@ -4847,7 +3319,7 @@ export default function ProductForm() {
             <h3>Urgent Order</h3>
 
             <label>Reason for Urgent</label>
-            <div style={{ border: "1px solid #D5B85A" }}>
+            <div>
               <SearchableSelect
                 options={[
                   { label: "Client Escalation", value: "Client Escalation" },
@@ -4868,12 +3340,12 @@ export default function ProductForm() {
 
             {urgentReason === "Others" && (
               <textarea
-                className="input-line"
+                className="of-input"
                 placeholder="Specify other reason..."
                 value={otherUrgentReason}
                 onChange={(e) => setOtherUrgentReason(e.target.value)}
                 rows={2}
-                style={{ marginTop: "20px", border: '1px solid #d5b85a', alignItems: "center" }}
+                style={{ marginTop: 12 }}
               />
             )}
 
@@ -4916,160 +3388,30 @@ export default function ProductForm() {
         </div>
       )}
 
-      {/* EXTRAS POPUP - New Product Mode */}
-      <ExtrasPopup
-        isOpen={showExtrasModal}
-        onClose={() => {
-          setShowExtrasModal(false);
-          setSelectedExtra("");
-          setSelectedExtraColor({ name: "", hex: "" });
-        }}
-        title="Add Extras"
-      >
-        <div className="ep-field">
-          <label className="ep-label">Select Extra</label>
-          <SearchableSelect
-            options={toExtraOptions(globalExtras)}
-            value={selectedExtra}
-            onChange={setSelectedExtra}
-            placeholder="Select Extra"
-          />
-        </div>
-
-        {selectedExtra && (
-          <div className="ep-field">
-            <label className="ep-label">Select Color</label>
-            <SearchableSelect
-              options={toColorOptions(colors)}
-              value={selectedExtraColor.name}
-              onChange={(colorName) => {
-                const colorObj = colors.find(c => c.name === colorName) || { name: "", hex: "" };
-                setSelectedExtraColor(colorObj);
-              }}
-              placeholder="Select Extra Color"
-            />
-          </div>
-        )}
-
-        <div className="ep-field">
-          <button
-            className="ep-add-btn"
-            onClick={() => {
-              if (!selectedExtra) {
-                showPopup({ title: "Extra Required", message: "Please select an extra to add.", type: "warning" });
-                return;
-              }
-              handleAddExtra();
+      {stockPopup && designs[stockPopup.productId] && (() => {
+        const line = stockPopup.lineId ? orderItems.find((it) => it._id === stockPopup.lineId) : null;
+        if (stockPopup.lineId ? !line : stockPopup.productId !== selectedProduct?.id) return null;
+        const d = designs[stockPopup.productId];
+        const losesWork = line && (line.extras?.length > 0 || line.additionals?.length > 0);
+        return (
+          <DesignStockPopup
+            design={d}
+            stock={stockPopup.stock}
+            pieces={stockPopup.pieces}
+            busy={stockBusy}
+            advanceCustom={advancePctFor(d.product, catalogueSettings, false)}
+            locationName={(id) => stockLocations.find((l) => l.id === id)?.name || ""}
+            note={losesWork ? "Choosing a custom piece removes the extras and customisation on this product." : ""}
+            onPickStandard={(g, size) => (line ? lineToStandard(line, g, size) : pickStandardStock(g, size))}
+            onPickCustom={(piece) => (line ? lineToCustomPiece(line, piece) : pickCustomPiece(piece))}
+            onMakeToOrder={() => {
+              if (line) { lineToMadeToOrder(line); return; }
+              dropCustomPiece(); setStockPopup(null); setDesignReady(false);
             }}
-          >
-            + Add Extra
-          </button>
-        </div>
-
-        {selectedExtrasWithColors.length > 0 && (
-          <div className="ep-added-list">
-            <label className="ep-added-label">Added Extras:</label>
-            {selectedExtrasWithColors.map((extra, index) => (
-              <div key={index} className="ep-added-item">
-                <span>
-                  {extra.name} (₹{formatIndianNumber(extra.price)})
-                  {extra.color?.name && ` — ${extra.color.name}`}
-                </span>
-                <button onClick={() => handleRemoveExtra(index)}>×</button>
-              </div>
-            ))}
-          </div>
-        )}
-      </ExtrasPopup>
-
-      {/* EXTRAS POPUP - Edit Mode (per item) */}
-      <ExtrasPopup
-        isOpen={!!editExtrasModalItemId}
-        onClose={() => {
-          setEditExtrasModalItemId(null);
-          setEditExtraSelected("");
-          setEditExtraSelectedColor({ name: "", hex: "" });
-        }}
-        title="Add Extras"
-      >
-        <div className="ep-field">
-          <label className="ep-label">Select Extra</label>
-          <SearchableSelect
-            options={globalExtras.map((e) => ({
-              label: `${e.name} (₹${formatIndianNumber(e.price)})`,
-              value: e.name,
-            }))}
-            value={editExtraSelected}
-            onChange={setEditExtraSelected}
-            placeholder="Select Extra"
+            onClose={() => setStockPopup(null)}
           />
-        </div>
-
-        {editExtraSelected && (
-          <div className="ep-field">
-            <label className="ep-label">Select Color</label>
-            <SearchableSelect
-              options={toColorOptions(colors)}
-              value={editExtraSelectedColor.name}
-              onChange={(colorName) => {
-                const colorObj = colors.find(c => c.name === colorName) || { name: "", hex: "" };
-                setEditExtraSelectedColor(colorObj);
-              }}
-              placeholder="Select Extra Color"
-            />
-          </div>
-        )}
-
-        <div className="ep-field">
-          <button
-            className="ep-add-btn"
-            onClick={() => {
-              if (!editExtraSelected) {
-                showPopup({ title: "Extra Required", message: "Please select an extra to add.", type: "warning" });
-                return;
-              }
-              if (!editExtraSelectedColor.name) {
-                showPopup({ title: "Color Required", message: "Please select a color for the extra.", type: "warning" });
-                return;
-              }
-              handleAddExtraToItem(editExtrasModalItemId, editExtraSelected, editExtraSelectedColor);
-              setEditExtraSelected("");
-              setEditExtraSelectedColor({ name: "", hex: "" });
-            }}
-          >
-            + Add Extra
-          </button>
-        </div>
-
-        {(() => {
-          const currentItem = orderItems.find(it => it._id === editExtrasModalItemId);
-          if (currentItem?.extras?.length > 0) {
-            return (
-              <div className="ep-added-list">
-                <label className="ep-added-label">Current Extras:</label>
-                {currentItem.extras.map((extraItem, idx) => (
-                  <div key={idx} className="ep-added-item">
-                    <span>
-                      {extraItem.name} (₹{formatIndianNumber(extraItem.price)})
-                      {extraItem.color?.name && ` — ${extraItem.color.name}`}
-                    </span>
-                    <button onClick={() => {
-                      const newExtras = currentItem.extras.filter((_, i) => i !== idx);
-                      updateItem(editExtrasModalItemId, { extras: newExtras });
-                    }}>×</button>
-                  </div>
-                ))}
-              </div>
-            );
-          }
-          return null;
-        })()}
-      </ExtrasPopup>
-
-      {/* BACK BUTTON */}
-      <button className="back-btn" onClick={handleLogout}>
-        ←
-      </button>
+        );
+      })()}
     </div>
   );
 }

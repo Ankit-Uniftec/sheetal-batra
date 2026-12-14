@@ -1,9 +1,16 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import "./Screen6.css";
 import { useNavigate, useLocation } from "react-router-dom";
 import { supabase } from "../lib/supabaseClient";
 import { useAuth } from "../context/AuthContext";
-import Logo from "../images/logo.png";
+import { Section, Field, Seg, FlowTop, FlowItems } from "./OrderForm/OrderFormUi";
+import { birthdayText, useCustomerInsights } from "./OrderForm/CustomerStrip";
+import OrderPreview from "./OrderForm/OrderPreview";
+import useLeaveOrder from "./OrderForm/useLeaveOrder";
+import useAutoDraft from "../hooks/useAutoDraft";
+import { currentDraftId, isCustomerLogin } from "../utils/orderDraft";
+import { SHOPMORE_CODES, discountExempt, spendOffers } from "../utils/orderOffers";
+import "./OrderForm/orderForm.css";
 import formatIndianNumber from "../utils/formatIndianNumber";
 import formatPhoneNumber from "../utils/formatPhoneNumber";
 import formatDate from "../utils/formatDate";
@@ -18,21 +25,25 @@ import useStockHoldKeepAlive from "../hooks/useStockHoldKeepAlive";
 import { loadCatalogueSettings } from "../utils/catalogue/catalogueSettings";
 import { minAdvancePctForOrder } from "../utils/catalogue/designPrice";
 import { readExchangeContext } from "../utils/exchange";
+import useOrderStep from "../hooks/useOrderStep";
 
-const countryOptions = [
-  { label: "India", value: "India" },
-  { label: "United States", value: "United States" },
-  { label: "Canada", value: "Canada" },
-  { label: "United Kingdom", value: "United Kingdom" },
-  { label: "Australia", value: "Australia" },
-  { label: "Germany", value: "Germany" },
-  { label: "France", value: "France" },
-  { label: "Portugal", value: "Portugal" },
-  { label: "Japan", value: "Japan" },
-  { label: "China", value: "China" },
-  { label: "Brazil", value: "Brazil" },
+const COUNTRIES = [
+  "India", "United States", "United Kingdom", "Canada", "Australia", "United Arab Emirates", "Singapore",
+  "Bahrain", "Belgium", "Brazil", "China", "France", "Germany", "Hong Kong", "Indonesia", "Ireland", "Italy", "Japan",
+  "Kenya", "Kuwait", "Malaysia", "Mauritius", "Nepal", "Netherlands", "New Zealand", "Oman", "Portugal", "Qatar",
+  "Saudi Arabia", "South Africa", "South Korea", "Spain", "Sri Lanka", "Sweden", "Switzerland", "Thailand",
 ];
+const countryOptions = COUNTRIES.map((c) => ({ label: c, value: c }));
 
+// India: exactly 6 digits. Elsewhere postcodes have letters and other lengths
+// ("SW1A 1AA", "90210"), and a few places have none.
+const NO_POSTCODE = ["United Arab Emirates", "Hong Kong", "Qatar"];
+const cleanPostcode = (country, v) => (country === "India" ? v.replace(/\D/g, "").slice(0, 6) : v.replace(/[^A-Za-z0-9 -]/g, "").toUpperCase().slice(0, 10));
+const postcodeOk = (country, v) => {
+  const t = String(v || "").trim();
+  if (country === "India") return /^\d{6}$/.test(t);
+  return t ? t.length >= 3 : NO_POSTCODE.includes(country);
+};
 
 const fetchIndiaAddressByPincode = async (pincode) => {
   try {
@@ -64,10 +75,18 @@ export default function OrderDetails() {
   const location = useLocation();
   const { user } = useAuth();
 
-  const order = location.state?.orderPayload;
+  const orderStep = useOrderStep("store", 2);
+  const order = orderStep.stale ? undefined : location.state?.orderPayload;
   // Exchange (r42): the value given back is a credit on this order.
   const [exchangeCtx] = useState(() => readExchangeContext());
-  const draftId = location.state?.draftId;
+  const draftId = currentDraftId() || location.state?.draftId;
+
+  const canDraft = !exchangeCtx && !isOrderMode("stock") && !isOrderMode("comms") && isCustomerLogin(user);
+  const autoDraft = useAutoDraft({ customerId: user?.id, enabled: canDraft });
+  const { askLeave, leaveDialog } = useLeaveOrder({ customerId: user?.id, canDraft, onDiscard: autoDraft.stop });
+  const customerInfo = useCustomerInsights(isCustomerLogin(user) ? user?.id : null);
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const closePreview = useCallback(() => setPreviewOpen(false), []);
 
   const [profile, setProfile] = useState(null);
   const [selectedSP, setSelectedSP] = useState(null);
@@ -122,6 +141,7 @@ export default function OrderDetails() {
   const [waiverModal, setWaiverModal] = useState(false);
   const [waiverReasonInput, setWaiverReasonInput] = useState("");
 
+  const [profileMissing, setProfileMissing] = useState(false); // signed-in person has no customer profile
   // Store Credit
   const [storeCreditApplied, setStoreCreditApplied] = useState(false);
   const [availableStoreCredit, setAvailableStoreCredit] = useState(0);
@@ -140,7 +160,7 @@ export default function OrderDetails() {
   // Billing
   const [billingSame, setBillingSame] = useState(true);
   const [billingAddress, setBillingAddress] = useState("");
-  const [billingCountry, setBillingCountry] = useState("");
+  const [billingCountry, setBillingCountry] = useState("India");
   const [billingCity, setBillingCity] = useState("");
   const [billingState, setBillingState] = useState("");
   const [billingPincode, setBillingPincode] = useState("");
@@ -173,21 +193,6 @@ export default function OrderDetails() {
   const SHIPPING_CHARGE_AMOUNT = 2500;
   const SHIPPING_THRESHOLD = 30000;
   const SHIPPING_WAIVER_CODE = "SBFREESHIP";
-
-  // Hardcoded flat-discount codes. minSpend is checked against the bare
-  // product subtotal (totalAmount minus extras) — same base the % codes use.
-  // To add a new code: append here. To deactivate: delete the entry.
-  const SHOPMORE_CODES = {
-    SHOPMORE28K: { amount: 2200, minSpend: 28000 },
-    // Client 2026-11-19: ₹3,200 off the total on ₹35,000 or more.
-    SHOPMORE35K: { amount: 3200, minSpend: 35000 },
-    SHOPMORE45K: { amount: 4200, minSpend: 45000 },
-    // Client 2026-11-14: stackable like the other SHOPMORE codes (with one % / birthday code).
-    SHOPMORE120K: { amount: 10000, minSpend: 120000 },
-    SHOPMORE175K: { amount: 12000, minSpend: 175000 },
-    // ₹1,000 off the order total, no minimum spend.
-    SBFIRST: { amount: 1000, minSpend: 0 },
-  };
 
   const [shippingCharge, setShippingCharge] = useState(0);
 
@@ -230,16 +235,7 @@ export default function OrderDetails() {
   // "with dupatta / potli" design's price that is the dupatta / potli charge
   // (item.discount_exempt, per unit; client, 26 Nov 2026). Never shown; it only
   // lowers the base the % codes (and SHOPMORE minimums) are worked out on.
-  const extrasTotal = useMemo(() => {
-    const items = order?.items || [];
-    return items.reduce((total, item) => {
-      const itemExtras = item.extras || [];
-      const itemExtrasTotal = itemExtras.reduce((sum, extra) => sum + (Number(extra.price) || 0), 0);
-      const qty = Number(item.quantity) || 1;
-      const exempt = Math.min(Math.max(0, Number(item.discount_exempt) || 0), Number(item.price) || 0) * qty;
-      return total + itemExtrasTotal + exempt;
-    }, 0);
-  }, [order?.items]);
+  const extrasTotal = useMemo(() => discountExempt(order?.items), [order?.items]);
 
   // Check if order is Custom (50% advance) or Standard (25% advance)
   const isCustomOrder = order?.payment_order_type === "Custom";
@@ -312,7 +308,7 @@ export default function OrderDetails() {
 
     // The threshold is on the order total BEFORE discount, so a discount never
     // changes the charge. SBFREESHIP sets it to 0.
-    const shippingApplies = order.mode_of_delivery === "Home Delivery" && deliveryCountry !== "India" && totalAmount < SHIPPING_THRESHOLD;
+    const shippingApplies = order?.mode_of_delivery === "Home Delivery" && deliveryCountry !== "India" && totalAmount < SHIPPING_THRESHOLD;
     if (shippingApplies && !shippingWaived) {
       netPayable += SHIPPING_CHARGE_AMOUNT;
       currentShippingCharge = SHIPPING_CHARGE_AMOUNT;
@@ -399,7 +395,7 @@ export default function OrderDetails() {
     sanitizedAdvance,
     paymentMode,
     deliveryCountry,
-    order.mode_of_delivery,
+    order?.mode_of_delivery,
     shippingWaived,
     advanceWaiverCode,
     discountApplied,
@@ -462,6 +458,7 @@ export default function OrderDetails() {
 
         if (!cancelled) {
           setProfile(prof || null);
+          setProfileMissing(!prof);
 
           // Set store credit info from profile
           if (prof) {
@@ -551,6 +548,9 @@ export default function OrderDetails() {
     return () => (cancelled = true);
   }, [user?.id]);
 
+  const [restored, setRestored] = useState(false);
+  const touchDraft = autoDraft.touch;
+
   // SESSION STORAGE RESTORE
   useEffect(() => {
     const saved = sessionStorage.getItem("screen6FormData");
@@ -604,10 +604,42 @@ export default function OrderDetails() {
         console.error("Error restoring Screen6 form data:", e);
       }
     }
+    setRestored(true);
   }, []);
+
+  // The products may have changed since these details were entered (Back, or a
+  // draft opened later), or a code may have lowered the total. Anything that no
+  // longer holds is put right, and said so: never carried on silently.
+  const [changes, setChanges] = useState([]);
+  const note = (text) => setChanges((prev) => (prev.includes(text) ? prev : [...prev, text]));
+  const mostAdvance = exchangeCtx ? pricing.netAfterStoreCredit : (pricing.netAfterStoreCredit || pricing.netPayable || totalAmount);
+  useEffect(() => {
+    if (!restored || !order || !profile) return;
+    const flat = SHOPMORE_CODES[flatDiscountCode];
+    if (flatDiscountAmount > 0 && flat && totalAmount - extrasTotal < flat.minSpend) {
+      setFlatDiscountAmount(0);
+      setFlatDiscountCode("");
+      note(`${flatDiscountCode} was taken off: it needs ₹${formatIndianNumber(flat.minSpend)} of products.`);
+      return; // the total moves first, the advance is checked after
+    }
+    if (advanceWaiverCode) return;
+    if (isSplitPayment) {
+      const paid = splitPayments.reduce((n, p) => n + Number(p.amount || 0), 0);
+      if (paid > mostAdvance + 0.5) {
+        setIsSplitPayment(false);
+        setSplitPayments([]);
+        setAdvancePayment("");
+        note("The split payment was more than the new total, so it was cleared. Please enter the advance again.");
+      }
+    } else if (parseFloat(advancePayment) > mostAdvance + 0.5) {
+      setAdvancePayment(Math.round(mostAdvance));
+      note("The advance was more than the new total, so it was lowered to the full amount.");
+    }
+  }, [restored, order, profile, totalAmount, extrasTotal, flatDiscountAmount, flatDiscountCode, advanceWaiverCode, isSplitPayment, splitPayments, advancePayment, mostAdvance]);
 
   // SESSION STORAGE SAVE
   useEffect(() => {
+    if (!restored) return; // never write the empty form over what was entered before
     const formData = {
       advancePayment,
       discountPercent,
@@ -647,7 +679,10 @@ export default function OrderDetails() {
       splitPayments,
     };
     sessionStorage.setItem("screen6FormData", JSON.stringify(formData));
+    touchDraft();
   }, [
+    restored,
+    touchDraft,
     advancePayment,
     discountPercent,
     birthdayDiscount,
@@ -686,9 +721,24 @@ export default function OrderDetails() {
     splitPayments,
   ]);
 
-  if (!profile || !order) return <p>Loading...</p>;
+  if (!profile || !order) {
+    if (order && !profileMissing) return <div className="of"><p className="of-loading" role="status">Loading the order</p></div>;
+    return (
+      <div className="of">
+        {leaveDialog}<FlowTop title="Payment" onBack={() => navigate(-1)} onLogo={askLeave} />
+        <div className="of-body"><main className="of-main">
+          <Section title={order ? "Customer not found" : "No order to show"} hint={order ? "The customer is not signed in. Go back to the dashboard and start the order again with their mobile number." : "Start again from the dashboard, or open it from your drafts."}>
+            <button type="button" className="of-btn is-primary" onClick={askLeave}>Back to dashboard</button>
+          </Section>
+        </main></div>
+      </div>
+    );
+  }
 
   // Proceed with order (called after confirmation)
+  // One product going to the customer's home is enough to need the address.
+  const homeDelivery = order.mode_of_delivery === "Home Delivery" || (order.items || []).some((it) => it.mode_of_delivery === "Home Delivery");
+
   const proceedWithOrder = () => {
     const finalBillingAddress = billingSame
       ? `${deliveryAddress}, ${deliveryCountry}, ${deliveryCity}, ${deliveryState} - ${deliveryPincode}`
@@ -764,7 +814,7 @@ export default function OrderDetails() {
 
       billing_same: billingSame,
       billing_address: finalBillingAddress,
-      billing_country: billingCountry,
+      billing_country: billingSame ? "" : billingCountry,
       billing_company: billingCompany || null,
       billing_gstin: billingGST || null,
       payment_mode: paymentModeValue,
@@ -786,14 +836,15 @@ export default function OrderDetails() {
     const shippingWaiver = pricing.shippingWaived
       ? { code: SHIPPING_WAIVER_CODE, amount: SHIPPING_CHARGE_AMOUNT, reason: shippingWaiverReason }
       : null;
+    orderStep.finish();
     navigate("/orderDetail", { state: { orderPayload: payload, draftId, shippingWaiver, advanceWaiverCode: advanceWaiverCode || null } });
   };
 
   // CONTINUE TO NEXT SCREEN
   const confirmOrder = () => {
     // Validate delivery address when Home Delivery is selected
-    if (order.mode_of_delivery === "Home Delivery") {
-      if (!deliveryAddress.trim() || !deliveryCity.trim() || !deliveryState.trim() || !deliveryPincode.trim() || !deliveryCountry.trim()) {
+    if (homeDelivery) {
+      if (!deliveryAddress.trim() || !deliveryCity.trim() || !deliveryState.trim() || !deliveryCountry.trim()) {
         showPopup({
           title: "Delivery Address Required",
           message: "Please fill all delivery address fields (address, city, state, pincode, country).",
@@ -801,10 +852,10 @@ export default function OrderDetails() {
         });
         return;
       }
-      if (deliveryPincode.length !== 6) {
+      if (!postcodeOk(deliveryCountry, deliveryPincode)) {
         showPopup({
-          title: "Invalid Pincode",
-          message: "Pincode must be 6 digits.",
+          title: deliveryCountry === "India" ? "Invalid Pincode" : "Postcode Required",
+          message: deliveryCountry === "India" ? "Pincode must be 6 digits." : `Please enter the postcode for ${deliveryCountry}.`,
           type: "warning",
         });
         return;
@@ -812,10 +863,10 @@ export default function OrderDetails() {
     }
 
     if (!billingSame) {
-      if (!billingAddress || !billingCity || !billingState || !billingPincode) {
+      if (!billingAddress.trim() || !billingCity.trim() || !billingState.trim() || !postcodeOk(billingCountry || "India", billingPincode)) {
         showPopup({
           title: "Billing Address Required",
-          message: "Please fill full billing address.",
+          message: "Please fill the full billing address, with a correct pincode.",
           type: "warning",
         });
         return;
@@ -1295,884 +1346,258 @@ export default function OrderDetails() {
     }, 0);
   };
 
-  const handleLogout = async () => {
-    try {
-      // Clear form data
-      sessionStorage.removeItem("screen4FormData");
-      sessionStorage.removeItem("screen6FormData");
 
-      // ✅ Check if we have a saved associate session
-      const savedSession = sessionStorage.getItem("associateSession");
-
-      if (savedSession) {
-        // Restore the salesperson's session
-        const session = JSON.parse(savedSession);
-
-        // Set the session back in Supabase
-        const { error } = await supabase.auth.setSession({
-          access_token: session.access_token,
-          refresh_token: session.refresh_token
-        });
-
-        if (error) {
-          console.error("Failed to restore session:", error);
-          navigate("/login", { replace: true });
-          return;
-        }
-
-
-        // Clean up and navigate
-        sessionStorage.removeItem("associateSession");
-        sessionStorage.removeItem("returnToAssociate");
-        sessionStorage.setItem("requirePasswordVerificationOnReturn", "true");
-        navigate(sessionStorage.getItem("returnDashboard") || "/AssociateDashboard", { replace: true });
-      } else {
-        // No saved session - just navigate back
-        sessionStorage.setItem("requirePasswordVerificationOnReturn", "true");
-        navigate(sessionStorage.getItem("returnDashboard") || "/AssociateDashboard", { replace: true });
-      }
-    } catch (e) {
-      console.error("Logout error", e);
-      navigate("/login", { replace: true });
-    }
+  // ==================== SCREEN (Release 46) ====================
+  // Layout only: amounts, codes and checks come from the functions above.
+  const maxAdvance = mostAdvance;
+  const changeAdvance = (raw) => {
+    if (advanceWaiverCode) return;
+    setAdvancePayment((parseFloat(raw) || 0) > maxAdvance ? maxAdvance : raw);
   };
+  const minAdvanceRounded = Math.min(maxAdvance, Math.ceil(pricing.minAdvanceAmount));
+  const toPay = (storeCreditApplied || exchangeCtx) ? pricing.netAfterStoreCredit : pricing.netPayable;
+  const chips = [
+    discountApplied && { key: "c1", text: `${appliedCode} · ${discountPercent}% off`, remove: removeRegularDiscount },
+    discountApplied2 && { key: "c2", text: `${appliedCode2} · ${discountPercent2}% off`, remove: removeRegularDiscount2 },
+    birthdayApplied && { key: "bd", text: `SBBIRTHDAY · ${birthdayDiscount}% off`, remove: removeBirthdayDiscount },
+    flatDiscountAmount > 0 && { key: "flat", text: `${flatDiscountCode} · ₹${formatIndianNumber(flatDiscountAmount)} off`, remove: removeFlatDiscount },
+    advanceWaiverCode && { key: "adv", text: "Zero advance code", remove: removeAdvanceWaiver },
+    pricing.shippingWaived && { key: "ship", text: `${SHIPPING_WAIVER_CODE} · shipping waived`, remove: removeShippingWaiver },
+    storeCreditApplied && pricing.storeCreditUsed > 0 && { key: "sc", text: `Store credit · ₹${formatIndianNumber(pricing.storeCreditUsed)}`, remove: removeStoreCredit },
+  ].filter(Boolean);
+  const missing = [
+    homeDelivery && [deliveryAddress, deliveryCity, deliveryState, deliveryCountry].some((v) => !String(v || "").trim()) && "delivery address",
+    homeDelivery && !postcodeOk(deliveryCountry, deliveryPincode) && (deliveryCountry === "India" ? "6-digit pincode" : "postcode"),
+    !billingSame && ([billingAddress, billingCity, billingState].some((v) => !v.trim()) || !postcodeOk(billingCountry || "India", billingPincode)) && "billing address",
+    isAdvanceBelowMinimum && `advance of at least ₹${formatIndianNumber(pricing.minAdvanceAmount)}`,
+  ].filter(Boolean);
+  const textInput = (value, onChange, extra = {}) => (
+    <input type="text" className="of-input" value={value} onChange={(e) => onChange(e.target.value)} {...extra} />
+  );
+  const pickCountry = (setCountry, setPin, pin) => (c) => { setCountry(c); setPin(cleanPostcode(c, pin)); };
+  const pinLabel = (c) => (c === "India" ? "Pincode" : "Postcode / ZIP");
+  const pinProps = (c, label) => ({ maxLength: c === "India" ? 6 : 10, inputMode: c === "India" ? "numeric" : "text", autoCapitalize: "characters", "aria-label": label });
+
+  // What this order can use, ready to apply with one tap (at most two codes per order).
+  const codesUsed = [discountApplied, discountApplied2, birthdayApplied, flatDiscountAmount > 0].filter(Boolean).length;
+  const { best, next } = spendOffers(totalAmount - extrasTotal);
+  const firstOrder = customerInfo?.orderCount === 0;
+  const suggestions = codesUsed >= 2 || exchangeCtx ? [] : [
+    best && !(flatDiscountAmount > 0) && { code: best.code, text: `₹${formatIndianNumber(best.amount)} off`, why: `orders above ₹${formatIndianNumber(best.minSpend)}` },
+    !best && firstOrder && !(flatDiscountAmount > 0) && { code: "SBFIRST", text: `₹${formatIndianNumber(SHOPMORE_CODES.SBFIRST.amount)} off`, why: "first order" },
+    customerInfo?.birthday != null && !birthdayApplied && { code: "SBBIRTHDAY", text: "Birthday offer", why: birthdayText(customerInfo.birthday).toLowerCase() },
+  ].filter(Boolean);
+  const nextOffer = next && next.short <= totalAmount / 4 ? next : null;
+
+  const last = homeDelivery ? customerInfo?.lastAddress : null;
+  const addressEmpty = ![deliveryAddress, deliveryCity, deliveryState, deliveryPincode].some((v) => String(v || "").trim());
+  const useLastAddress = () => {
+    setDeliveryAddress(last.address); setDeliveryCity(last.city); setDeliveryState(last.state);
+    setDeliveryCountry(last.country); setDeliveryPincode(cleanPostcode(last.country, String(last.pincode)));
+  };
+  const draftNote = !canDraft ? "" : { saving: "Saving draft", saved: "Draft saved", failed: "Draft not saved yet, trying again" }[autoDraft.status] || "";
 
   return (
-    <div className="screen6">
-      {/* HEADER */}
-      <header className="pf-header">
-        <img src={Logo} alt="logo" className="pf-header-logo" onClick={handleLogout} />
-        <h1 className="pf-header-title">Order Detail</h1>
-      </header>
+    <div className="of">
+      {leaveDialog}
+      {previewOpen && (
+        <OrderPreview
+          customer={String(profile.full_name || "").split(" ")[0]}
+          items={order.items}
+          details={[
+            { label: "Name", value: profile.full_name },
+            { label: "Phone", value: formatPhoneNumber(profile.phone) },
+            { label: "Delivery address", value: homeDelivery ? [deliveryAddress, deliveryCity, deliveryState, deliveryPincode, deliveryCountry].filter((v) => String(v || "").trim()).join(", ") : "" },
+            { label: "Collect from", value: homeDelivery ? "" : STORE_ADDRESSES[order.mode_of_delivery] || order.mode_of_delivery },
+            { label: "Gift for", value: order.is_gifting ? [giftRecipientName, giftRecipientContact].filter(Boolean).join(", ") : "" },
+            { label: "GST invoice", value: billingSame ? "" : [billingCompany, billingGST && `GSTIN ${billingGST}`].filter(Boolean).join(", ") },
+            { label: "Delivery notes", value: deliveryNotes },
+          ]}
+          totals={[
+            { label: "Order total", value: `₹${formatIndianNumber(totalAmount)}` },
+            pricing.discountAmount > 0 && { label: "Discount", value: `− ₹${formatIndianNumber(pricing.discountAmount)}` },
+            pricing.shippingCharge > 0 && { label: "Shipping", value: `+ ₹${formatIndianNumber(pricing.shippingCharge)}` },
+            pricing.exchangeCreditUsed > 0 && { label: "Exchange credit", value: `− ₹${formatIndianNumber(pricing.exchangeCreditUsed)}` },
+            pricing.storeCreditUsed > 0 && { label: "Store credit", value: `− ₹${formatIndianNumber(pricing.storeCreditUsed)}` },
+            { label: "To pay", value: `₹${formatIndianNumber(toPay)}`, total: true },
+            { label: "Advance now", value: `₹${formatIndianNumber(sanitizedAdvance)}` },
+            { label: "Balance later", value: `₹${formatIndianNumber(pricing.remaining)}` },
+          ].filter(Boolean)}
+          onClose={closePreview}
+          onConfirm={confirmOrder}
+        />
+      )}
+      <FlowTop title="Payment" step={4} onBack={() => navigate(-1)} onLogo={askLeave} />
 
-      <div className="screen6-container">
-        {/* DELIVERY DETAILS */}
-        {order.mode_of_delivery === "Home Delivery" && (
-          <div className="section-box">
-            <h3>Delivery Details</h3>
-
-            <div className="row3">
-              <div className="field">
-                <label>Name:</label>
-                <span>{profile.full_name}</span>
-              </div>
-
-              <div className="field">
-                <label>Email:</label>
-                <span>{profile.email}</span>
-              </div>
-
-              <div className="field">
-                <label>Phone:</label>
-                <span>{formatPhoneNumber(profile.phone)}</span>
-              </div>
-            </div>
-
-            <div className="row3">
-              <div className="field">
-                <label>Country:</label>
-                <SearchableSelect
-                  options={countryOptions}
-                  value={deliveryCountry}
-                  onChange={setDeliveryCountry}
-                  placeholder="Select Country"
-                />
-              </div>
-
-              <div className="field">
-                <label>Pincode:</label>
-                <input
-                  className="input-line"
-                  maxLength={6}
-                  value={deliveryPincode}
-                  onChange={(e) =>
-                    setDeliveryPincode(e.target.value.replace(/\D/g, ""))
-                  }
-                />
-              </div>
-
-              <div className="field">
-                <label>State:</label>
-                <input
-                  className="input-line"
-                  value={deliveryState}
-                  onChange={(e) => setDeliveryState(e.target.value)}
-                />
-              </div>
-
-              <div className="field">
-                <label>City:</label>
-                <input
-                  className="input-line"
-                  value={deliveryCity}
-                  onChange={(e) => setDeliveryCity(e.target.value)}
-                />
-              </div>
-              <div className="field">
-                <label>Delivery Address:</label>
-                <input
-                  className="input-line"
-                  value={deliveryAddress}
-                  onChange={(e) => setDeliveryAddress(e.target.value)}
-                />
-              </div>
-            </div>
-
-            <div className="row3">
-              <div className="field">
-                <label>Delivery Date:</label>
-                <span>{order.delivery_date}</span>
-              </div>
-
-              <div className="field">
-                <label>Delivery Notes:</label>
-                <input
-                  className="input-line"
-                  value={deliveryNotes}
-                  onChange={(e) => setDeliveryNotes(e.target.value)}
-                />
-              </div>
-            </div>
-          </div>
-        )}
-
-        {STORE_ADDRESSES[order.mode_of_delivery] && (
-          <div className="section-box">
-            <h3>Delivery Details</h3>
-            <div className="row3">
-              <div className="field full-width-field">
-                <label>Store Address:</label>
-                <span>{STORE_ADDRESSES[order.mode_of_delivery]}</span>
-              </div>
-            </div>
-            <div className="row3">
-              <div className="field">
-                <label>Delivery Date:</label>
-                <span>{order.delivery_date}</span>
-              </div>
-
-              <div className="field">
-                <label>Delivery Notes:</label>
-                <input
-                  className="input-line"
-                  value={deliveryNotes}
-                  onChange={(e) => setDeliveryNotes(e.target.value)}
-                />
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* GIFT RECIPIENT DETAILS - Only show for gifting orders */}
-        {order.is_gifting && (
-          <div className="section-box">
-            <h3>Gift Recipient Details</h3>
-            <p style={{ fontSize: '12px', color: '#888', marginBottom: '12px' }}>
-              Optional — Provide details of the person receiving the gift
-            </p>
-            <div className="row3">
-              <div className="field">
-                <label>Recipient Name:</label>
-                <input
-                  className="input-line"
-                  value={giftRecipientName}
-                  onChange={(e) => setGiftRecipientName(e.target.value)}
-                  placeholder="Gift recipient's name"
-                />
-              </div>
-              <div className="field">
-                <label>Recipient Contact:</label>
-                <input
-                  className="input-line"
-                  value={giftRecipientContact}
-                  onChange={(e) => setGiftRecipientContact(e.target.value)}
-                  placeholder="Phone number or email"
-                />
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* BILLING DETAILS */}
-        <div className="section-box">
-          <h3>Billing Details</h3>
-
-          <div className="row3">
-            <div className="field">
-              <label>Required GST Invoice?</label>
-              <select
-                className="input-select"
-                value={billingSame ? "no" : "yes"}
-                onChange={(e) => setBillingSame(e.target.value === "no")}
-              >
-                <option value="no">No</option>
-                <option value="yes">Yes</option>
-              </select>
-            </div>
-          </div>
-
-          {!billingSame && (
-            <div className="row3">
-              <div className="field">
-                <label>Company Name:</label>
-                <input
-                  className="input-line"
-                  value={billingCompany}
-                  onChange={(e) => setBillingCompany(e.target.value)}
-                />
-              </div>
-              <div className="field">
-                <label>GSTIN:</label>
-                <input
-                  className="input-line"
-                  value={billingGST}
-                  onChange={(e) => setBillingGST(e.target.value)}
-                />
-              </div>
-              <div className="field">
-                <label>Billing Address:</label>
-                <input
-                  className="input-line"
-                  value={billingAddress}
-                  onChange={(e) => setBillingAddress(e.target.value)}
-                />
-              </div>
-
-              <div className="field">
-                <label>Country:</label>
-                <SearchableSelect
-                  options={countryOptions}
-                  value={billingCountry}
-                  onChange={setBillingCountry}
-                  placeholder="Select Country"
-                />
-              </div>
-              <div className="field">
-                <label>Pincode:</label>
-                <input
-                  className="input-line"
-                  maxLength={6}
-                  value={billingPincode}
-                  onChange={(e) =>
-                    setBillingPincode(e.target.value.replace(/\D/g, ""))
-                  }
-                />
-              </div>
-
-              <div className="field">
-                <label>State:</label>
-                <input
-                  className="input-line"
-                  value={billingState}
-                  onChange={(e) => setBillingState(e.target.value)}
-                />
-              </div>
-              <div className="field">
-                <label>City:</label>
-                <input
-                  className="input-line"
-                  value={billingCity}
-                  onChange={(e) => setBillingCity(e.target.value)}
-                />
-              </div>
+      <div className="of-body">
+        <div className="of-head">
+          {changes.length > 0 && (
+            <div className="of-note" role="status">
+              <span>{changes.map((c) => <React.Fragment key={c}>{c}<br /></React.Fragment>)}</span>
+              <button type="button" className="of-btn" onClick={() => setChanges([])}>Ok</button>
             </div>
           )}
         </div>
-
-        {/* PAYMENT DETAILS */}
-        <div className="section-box payment-section">
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <h3>Payment Details</h3>
-            <div style={{ display: "flex", gap: "10px", alignItems: "center" }}>
-              <span
-                style={{
-                  background: isCustomOrder ? "#fff3e0" : "#e8f5e9",
-                  color: isCustomOrder ? "#e65100" : "#2e7d32",
-                  padding: "6px 12px",
-                  borderRadius: "20px",
-                  fontSize: "13px",
-                  fontWeight: "600",
-                }}
-              >
-                {isCustomOrder ? "Custom Order" : "Standard Order"}
-              </span>
-              <button onClick={handleDiscount} className="apply-discount-btn" style={{ background: '#d5b85a', border: "none", color: 'white', borderRadius: 5, }}>
-                Collector Code
-              </button>
-              <button
-                onClick={() => setShowSplitModal(true)}
-                className="apply-discount-btn"
-                style={{ background: '#1565c0', border: "none", color: 'white', borderRadius: 5, }}
-              >
-                Split Payment
-              </button>
-              {/* Store Credit Button - Only show if user has store credits */}
-              {availableStoreCredit > 0 && (
-                <button
-                  onClick={handleApplyStoreCredit}
-                  className="apply-discount-btn"
-                  style={{
-                    background: storeCreditApplied ? '#4caf50' : '#9c27b0',
-                    border: "none",
-                    height: "30px",
-                    color: 'white',
-                    borderRadius: 5,
-                    opacity: !isStoreCreditValid ? 0.6 : 1,
-                  }}
-                  disabled={!isStoreCreditValid}
-                >
-                  Store Credit
+        <main className="of-main">
+          {/* ---------- delivery ---------- */}
+          <Section title="Delivery" hint={homeDelivery ? [profile.full_name, formatPhoneNumber(profile.phone), profile.email].filter(Boolean).join(" · ") : STORE_ADDRESSES[order.mode_of_delivery] || order.mode_of_delivery}>
+            <div className="of-grid is-pairs">
+              {last && addressEmpty && (
+                <button type="button" className="of-btn is-strong is-wide of-last-address" onClick={useLastAddress}>
+                  <b>Same as last time</b><span>{[last.address, last.city, last.pincode].filter(Boolean).join(", ")}</span>
                 </button>
               )}
-
-              {/* Loyalty Points Button - Only show if user has 100+ points */}
-              {/* {availableLoyaltyPoints >= 100 && (
-                <button
-                  onClick={handleApplyLoyaltyPoints}
-                  style={{
-                    background: loyaltyPointsApplied ? '#4caf50' : '#ff9800',
-                    border: "none",
-                    height: "30px",
-                    color: 'white',
-                    borderRadius: 5,
-                    padding: '0 12px',
-                    cursor: 'pointer',
-                    fontSize: '13px',
-                  }}
-                >
-                  Loyalty Points ({availableLoyaltyPoints})
-                </button>
-              )} */}
-            </div>
-          </div>
-
-          {/* Store Credit Info Banner */}
-          {availableStoreCredit > 0 && (
-            <div
-              style={{
-                background: isStoreCreditValid ? "#f3e5f5" : "#ffebee",
-                border: `1px solid ${isStoreCreditValid ? "#ce93d8" : "#ef9a9a"}`,
-                borderRadius: "8px",
-                padding: "12px 16px",
-                marginBottom: "16px",
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-              }}
-            >
-              <div>
-                <span style={{ fontWeight: "600", color: isStoreCreditValid ? "#7b1fa2" : "#c62828" }}>
-                  Store Credit Available: ₹{formatIndianNumber(availableStoreCredit)}
-                </span>
-                <span style={{
-                  fontSize: "12px",
-                  color: isStoreCreditValid ? "#666" : "#c62828",
-                  marginLeft: "12px"
-                }}>
-                  {isStoreCreditValid
-                    ? `Valid till: ${formatDate(storeCreditExpiry)}`
-                    : `Expired on: ${formatDate(storeCreditExpiry)}`}
-                </span>
-              </div>
-              {!storeCreditApplied && isStoreCreditValid && (
-                <button
-                  onClick={handleApplyStoreCredit}
-                  style={{
-                    background: "#9c27b0",
-                    color: "white",
-                    border: "none",
-                    padding: "6px 16px",
-                    borderRadius: "4px",
-                    cursor: "pointer",
-                    fontWeight: "500",
-                  }}
-                >
-                  Apply
-                </button>
+              {homeDelivery && (
+                <>
+                  <Field label="Address" required wide>{textInput(deliveryAddress, setDeliveryAddress, { placeholder: "House, street, area", "aria-label": "Delivery address" })}</Field>
+                  <Field label="Country" required>
+                    <SearchableSelect options={countryOptions} value={deliveryCountry} onChange={pickCountry(setDeliveryCountry, setDeliveryPincode, deliveryPincode)} placeholder="Choose country" className="is-fixed" />
+                  </Field>
+                  <Field label={pinLabel(deliveryCountry)} required={!NO_POSTCODE.includes(deliveryCountry)}>{textInput(deliveryPincode, (v) => setDeliveryPincode(cleanPostcode(deliveryCountry, v)), { ...pinProps(deliveryCountry, "Delivery pincode"), placeholder: deliveryCountry === "India" ? "Fills the city and state" : "" })}</Field>
+                  <Field label="City" required>{textInput(deliveryCity, setDeliveryCity, { "aria-label": "Delivery city" })}</Field>
+                  <Field label="State" required>{textInput(deliveryState, setDeliveryState, { "aria-label": "Delivery state" })}</Field>
+                </>
               )}
+              <Field label="Delivery notes" wide>{textInput(deliveryNotes, setDeliveryNotes, { placeholder: "Optional", "aria-label": "Delivery notes" })}</Field>
             </div>
+          </Section>
+
+          {/* Gifting orders only */}
+          {order.is_gifting && (
+            <Section title="Gift for" hint="Optional. The person receiving the gift.">
+              <div className="of-grid is-pairs">
+                <Field label="Name">{textInput(giftRecipientName, setGiftRecipientName, { "aria-label": "Gift recipient name" })}</Field>
+                <Field label="Phone or email">{textInput(giftRecipientContact, setGiftRecipientContact, { "aria-label": "Gift recipient contact" })}</Field>
+              </div>
+            </Section>
           )}
 
-          {/* Loyalty Points Info Banner */}
-          {/* {availableLoyaltyPoints > 0 && (
-            <div
-              style={{
-                background: "#fff3e0",
-                border: "1px solid #ffcc80",
-                borderRadius: "8px",
-                padding: "12px 16px",
-                marginBottom: "16px",
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-              }}
-            >
-              <div>
-                <span style={{ fontWeight: "600", color: "#e65100" }}>
-                  Loyalty Points: {availableLoyaltyPoints} pts
-                </span>
-                <span style={{ fontSize: "12px", color: "#666", marginLeft: "12px" }}>
-                  (Worth ₹{formatIndianNumber(availableLoyaltyPoints * 0.10)} • Min 100 pts to redeem)
-                </span>
+          {/* ---------- billing ---------- */}
+          <Section
+            title="GST invoice"
+            hint={billingSame ? "Not needed for this order." : ""}
+            action={<Seg label="GST invoice needed" value={billingSame ? "no" : "yes"} onChange={(v) => setBillingSame(v === "no")} options={[{ value: "no", label: "No" }, { value: "yes", label: "Yes" }]} />}
+          >
+            {!billingSame && (
+              <div className="of-grid is-pairs">
+                <Field label="Company">{textInput(billingCompany, setBillingCompany, { "aria-label": "Company" })}</Field>
+                <Field label="GSTIN">{textInput(billingGST, setBillingGST, { "aria-label": "GSTIN" })}</Field>
+                <Field label="Billing address" required wide>{textInput(billingAddress, setBillingAddress, { "aria-label": "Billing address" })}</Field>
+                <Field label="Country">
+                  <SearchableSelect options={countryOptions} value={billingCountry} onChange={pickCountry(setBillingCountry, setBillingPincode, billingPincode)} placeholder="Choose country" className="is-fixed" />
+                </Field>
+                <Field label={pinLabel(billingCountry)} required>{textInput(billingPincode, (v) => setBillingPincode(cleanPostcode(billingCountry, v)), pinProps(billingCountry, "Billing pincode"))}</Field>
+                <Field label="City" required>{textInput(billingCity, setBillingCity, { "aria-label": "Billing city" })}</Field>
+                <Field label="State" required>{textInput(billingState, setBillingState, { "aria-label": "Billing state" })}</Field>
               </div>
-              {!loyaltyPointsApplied && availableLoyaltyPoints >= 100 && (
-                <button
-                  onClick={handleApplyLoyaltyPoints}
-                  style={{
-                    background: "#ff9800",
-                    color: "white",
-                    border: "none",
-                    padding: "6px 16px",
-                    borderRadius: "20px",
-                    cursor: "pointer",
-                    fontSize: "13px",
-                  }}
-                >
-                  Redeem Points
-                </button>
-              )}
-            </div>
-          )} */}
+            )}
+          </Section>
 
-          {/* Applied Discounts Display */}
-          {(discountApplied || discountApplied2 || birthdayApplied || storeCreditApplied || flatDiscountAmount > 0 || pricing.shippingWaived || !!advanceWaiverCode) && (
-            <div
-              className="applied-discounts"
-              style={{
-                display: "flex",
-                gap: "10px",
-                flexWrap: "wrap",
-                marginBottom: "16px",
-                paddingBottom: "16px",
-                borderBottom: "1px solid #eee",
-              }}
-            >
-              {discountApplied && (
-                <div
-                  className="discount-tag"
-                  style={{
-                    background: "#e8f5e9",
-                    color: "#2e7d32",
-                    padding: "6px 12px",
-                    borderRadius: "20px",
-                    display: "flex",
-                    alignItems: "center",
-                    gap: "8px",
-                    fontSize: "14px",
-                  }}
-                >
-                  <span>🏷️ {appliedCode} ({discountPercent}%)</span>
-                  <button
-                    onClick={removeRegularDiscount}
-                    style={{
-                      background: "none",
-                      border: "none",
-                      cursor: "pointer",
-                      fontSize: "16px",
-                      color: "#666",
-                    }}
-                  >×</button>
-                </div>
-              )}
-              {discountApplied2 && (
-                <div
-                  className="discount-tag"
-                  style={{
-                    background: "#e8f5e9",
-                    color: "#2e7d32",
-                    padding: "6px 12px",
-                    borderRadius: "20px",
-                    display: "flex",
-                    alignItems: "center",
-                    gap: "8px",
-                    fontSize: "14px",
-                  }}
-                >
-                  <span>🏷️ {appliedCode2} ({discountPercent2}%)</span>
-                  <button
-                    onClick={removeRegularDiscount2}
-                    style={{
-                      background: "none",
-                      border: "none",
-                      cursor: "pointer",
-                      fontSize: "16px",
-                      color: "#666",
-                    }}
-                  >×</button>
-                </div>
-              )}
-              {birthdayApplied && (
-                <div
-                  className="discount-tag birthday"
-                  style={{
-                    background: "#fff3e0",
-                    color: "#e65100",
-                    padding: "6px 12px",
-                    borderRadius: "20px",
-                    display: "flex",
-                    alignItems: "center",
-                    gap: "8px",
-                    fontSize: "14px",
-                  }}
-                >
-                  <span>🎂 SBBIRTHDAY ({birthdayDiscount}%)</span>
-                  <button
-                    onClick={removeBirthdayDiscount}
-                    style={{
-                      background: "none",
-                      border: "none",
-                      cursor: "pointer",
-                      fontSize: "16px",
-                      color: "#666",
-                    }}
-                  >×</button>
-                </div>
-              )}
-              {/* Combined-total badge — shown whenever 2+ percent discounts stack
-                  (two regular codes, or a regular code + birthday). */}
-              {([discountApplied, discountApplied2, birthdayApplied].filter(Boolean).length >= 2) && (
-                <div
-                  style={{
-                    background: "#d5b85a",
-                    color: "white",
-                    padding: "6px 12px",
-                    borderRadius: "20px",
-                    fontSize: "14px",
-                    fontWeight: "600",
-                  }}
-                >
-                  Total: {totalDiscount}% OFF
-                </div>
-              )}
-              {flatDiscountAmount > 0 && (
-                <div
-                  className="discount-tag flat-discount"
-                  style={{
-                    background: "#f5ecd0",
-                    color: "#8B7355",
-                    padding: "6px 12px",
-                    borderRadius: "20px",
-                    display: "flex",
-                    alignItems: "center",
-                    gap: "8px",
-                    fontSize: "14px",
-                  }}
-                >
-                  <span>🛍️ {flatDiscountCode} (₹{formatIndianNumber(flatDiscountAmount)} off)</span>
-                  <button
-                    onClick={removeFlatDiscount}
-                    style={{
-                      background: "none",
-                      border: "none",
-                      cursor: "pointer",
-                      fontSize: "16px",
-                      color: "#666",
-                    }}
-                  >×</button>
-                </div>
-              )}
-              {advanceWaiverCode && (
-                <div
-                  className="discount-tag advance-waiver"
-                  style={{
-                    background: "#e8f5e9",
-                    color: "#2e7d32",
-                    padding: "6px 12px",
-                    borderRadius: "20px",
-                    display: "flex",
-                    alignItems: "center",
-                    gap: "8px",
-                    fontSize: "14px",
-                  }}
-                >
-                  <span>✓ Code applied</span>
-                  <button
-                    onClick={removeAdvanceWaiver}
-                    style={{ background: "none", border: "none", cursor: "pointer", fontSize: "16px", color: "#666" }}
-                  >×</button>
-                </div>
-              )}
-              {pricing.shippingWaived && (
-                <div
-                  className="discount-tag shipping-waiver"
-                  title={`Reason: ${shippingWaiverReason}`}
-                  style={{
-                    background: "#e3f2fd",
-                    color: "#1565c0",
-                    padding: "6px 12px",
-                    borderRadius: "20px",
-                    display: "flex",
-                    alignItems: "center",
-                    gap: "8px",
-                    fontSize: "14px",
-                  }}
-                >
-                  <span>🚚 {SHIPPING_WAIVER_CODE} (shipping waived)</span>
-                  <button
-                    onClick={removeShippingWaiver}
-                    style={{
-                      background: "none",
-                      border: "none",
-                      cursor: "pointer",
-                      fontSize: "16px",
-                      color: "#666",
-                    }}
-                  >×</button>
-                </div>
-              )}
-              {storeCreditApplied && (
-                <div
-                  className="discount-tag store-credit"
-                  style={{
-                    background: "#f3e5f5",
-                    color: "#7b1fa2",
-                    padding: "6px 12px",
-                    borderRadius: "20px",
-                    display: "flex",
-                    alignItems: "center",
-                    gap: "8px",
-                    fontSize: "14px",
-                  }}
-                >
-                  <span>Store Credit (₹{formatIndianNumber(pricing.storeCreditUsed)})</span>
-                  <button
-                    onClick={removeStoreCredit}
-                    style={{
-                      background: "none",
-                      border: "none",
-                      cursor: "pointer",
-                      fontSize: "16px",
-                      color: "#666",
-                    }}
-                  >×</button>
-                </div>
-              )}
-              {/* {loyaltyPointsApplied && (
-                <div
-                  style={{
-                    background: "#fff3e0",
-                    color: "#e65100",
-                    padding: "6px 12px",
-                    borderRadius: "20px",
-                    display: "flex",
-                    alignItems: "center",
-                    gap: "8px",
-                    fontSize: "14px",
-                  }}
-                >
-                  <span>Loyalty Points ({pricing.loyaltyPointsUsed} pts = ₹{formatIndianNumber(pricing.loyaltyDiscount)})</span>
-                  <button
-                    onClick={removeLoyaltyPoints}
-                    style={{
-                      background: "none",
-                      border: "none",
-                      cursor: "pointer",
-                      fontSize: "16px",
-                      color: "#666",
-                    }}
-                  >×</button>
-                </div>
-              )} */}
-            </div>
-          )}
-
-          <div className="row3">
-            <div className="field">
-              <label>Mode of Payment:</label>
-              {isSplitPayment ? (
-                <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center" }}>
-                  {splitPayments.map((sp, idx) => (
-                    <span key={idx} style={{
-                      background: "#e3f2fd",
-                      padding: "4px 10px",
-                      borderRadius: "12px",
-                      fontSize: "13px",
-                    }}>
-                      {sp.mode} (₹{formatIndianNumber(sp.amount)})
-                    </span>
-                  ))}
-                  <button
-                    onClick={removeSplitPayment}
-                    style={{
-                      background: "none",
-                      border: "none",
-                      cursor: "pointer",
-                      fontSize: "16px",
-                      color: "#c62828",
-                    }}
-                  >×</button>
-                </div>
-              ) : (
-                <select
-                  className="input-select"
-                  value={paymentMode}
-                  onChange={(e) => setPaymentMode(e.target.value)}
-                >
-                  <option value="UPI">UPI</option>
-                  <option value="COD">Cash</option>
-                  <option value="Credit Card">Credit Card</option>
-                  <option value="Debit Card">Debit Card</option>
-                  <option value="Net Banking">Net Banking</option>
-                </select>
-              )}
-            </div>
-
-            <div className="field">
-              <label>Total Amount:</label>
-              <span>₹{formatIndianNumber(totalAmount)}</span>
-            </div>
-            <div className="field flex-wrap">
-              <label>
-                Min. Advance
-                {!advanceWaiverCode && isCustomOrder && <span style={{ color: "#e65100", marginLeft: 4 }}>(Custom - {minAdvancePct}%)</span>}
-                {!advanceWaiverCode && !isCustomOrder && <span style={{ color: "#2e7d32", marginLeft: 4 }}>(Standard - {minAdvancePct}%)</span>}
-              </label>
-              <span>₹{formatIndianNumber(pricing.minAdvanceAmount)}</span>
-            </div>
-          </div>
-
-          {(discountApplied || discountApplied2 || birthdayApplied) && (
-            <div className="row3">
-              <div className="field">
-                <label>Collector Code:</label>
-                <span>- ₹{formatIndianNumber(pricing.percentDiscountAmount)}</span>
-              </div>
-              <div className="field">
-                <label>Subtotal:</label>
-                <span>₹{formatIndianNumber(Math.max(0, totalAmount - pricing.percentDiscountAmount))}</span>
-              </div>
-            </div>
-          )}
-
-          {pricing.flatDiscountAmount > 0 && (
-            <div className="row3">
-              <div className="field">
-                <label>{pricing.flatDiscountCode}:</label>
-                <span>- ₹{formatIndianNumber(pricing.flatDiscountAmount)}</span>
-              </div>
-              <div className="field">
-                <label>Subtotal:</label>
-                <span>₹{formatIndianNumber(Math.max(0, totalAmount - pricing.percentDiscountAmount - pricing.flatDiscountAmount))}</span>
-              </div>
-            </div>
-          )}
-
-          {pricing.shippingApplies && (
-            <div className="row3">
-              <div className="field">
-                <label>Shipping Charges:</label>
-                {pricing.shippingWaived ? (
-                  <span style={{ color: "#1565c0" }}>
-                    <s>₹{formatIndianNumber(SHIPPING_CHARGE_AMOUNT)}</s> Waived ({SHIPPING_WAIVER_CODE})
+          {/* ---------- codes and credit ---------- */}
+          <Section title="Codes and credit" hint={chips.length ? "" : "Add a collector code, if the client has one."}
+            action={<button type="button" className="of-btn" onClick={handleDiscount}>+ Add code</button>}>
+            {chips.length > 0 && (
+              <div className="of-extras">
+                {chips.map((c) => (
+                  <span className="of-chip" key={c.key} title={c.key === "ship" ? `Reason: ${shippingWaiverReason}` : undefined}>
+                    {c.text}<button type="button" aria-label={`Remove ${c.text}`} onClick={c.remove}>×</button>
                   </span>
-                ) : (
-                  <span>+ ₹{formatIndianNumber(pricing.shippingCharge)}</span>
-                )}
+                ))}
+                {[discountApplied, discountApplied2, birthdayApplied].filter(Boolean).length >= 2 && <b>{totalDiscount}% off in all</b>}
               </div>
-              <div className="field">
-                <label>Net Payable:</label>
-                <span>₹{formatIndianNumber(pricing.netPayable)}</span>
+            )}
+            {(suggestions.length > 0 || nextOffer) && (
+              <div className="of-offers">
+                {suggestions.map((o) => (
+                  <button key={o.code} type="button" onClick={() => applyCollectorCode(o.code)}>
+                    <span><b>{o.text}</b><small>{o.code}, {o.why}</small></span><i>Apply</i>
+                  </button>
+                ))}
+                {nextOffer && <p className="of-offer">₹{formatIndianNumber(nextOffer.short)} more in products gets <b>₹{formatIndianNumber(nextOffer.amount)} off</b> ({nextOffer.code}).</p>}
               </div>
-            </div>
-          )}
-
-          {/* Exchange credit (r42) */}
-          {exchangeCtx && (
-            <div className="row3">
-              <div className="field">
-                <label>Exchange credit ({exchangeCtx.originalNo}):</label>
-                <span style={{ color: "#8a6d1a", fontWeight: "600" }}>- ₹{formatIndianNumber(pricing.exchangeCreditUsed)}</span>
-              </div>
-              <div className="field">
-                <label>{pricing.exchangeLeftOver > 0 ? "Left over, to store credit:" : "Client pays the difference:"}</label>
-                <span style={{ fontWeight: "700", color: "#2e7d32" }}>₹{formatIndianNumber(pricing.exchangeLeftOver > 0 ? pricing.exchangeLeftOver : pricing.netAfterExchange)}</span>
-              </div>
-            </div>
-          )}
-
-          {/* Store Credit Applied Row */}
-          {storeCreditApplied && pricing.storeCreditUsed > 0 && (
-            <div className="row3">
-              <div className="field">
-                <label>Store Credit Applied:</label>
-                <span style={{ color: "#7b1fa2", fontWeight: "600" }}>- ₹{formatIndianNumber(pricing.storeCreditUsed)}</span>
-              </div>
-              <div className="field">
-                <label>Net Payable:</label>
-                <span style={{ fontWeight: "700", color: "#2e7d32" }}>₹{formatIndianNumber(pricing.netAfterStoreCredit)}</span>
-              </div>
-              {pricing.remainingStoreCredit > 0 && (
-                <div className="field">
-                  <label>Remaining Store Credit:</label>
-                  <span style={{ color: "#666" }}>₹{formatIndianNumber(pricing.remainingStoreCredit)}</span>
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* Loyalty Points Applied Row */}
-          {/* {loyaltyPointsApplied && pricing.loyaltyDiscount > 0 && (
-            <div className="row3">
-              <div className="field">
-                <label>Loyalty Points Redeemed:</label>
-                <span style={{ color: "#e65100", fontWeight: "600" }}>
-                  {pricing.loyaltyPointsUsed} pts = - ₹{formatIndianNumber(pricing.loyaltyDiscount)}
+            )}
+            {/* Store credit — only when the client has some */}
+            {availableStoreCredit > 0 && !storeCreditApplied && (
+              <div className="of-note">
+                <span>
+                  <b>Store credit ₹{formatIndianNumber(availableStoreCredit)}</b><br />
+                  {isStoreCreditValid ? `Valid till ${formatDate(storeCreditExpiry)}` : `Expired on ${formatDate(storeCreditExpiry)}`}
                 </span>
+                {isStoreCreditValid && <button type="button" className="of-btn is-strong" onClick={handleApplyStoreCredit}>Use it</button>}
               </div>
-              <div className="field">
-                <label>Remaining Points:</label>
-                <span style={{ color: "#666" }}>{availableLoyaltyPoints - pricing.loyaltyPointsUsed} pts</span>
-              </div>
-            </div>
-          )} */}
+            )}
+          </Section>
 
-          <div className="row3">
-            <div className="field">
-              <label>Advance Payment (Amount):</label>
-              <input
-                className="input-line"
-                type="number"
-                value={advanceWaiverCode ? 0 : advancePayment}
-                onChange={(e) => {
-                  if (advanceWaiverCode) return;
-                  const val = parseFloat(e.target.value) || 0;
-                  const maxAmount = exchangeCtx ? pricing.netAfterStoreCredit : (pricing.netAfterStoreCredit || pricing.netPayable || totalAmount);
-                  if (val > maxAmount) {
-                    setAdvancePayment(maxAmount);
-                  } else {
-                    setAdvancePayment(e.target.value);
-                  }
-                }}
-                max={(storeCreditApplied || exchangeCtx) ? pricing.netAfterStoreCredit : totalAmount}
-                disabled={isSplitPayment || !!advanceWaiverCode}
-                style={isSplitPayment || advanceWaiverCode ? { background: "#f5f5f5" } : {}}
-              />
-            </div>
-            <div className="field">
-              <label>Balance:</label>
-              <span style={{ fontWeight: "600", color: pricing.remaining > 0 ? "#333" : "#2e7d32" }}>
-                ₹{formatIndianNumber(pricing.remaining)}
-              </span>
-            </div>
+          {/* ---------- advance ---------- */}
+          <Section
+            title="Advance payment"
+            hint={advanceWaiverCode ? "No advance is needed: a zero advance code is applied."
+              : `${isCustomOrder ? "Custom" : "Standard"} order: at least ${minAdvancePct}%, ₹${formatIndianNumber(pricing.minAdvanceAmount)}.`}
+          >
+            {isSplitPayment ? (
+              <div className="of-extras">
+                {splitPayments.map((sp, idx) => <span key={idx} className="of-chip is-plain">{sp.mode} · ₹{formatIndianNumber(sp.amount)}</span>)}
+                <button type="button" className="of-btn" onClick={() => setShowSplitModal(true)}>Change split</button>
+                <button type="button" className="of-btn" onClick={removeSplitPayment}>Remove split</button>
+              </div>
+            ) : (
+              <>
+                <Field label="Paid by">
+                  <div className="of-sizes is-words">
+                    {[["UPI", "UPI"], ["COD", "Cash"], ["Credit Card", "Credit card"], ["Debit Card", "Debit card"], ["Net Banking", "Net banking"]].map(([v, l]) => (
+                      <button key={v} type="button" aria-pressed={paymentMode === v} onClick={() => setPaymentMode(v)}>{l}</button>
+                    ))}
+                  </div>
+                </Field>
+                <div className="of-advance">
+                  <Field label="Amount received (₹)" required={!advanceWaiverCode}>
+                    <input type="number" inputMode="decimal" min="0" className="of-input" aria-label="Advance amount" value={advanceWaiverCode ? 0 : advancePayment ?? ""}
+                      onChange={(e) => changeAdvance(e.target.value)} max={maxAdvance} disabled={!!advanceWaiverCode} />
+                  </Field>
+                  {!advanceWaiverCode && (
+                    <div className="of-btns">
+                      <button type="button" className="of-btn" onClick={() => changeAdvance(minAdvanceRounded)}>Minimum ₹{formatIndianNumber(minAdvanceRounded)}</button>
+                      <button type="button" className="of-btn" onClick={() => changeAdvance(maxAdvance)}>Full amount</button>
+                      <button type="button" className="of-btn" onClick={() => setShowSplitModal(true)}>Split payment</button>
+                    </div>
+                  )}
+                </div>
+              </>
+            )}
+            {sanitizedAdvance > 0 && <p className="of-balance">{pricing.remaining > 0 ? <>Balance of <b>₹{formatIndianNumber(pricing.remaining)}</b> to collect by delivery.</> : "Paid in full. Nothing to collect later."}</p>}
+            <AdvanceProofPicker parts={advanceParts} />
+          </Section>
+        </main>
+
+        {/* ---------- what the client pays ---------- */}
+        <aside className="of-side">
+          <section className="of-card of-summary">
+            <div className="of-card-head"><div><h2>Order summary</h2></div>{draftNote && <small className="of-saved" role="status">{draftNote}</small>}</div>
+            <FlowItems items={order.items} />
+            <dl className="of-totals">
+              <div><dt>Order total</dt><dd>₹{formatIndianNumber(totalAmount)}</dd></div>
+              {pricing.percentDiscountAmount > 0 && <div><dt>Collector code</dt><dd>− ₹{formatIndianNumber(pricing.percentDiscountAmount)}</dd></div>}
+              {pricing.flatDiscountAmount > 0 && <div><dt>{pricing.flatDiscountCode}</dt><dd>− ₹{formatIndianNumber(pricing.flatDiscountAmount)}</dd></div>}
+              {pricing.shippingApplies && (
+                <div><dt>Shipping</dt><dd>{pricing.shippingWaived ? <><s>₹{formatIndianNumber(SHIPPING_CHARGE_AMOUNT)}</s> waived</> : `+ ₹${formatIndianNumber(pricing.shippingCharge)}`}</dd></div>
+              )}
+              {exchangeCtx && <div><dt>Exchange credit ({exchangeCtx.originalNo})</dt><dd>− ₹{formatIndianNumber(pricing.exchangeCreditUsed)}</dd></div>}
+              {storeCreditApplied && pricing.storeCreditUsed > 0 && <div><dt>Store credit</dt><dd>− ₹{formatIndianNumber(pricing.storeCreditUsed)}</dd></div>}
+              {pricing.codCharge > 0 && <div><dt>Cash charge</dt><dd>₹{formatIndianNumber(pricing.codCharge)}</dd></div>}
+              <div className="is-total"><dt>To pay</dt><dd>₹{formatIndianNumber(toPay)}</dd></div>
+              <div><dt>Advance</dt><dd>− ₹{formatIndianNumber(sanitizedAdvance)}</dd></div>
+              <div><dt>Balance later</dt><dd><b>₹{formatIndianNumber(pricing.remaining)}</b></dd></div>
+              {exchangeCtx && pricing.exchangeLeftOver > 0 && <div><dt>Left over, to store credit</dt><dd>₹{formatIndianNumber(pricing.exchangeLeftOver)}</dd></div>}
+              {storeCreditApplied && pricing.remainingStoreCredit > 0 && <div><dt>Store credit left</dt><dd>₹{formatIndianNumber(pricing.remainingStoreCredit)}</dd></div>}
+            </dl>
+          </section>
+          <div className="of-actions">
+            {missing.length > 0 && <p className="of-missing" role="status">Still needed: {missing.join(", ")}</p>}
+            <p className="of-actions-total"><small>To pay</small><b>₹{formatIndianNumber(Math.round(toPay))}</b></p>
+            <button type="button" className="of-btn is-primary" onClick={confirmOrder}>Continue</button>
+            <div className="of-actions-more"><button type="button" className="of-btn" onClick={() => setPreviewOpen(true)}>Preview</button></div>
           </div>
-
-          <AdvanceProofPicker parts={advanceParts} />
-
-          {pricing.codCharge > 0 && (
-            <div className="row3">
-              <div className="field">
-                <label>Cash Charge:</label>
-                <span>₹{formatIndianNumber(pricing.codCharge)}</span>
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* CONFIRM BUTTON */}
-        <button className="confirm-btn" onClick={confirmOrder}>
-          Continue
-        </button>
-        <button className="back-btn" onClick={() => navigate(-1)}>←</button>
+        </aside>
       </div>
 
       {/* Popup Component */}

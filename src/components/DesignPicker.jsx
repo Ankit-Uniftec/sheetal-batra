@@ -69,10 +69,10 @@ export function DesignSummary({ ready, readyHere, line, lockReason, onReady }) {
   return (
     <div data-testid="design-summary">
       {onReady && (
-        <div style={note}>
+        <div className="ds-line" style={note}>
           {ready ? (
             <>
-              <b style={{ color: "#2e7d32" }}>Ready piece</b>
+              <b style={{ color: "#6a4f0c" }}>Ready piece</b>
               <span>({readyHere} in stock, garments locked)</span>
               <button type="button" style={smallBtn} onClick={() => onReady(false)}>Make to order instead</button>
             </>
@@ -87,16 +87,16 @@ export function DesignSummary({ ready, readyHere, line, lockReason, onReady }) {
           )}
         </div>
       )}
-      <div style={{ ...note, marginTop: 0 }}>
+      <div className="ds-line" style={{ ...note, marginTop: 0 }}>
         <span>
           {(line.price_parts || []).map((p, i) => (
             <span key={i}>{i ? " + " : ""}{p.label} {inr(p.amount)}</span>
           ))}
-          {" "}= <b>{inr(total)}</b>
+          {(line.price_parts || []).length > 1 && <> = <b>{inr(total)}</b></>}
           {line.discount_exempt ? <span> (of which {inr(line.discount_exempt)} has no discount)</span> : null}
         </span>
         {line.payment_order_type === "Custom" && (
-          <span style={{ color: "#e65100" }} data-testid="design-custom-why">
+          <span className="ds-why" style={{ color: "#9a5a00" }} data-testid="design-custom-why">
             {onReady ? `Custom (${line.advance_pct}% advance, not returnable)` : "Custom"}: {(line.custom_why || []).join(", ") || "not a standard option"}
           </span>
         )}
@@ -106,20 +106,20 @@ export function DesignSummary({ ready, readyHere, line, lockReason, onReady }) {
 }
 
 /** Cart: change colour, fabric or dupatta of a design line already added. */
-export function DesignLineEditor({ design, item, onChange }) {
+export function DesignLineEditor({ design, item, onChange, hideColour = false }) {
   if (!design) return <p className="muted">This design is no longer on sale; its saved price is kept.</p>;
   const { fabrics, dupattas } = designChoiceLists(design);
   const dupattaValue = item.includes_dupatta === false || !item.dupatta_type ? NO_DUPATTA : item.dupatta_type;
   const sel = { minHeight: 40, padding: "0 8px" };
   return (
     <div className="row" data-testid="design-line-editor">
-      <div className="field">
+      {!hideColour && <div className="field">
         <label>Colour</label>
         <select className="input-line" style={sel} value={item.design_colour || ""} onChange={(e) => onChange({ design_colour: e.target.value })}>
           {!item.design_colour_listed && item.design_colour && <option value={item.design_colour}>{item.design_colour} (other)</option>}
           {(design.colours || []).map((c) => <option key={c.id} value={c.colour}>{c.colour}</option>)}
         </select>
-      </div>
+      </div>}
       {fabrics.length > 1 && (
         <div className="field">
           <label>Fabric</label>

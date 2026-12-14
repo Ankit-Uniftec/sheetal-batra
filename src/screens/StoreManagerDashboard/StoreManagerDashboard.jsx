@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
+import { extrasQty } from "../../utils/orderLine";
 import { itemGroupName } from "../../utils/itemGroupName";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "../../lib/supabaseClient";
@@ -366,8 +367,8 @@ export default function StoreManagerDashboard() {
         period.forEach(o => (o.items || []).forEach(it => {
             (it.extras || []).forEach(ex => {
                 const p = Number(ex.price || 0);
-                if (p > 0) extrasExcluded += 1;
-                else extrasIncluded += 1;
+                if (p > 0) extrasExcluded += extrasQty(it);
+                else extrasIncluded += extrasQty(it);
             });
         }));
         const extrasTotal = extrasIncluded + extrasExcluded;

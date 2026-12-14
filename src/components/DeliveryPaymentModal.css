@@ -396,3 +396,50 @@
   font-size: 13px;
   text-align: center;
 }
+
+/* ------------------------------------------------------------------
+   Premium look (SA release): the same fonts, gold and sizes as the new
+   dashboards. These windows open outside a dashboard's own styles, so
+   the fonts are set here.
+   ------------------------------------------------------------------ */
+.dpm-overlay { background: rgba(43, 34, 14, .42); }
+.dpm-overlay .dpm-modal { max-width: 540px; padding: 24px; border-radius: 18px; box-shadow: 0 18px 50px rgba(60, 45, 15, .22); }
+.dpm-overlay :where(.dpm-modal, .dpm-modal *) { font-family: "Jost", sans-serif !important; box-sizing: border-box; }
+.dpm-overlay .dpm-title { font-family: "Marcellus", Georgia, serif !important; font-size: 22px; font-weight: 400; color: #7f5c0d !important; }
+.dpm-overlay .dpm-sub { font-size: 14px; color: #6b6253 !important; }
+.dpm-overlay .dpm-summary { padding: 12px 16px; border-color: #ead9ab; border-radius: 12px; background: #fdfaf2; }
+.dpm-overlay .dpm-summary-row { padding: 4px 0; font-size: 15px; font-variant-numeric: tabular-nums; }
+.dpm-overlay .dpm-summary-row.dpm-balance { border-top: 1px solid #ead9ab; font-size: 17px; font-weight: 600; color: #7f5c0d !important; }
+.dpm-overlay .dpm-field label, .dpm-overlay .dpm-rows-header label { font-size: 14px; font-weight: 500; color: #5c5546 !important; }
+.dpm-overlay .dpm-field input[type="date"], .dpm-overlay .dpm-row select, .dpm-overlay .dpm-row input, .dpm-overlay .dpm-addr-input { min-height: 44px; border-color: #e6dcc4; border-radius: 12px; background: #fff; font-size: 15px; }
+.dpm-overlay .dpm-amount-wrap input { padding-left: 26px; }
+.dpm-overlay .dpm-rupee { left: 12px; font-size: 15px; }
+.dpm-overlay :is(input, select, textarea):focus { outline: none; border-color: #b8891f; box-shadow: 0 0 0 3px rgba(184, 137, 31, .14); }
+.dpm-overlay .dpm-row { grid-template-columns: 1fr 1fr 44px; }
+.dpm-overlay .dpm-remove-btn { width: 44px; height: 44px; border: 0; border-radius: 12px; font-size: 22px; color: #6b6253 !important; }
+.dpm-overlay .dpm-remove-btn:hover { background: #fcebe7; color: #b0442c !important; }
+.dpm-overlay .dpm-remove-placeholder { width: 44px; }
+.dpm-overlay .dpm-add-btn, .dpm-overlay .dpm-btn, .dpm-overlay .dpm-adv-upload { min-height: 44px; padding: 0 18px; border-radius: 12px; font-size: 15px; font-weight: 500; }
+.dpm-overlay .dpm-add-btn, .dpm-overlay .dpm-btn-secondary { border: 1px solid #d9c48c; background: #fff; color: #7f5c0d !important; }
+.dpm-overlay .dpm-btn-primary, .dpm-overlay .dpm-adv-upload { background: #7f5c0d; color: #fff !important; }
+.dpm-overlay .dpm-btn-primary:hover:not(:disabled), .dpm-overlay .dpm-adv-upload:hover:not(:disabled) { background: #6a4c09; }
+.dpm-overlay :is(.dpm-add-btn, .dpm-btn-secondary):hover:not(:disabled) { background: #fbf3df; }
+.dpm-overlay .dpm-left { padding: 12px 16px; border-color: #ece4d0; border-radius: 12px; background: #faf7ef; font-size: 15px; font-weight: 500; }
+.dpm-overlay .dpm-left-ok, .dpm-overlay .dpm-nothing { border-color: #ead9ab; background: #fbf3df; color: #7f5c0d !important; }
+.dpm-overlay .dpm-left-over { border-color: #e5b9ac; background: #fcebe7; color: #b0442c !important; }
+.dpm-overlay .dpm-error, .dpm-overlay .dpm-proof-error { font-size: 14px; color: #b0442c !important; }
+.dpm-overlay .dpm-addr-toggle { border: 0; padding: 4px; gap: 4px; border-radius: 12px; background: #f4eedf; }
+.dpm-overlay .dpm-toggle-btn { min-height: 40px; border: 0 !important; border-radius: 9px; background: none; font-size: 15px; font-weight: 500; }
+.dpm-overlay .dpm-toggle-btn.on { background: #fff; color: #7f5c0d !important; box-shadow: 0 1px 3px rgba(60, 45, 15, .14); }
+.dpm-overlay .dpm-ship-btn { min-height: 48px; border-color: #e6dcc4; border-radius: 12px; font-size: 15px; font-weight: 500; }
+.dpm-overlay .dpm-ship-btn.on { border-color: #b8891f; background: #fbf3df; color: #4a3a12 !important; }
+.dpm-overlay .dpm-waive-row { min-height: 44px; font-size: 15px; }
+.dpm-overlay .dpm-proof { font-size: 14px; }
+.dpm-overlay .dpm-proof-pick { display: inline-flex; align-items: center; gap: 10px; min-height: 40px; text-decoration: none; font-weight: 500; color: #7f5c0d !important; }
+.dpm-overlay .dpm-proof-opt { font-weight: 400; font-size: 13px; color: #857b68 !important; }
+.dpm-overlay .dpm-proof-name { color: #4a3a12 !important; }
+.dpm-overlay .dpm-proof-remove { width: 40px; height: 40px; font-size: 20px; color: #6b6253 !important; }
+.dpm-overlay .dpm-adv-proof { padding: 12px 16px; border: 1px solid #ead9ab; border-radius: 12px; background: #fdfaf2; }
+.dpm-overlay :is(.dpm-adv-title, .dpm-adv-line) { font-size: 14px; }
+.dpm-overlay :is(.dpm-adv-have, .dpm-adv-done, .dpm-adv-link) { font-size: 14px; color: #7f5c0d !important; }
+@media (max-width: 480px) { .dpm-overlay .dpm-actions .dpm-btn { flex: 1; } }

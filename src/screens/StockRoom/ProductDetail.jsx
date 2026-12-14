@@ -117,6 +117,7 @@ export default function ProductDetail({ row, view, warehousesById, salesDays = 9
     ["Default top", p.default_top],
     ["Bottoms", listText(p.bottom_options)],
     ["Default bottom", p.default_bottom],
+    ["Extras", listText(p.extra_options)],
     ["Colour", p.default_color],
     ["Dupatta", p.has_dupatta ? (p.default_dupatta_color ? `Yes · ${p.default_dupatta_color}` : "Yes") : "No"],
   ].filter(([, v]) => v);

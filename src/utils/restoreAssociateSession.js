@@ -1,4 +1,8 @@
 import { supabase } from "../lib/supabaseClient";
+import { newestLogin } from "../lib/tabLogin";
+import { releaseAllHeld } from "./stockPieces";
+import { readCustomHolds, releaseCustomPiece, writeCustomHolds } from "./catalogue/customPieces";
+import { clearExchangeContext } from "./exchange";
 
 /**
  * Restore the SALES-ASSOCIATE login session after an order-placement flow.
@@ -25,8 +29,18 @@ import { supabase } from "../lib/supabaseClient";
  */
 export async function restoreAssociateSession(navigate) {
   // Per-order form caches — always clear so a fresh order starts clean.
-  sessionStorage.removeItem("screen4FormData");
-  sessionStorage.removeItem("screen6FormData");
+  ["screen4FormData", "screen6FormData", "reviewFormData", "orderDraftId", "buyerMobile", "buyerDetails"].forEach((k) => sessionStorage.removeItem(k));
+  clearExchangeContext();
+
+  // Pieces held for this order go back on sale now, while the SA's parked login
+  // is still there to release them (a custom piece used to stay held, because the
+  // next order kept extending it).
+  const custom = readCustomHolds();
+  writeCustomHolds([]);
+  await Promise.race([
+    Promise.all([releaseAllHeld(), ...custom.map((id) => Promise.resolve(releaseCustomPiece(id)).catch(() => null))]).catch(() => null),
+    new Promise((resolve) => setTimeout(resolve, 4000)), // a slow network never traps the SA here
+  ]);
 
   // Route back to whichever dashboard the user started from. Stock orders
   // placed by non-SA roles (admin / GM / assistant_cmo) set returnDashboard
@@ -40,7 +54,7 @@ export async function restoreAssociateSession(navigate) {
     const savedSession = sessionStorage.getItem("associateSession");
 
     if (savedSession) {
-      const session = JSON.parse(savedSession);
+      const session = newestLogin(JSON.parse(savedSession));
 
       // Put the associate's login session back in Supabase, replacing the
       // customer's order-placing session created by OTP.

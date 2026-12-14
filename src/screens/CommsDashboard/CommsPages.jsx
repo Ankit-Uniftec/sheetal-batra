@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { lineTotalOf } from "../../utils/orderLine";
 import formatDate from "../../utils/formatDate";
 import downloadCsv from "../../utils/downloadCsv";
 import { getOrderProgressStatus } from "../../utils/barcodeService";
@@ -45,9 +46,7 @@ export const ENGAGEMENT_COLOURS = { Barter: "#6a4f0c", Gifting: "#a9821f", Sourc
 
 /** The outfit's full price: each piece's price × quantity plus its extras (as before). */
 export const notionalOf = (o) => (o.items || []).reduce((sum, it) => {
-  const base = Number(it.price || 0) * Number(it.quantity || 1);
-  const extras = Array.isArray(it.extras) ? it.extras.reduce((s, e) => s + Number(e.price || 0), 0) : 0;
-  return sum + base + extras;
+  return sum + lineTotalOf(it);
 }, 0);
 
 /** Where the order stands, in words. Approval comes first, then the floor's own status. */

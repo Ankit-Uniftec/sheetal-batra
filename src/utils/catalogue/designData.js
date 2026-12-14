@@ -53,8 +53,9 @@ export async function loadDesign(productId) {
 
 /** Pick-lists: managed values first, then values already used by old products. */
 export async function loadDesignOptions() {
-  const [values, prods, colors, designNames] = await Promise.all([
+  const [values, extras, prods, colors, designNames] = await Promise.all([
     must("option lists", supabase.from("option_values").select("kind, value, sort_order").eq("active", true).order("sort_order").order("value")),
+    must("extras", supabase.from("extras").select("name").order("sort_order")),
     must("product options", fetchAllRows("products", (q) => q.select("top_options, bottom_options").order("id"))),
     must("colours", supabase.from("colors").select("name, hex").order("name")),
     must("design names", fetchAllRows("products", (q) => q.select("id, name, store_category").eq("is_design", true).order("id"))),
@@ -62,6 +63,7 @@ export async function loadDesignOptions() {
   const lists = { fabric: [], top: [], bottom: [], dupatta: [], extra: [] };
   const add = (k, v) => { const n = String(v || "").trim(); if (n && !lists[k].some((x) => x.toLowerCase() === n.toLowerCase())) lists[k].push(n); };
   values.forEach((v) => add(v.kind, v.value));
+  extras.forEach((e) => add("extra", e.name));
   prods.forEach((p) => {
     (p.top_options || []).forEach((v) => add("top", v));
     (p.bottom_options || []).forEach((v) => add("bottom", v));
@@ -176,10 +178,12 @@ export async function saveDesign(draft, userEmail) {
   const { data: colourVars, error: cvErr } = await supabase.from("design_variations").select("id, fabric, top, bottom, dupatta, extra, active").eq("product_id", productId).not("colour_id", "is", null);
   if (cvErr) throw new Error(cvErr.message);
   const activeByKey = new Map(variations.map((v) => [v.key, v.active !== false]));
+  // Only a combination switched on now turns its colours on: one colour switched off on its own stays off.
+  const soldBefore = new Set([...(oldVars || []), ...(colourVars || [])].filter((v) => v.active !== false).map((v) => comboKey(v)));
   const turnOn = []; const turnOff = [];
   (colourVars || []).forEach((v) => {
     const want = activeByKey.get(comboKey(v)) === true;
-    if (want && v.active === false) turnOn.push(v.id);
+    if (want && v.active === false && !soldBefore.has(comboKey(v))) turnOn.push(v.id);
     if (!want && v.active !== false) turnOff.push(v.id);
   });
   for (const [ids, active] of [[turnOn, true], [turnOff, false]]) {

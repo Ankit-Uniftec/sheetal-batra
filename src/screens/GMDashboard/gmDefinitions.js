@@ -105,7 +105,7 @@ export const COLUMN_INFO = {
   "Total Revenue": "The value of that day's sales after discounts.",
   "Sales": "The value of the partner's orders after the partner discount.",
   "Amount Received": "Money received so far, including any advance.",
-  "Balance Due": "Money still owed: order value minus amount received.",
+  "Balance Due": "Money still owed: order value minus amount received and the value of returned pieces.",
   "Days Past": "The number of days since the promised delivery date.",
   "Order Value": "The order's value after discounts.",
   "Sold, 90 Days": "Pieces sold to clients in the last 90 days.",

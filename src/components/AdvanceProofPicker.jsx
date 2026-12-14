@@ -29,33 +29,26 @@ export default function AdvanceProofPicker({ parts }) {
   };
 
   return (
-    <div className="dpm-adv-proof">
-      <p className="dpm-adv-title">
-        Advance payment proof <span className="dpm-proof-opt">(optional · JPEG, PNG or PDF · 5 MB · saved after the order is placed)</span>
-      </p>
-      {parts.map((part) => (
-        <div key={part.key} className="dpm-adv-line">
-          <span className="dpm-adv-part">{part.mode} ₹{formatIndianNumber(part.amount)}</span>
-          {files[part.key] ? (
-            <>
-              <span className="dpm-proof-name" title={files[part.key].name}>✓ 📎 {files[part.key].name}</span>
-              <label className="dpm-proof-pick">
-                Change
-                <input type="file" accept={PROOF_ACCEPT} hidden
-                  onChange={(e) => { pick(part.key, e.target.files?.[0]); e.target.value = ""; }} />
-              </label>
-              <button type="button" className="dpm-proof-remove" aria-label="Remove file" onClick={() => set(part.key, null)}>×</button>
-            </>
-          ) : (
-            <label className="dpm-proof-pick">
-              📎 Attach proof
-              <input type="file" accept={PROOF_ACCEPT} hidden
-                onChange={(e) => { pick(part.key, e.target.files?.[0]); e.target.value = ""; }} />
-            </label>
-          )}
-          {errors[part.key] && <span className="dpm-proof-error">{errors[part.key]}</span>}
-        </div>
-      ))}
+    <div className="aproof">
+      {parts.map((part) => {
+        const file = files[part.key];
+        const input = (
+          <input type="file" accept={PROOF_ACCEPT} hidden
+            onChange={(e) => { pick(part.key, e.target.files?.[0]); e.target.value = ""; }} />
+        );
+        return (
+          <div key={part.key} className={`aproof-row${file ? " is-on" : ""}`}>
+            <span className="aproof-text">
+              <b>Payment proof, {part.mode} ₹{formatIndianNumber(part.amount)}</b>
+              {errors[part.key]
+                ? <small className="is-bad" role="alert">{errors[part.key]}</small>
+                : <small title={file?.name}>{file ? file.name : "Optional. Photo or PDF, up to 5 MB."}</small>}
+            </span>
+            <label className="aproof-btn">{file ? "Change" : "Attach"}{input}</label>
+            {file && <button type="button" className="aproof-x" aria-label="Remove the proof" onClick={() => set(part.key, null)}>×</button>}
+          </div>
+        );
+      })}
     </div>
   );
 }

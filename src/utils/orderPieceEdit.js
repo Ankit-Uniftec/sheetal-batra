@@ -1,5 +1,6 @@
 import { buildOrderComponents, getBarcodeRoot } from "./barcodeService";
 import { pieceState } from "./breakdownChange";
+import { extrasTotalOf } from "./orderLine";
 
 // ============================================================
 // Editing dupatta and extras on a placed order (point #9, Release 27).
@@ -17,12 +18,9 @@ import { pieceState } from "./breakdownChange";
 const IN_SCOPE = new Set(["dupatta", "extra"]);
 const clean = (s) => String(s ?? "").trim();
 
-/** Sum of extras prices across an items array. */
+/** What the extras of an items array cost (per piece, or once on older lines). */
 export const extrasTotal = (items) =>
-  (items || []).reduce(
-    (sum, it) => sum + (Array.isArray(it?.extras) ? it.extras : []).reduce((s, x) => s + (Number(x?.price) || 0), 0),
-    0
-  );
+  (items || []).reduce((sum, it) => sum + extrasTotalOf(it), 0);
 
 const pieceShape = (it) => JSON.stringify([
   it?.includes_dupatta === true,

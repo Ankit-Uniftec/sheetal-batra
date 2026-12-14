@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback } from "react";
+import { CREDIT_COLUMNS, addReturned, returnedByOrder, updatePartnerCredit } from "../../utils/partnerCredit";
 import { getItemCategory } from "../../utils/itemCategory";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "../../lib/supabaseClient";
@@ -20,6 +21,8 @@ import PostDispatchModal from "../../components/PostDispatchModal";
 import PostDispatchAnalytics from "../../components/PostDispatchAnalytics";
 import MerchAnalytics from "./MerchAnalytics";
 import VendorPaymentModal from "./VendorPaymentModal";
+import PartnerForm from "./PartnerForm";
+import { logB2bApproval } from "../../utils/b2bApprovalLog";
 import { canPostDispatch, revokeBlock, fetchPostDispatchActions, groupActionsByOrder } from "../../utils/postDispatch";
 import { canCancelB2bAnytime } from "../../utils/appEnvironment";
 import { enrichComponentsWithMovements, getOrderChannelLabel, getOrderStatusLabel, getOrderProgressStatus } from "../../utils/barcodeService";
@@ -73,7 +76,7 @@ export default function B2bMerchandiserDashboard() {
     const [activeTab, setActiveTab] = useTabParam("dashboard");
     const [user, setUser] = useState(null);
     const [profile, setProfile] = useState(null);
-    const [orders, setOrders] = useState([]);
+    const [savedOrders, setOrders] = useState([]);
     const [components, setComponents] = useState([]); // order_components for the journey row
     // Production visibility on the order card (shared ComponentJourneyModal /
     // QcReportModal, the same two the Production Heads use). Reserved for the
@@ -128,9 +131,6 @@ export default function B2bMerchandiserDashboard() {
     const [vendorPage, setVendorPage] = useState(1);
     const VENDORS_PER_PAGE = 10;
     const [showAddVendor, setShowAddVendor] = useState(false);
-    const [newVendor, setNewVendor] = useState({ store_brand_name: "", legal_name: "", vendor_code: "", location: "", gst_number: "", billing_address: "", shipping_address: "", payment_terms: "Credit", payment_type: "", contract_date: "", default_order_type: "Buyout", default_markdown_percent: 0, remarks: "", credit_limit: 1000000, credit_timeline_days: 30, advance_percent: 0, size_chart_id: null });
-    const [newContact, setNewContact] = useState({ contact_name: "", contact_email: "", contact_phone: "" });
-    const [vendorSaving, setVendorSaving] = useState(false);
 
     // Size-chart library (reusable charts picked by vendors)
     const [showSizeCharts, setShowSizeCharts] = useState(false);       // library list modal
@@ -151,13 +151,13 @@ export default function B2bMerchandiserDashboard() {
     useEffect(() => {
         fetchPostDispatchActions().then(setPostDispatchActions).catch((err) => console.warn("Post dispatch actions not loaded:", err.message));
     }, []);
+    // Every balance on this page leaves out what the partner returned.
+    const orders = useMemo(() => addReturned(savedOrders, returnedByOrder(postDispatchActions)), [savedOrders, postDispatchActions]);
     const postDispatchByOrder = useMemo(() => groupActionsByOrder(postDispatchActions), [postDispatchActions]);
     const [cancelProcessing, setCancelProcessing] = useState(false);
 
     // Edit vendor
     const [editingVendor, setEditingVendor] = useState(null);
-    const [editVendorData, setEditVendorData] = useState(null);
-    const [editContact, setEditContact] = useState({ contact_name: "", contact_email: "", contact_phone: "", id: null });
 
     // Calendar
     const [calendarDate, setCalendarDate] = useState(() => new Date());
@@ -495,6 +495,8 @@ export default function B2bMerchandiserDashboard() {
     };
 
     // ==================== APPROVAL ACTIONS ====================
+    // vendorMap holds names only; the credit figures are on the full partner row.
+    const creditVendor = approvalModal && vendors.find((v) => v.id === approvalModal.order.vendor_id);
     const handleApprovalAction = async () => {
         if (!approvalModal) return;
         if (approvalModal.action === "reject" && !approvalReason.trim()) return;
@@ -503,23 +505,31 @@ export default function B2bMerchandiserDashboard() {
             const { order, action } = approvalModal;
             const newStatus = action === "approve" ? "approved" : "rejected";
 
+            // The list may be old. Another merchandiser may have decided already, or the
+            // order may have been changed or cancelled: never decide (or count credit) twice.
+            const { data: now, error: nowError } = await supabase.from("orders").select(`status, ${CREDIT_COLUMNS}`).eq("id", order.id).single();
+            if (nowError) throw nowError;
+            const decided = now.approval_status && now.approval_status !== "pending";
+            if (decided || ["cancelled", "revoked"].includes((now.status || "").toLowerCase())) {
+                setApprovalModal(null);
+                setApprovalReason("");
+                loadAllData();
+                showPopup({ title: "Already Decided", message: `Order ${order.order_no} is already ${decided ? now.approval_status : "cancelled"}. The list is being refreshed.`, type: "warning" });
+                return;
+            }
+
             const { error: orderError } = await supabase.from("orders").update({
                 approval_status: newStatus, approved_by: user?.email || "unknown",
                 approved_at: new Date().toISOString(),
+                // The person who placed the order reads this on their dashboard.
+                rejection_reason: newStatus === "rejected" ? approvalReason.trim() : null,
             }).eq("id", order.id);
             if (orderError) throw orderError;
 
-            await supabase.from("b2b_approvals").update({
-                status: newStatus, reviewed_by: user?.email || "unknown",
-                reviewed_at: new Date().toISOString(), notes: approvalReason.trim() || null,
-            }).eq("order_id", order.id).eq("status", "pending");
+            await logB2bApproval(order.id, newStatus, user?.email, approvalReason.trim());
 
-            if (newStatus === "approved" && order.b2b_order_type === "Buyout" && order.vendor_id) {
-                const { data: vendor } = await supabase.from("vendors").select("current_credit_used").eq("id", order.vendor_id).single();
-                if (vendor) {
-                    await supabase.from("vendors").update({ current_credit_used: (vendor.current_credit_used || 0) + (order.grand_total || 0) }).eq("id", order.vendor_id);
-                }
-            }
+            const creditProblem = await updatePartnerCredit(now, { ...now, approval_status: newStatus });
+            if (creditProblem) showPopup({ title: "Order saved, credit not updated", message: creditProblem, type: "warning" });
 
             // On approval the B2B order enters the warehouse — generate its
             // barcode components. Idempotent (no-op if already generated) and
@@ -547,130 +557,8 @@ export default function B2bMerchandiserDashboard() {
             loadAllData();
         } catch (err) {
             console.error("Approval error:", err);
-            alert("Failed to process. Please try again.");
+            showPopup({ title: "Not Saved", message: "The order could not be updated. Please try again.", type: "error" });
         } finally { setApprovalProcessing(false); }
-    };
-
-    const handleSaveVendor = async () => {
-        if (!newVendor.legal_name.trim()) {
-            alert("Legal Name is required.");
-            return;
-        }
-        setVendorSaving(true);
-        try {
-            const payload = {
-                ...newVendor,
-                credit_limit: Number(newVendor.credit_limit) || 0,
-                default_markdown_percent: Number(newVendor.default_markdown_percent) || 0,
-                credit_timeline_days: Number(newVendor.credit_timeline_days) || 30,
-                advance_percent: Number(newVendor.advance_percent) || 0,
-                current_credit_used: 0,
-                is_active: true,
-            };
-            if (!payload.vendor_code.trim()) delete payload.vendor_code; // let trigger auto-generate
-            if (!payload.contract_date) delete payload.contract_date;
-
-            const { data, error } = await supabase.from("vendors").insert([payload]).select().single();
-            if (error) throw error;
-
-            // Add primary contact if provided
-            if (newContact.contact_name.trim() || newContact.contact_email.trim() || newContact.contact_phone.trim()) {
-                await supabase.from("vendor_contacts").insert([{
-                    vendor_id: data.id,
-                    contact_name: newContact.contact_name,
-                    contact_email: newContact.contact_email,
-                    contact_phone: newContact.contact_phone,
-                    is_primary: true,
-                }]);
-            }
-
-            setVendors(prev => [...prev, data].sort((a, b) => (a.store_brand_name || "").localeCompare(b.store_brand_name || "")));
-            setShowAddVendor(false);
-            setNewVendor({ store_brand_name: "", legal_name: "", vendor_code: "", location: "", gst_number: "", billing_address: "", shipping_address: "", payment_terms: "Credit", payment_type: "", contract_date: "", default_order_type: "Buyout", default_markdown_percent: 0, remarks: "", credit_limit: 1000000, credit_timeline_days: 30, advance_percent: 0 });
-            setNewContact({ contact_name: "", contact_email: "", contact_phone: "" });
-        } catch (err) {
-            console.error("Error adding vendor:", err);
-            alert("Failed to add vendor: " + (err.message || "Unknown error"));
-        } finally {
-            setVendorSaving(false);
-        }
-    };
-
-    const handleEditVendor = async (vendor, e) => {
-        if (e) e.stopPropagation();
-        setEditingVendor(vendor);
-        setEditVendorData({
-            store_brand_name: vendor.store_brand_name || "",
-            legal_name: vendor.legal_name || "",
-            vendor_code: vendor.vendor_code || "",
-            location: vendor.location || "",
-            gst_number: vendor.gst_number || "",
-            billing_address: vendor.billing_address || "",
-            shipping_address: vendor.shipping_address || "",
-            payment_terms: vendor.payment_terms || "Credit",
-            payment_type: vendor.payment_type || "",
-            contract_date: vendor.contract_date || "",
-            default_order_type: vendor.default_order_type || "Buyout",
-            default_markdown_percent: vendor.default_markdown_percent || 0,
-            remarks: vendor.remarks || "",
-            credit_limit: vendor.credit_limit || 0,
-            credit_timeline_days: vendor.credit_timeline_days || 30,
-            advance_percent: vendor.advance_percent || 0,
-            size_chart_id: vendor.size_chart_id || null,
-        });
-        // Fetch primary contact
-        try {
-            const { data: contacts } = await supabase.from("vendor_contacts").select("*").eq("vendor_id", vendor.id).eq("is_primary", true).limit(1);
-            if (contacts && contacts.length > 0) {
-                setEditContact({ contact_name: contacts[0].contact_name || "", contact_email: contacts[0].contact_email || "", contact_phone: contacts[0].contact_phone || "", id: contacts[0].id });
-            } else {
-                setEditContact({ contact_name: "", contact_email: "", contact_phone: "", id: null });
-            }
-        } catch { setEditContact({ contact_name: "", contact_email: "", contact_phone: "", id: null }); }
-    };
-
-    const handleUpdateVendor = async () => {
-        if (!editVendorData.legal_name.trim()) { alert("Legal Name is required."); return; }
-        setVendorSaving(true);
-        try {
-            const payload = {
-                ...editVendorData,
-                credit_limit: Number(editVendorData.credit_limit) || 0,
-                default_markdown_percent: Number(editVendorData.default_markdown_percent) || 0,
-                credit_timeline_days: Number(editVendorData.credit_timeline_days) || 30,
-                advance_percent: Number(editVendorData.advance_percent) || 0,
-            };
-            if (!payload.contract_date) delete payload.contract_date;
-
-            const { error } = await supabase.from("vendors").update(payload).eq("id", editingVendor.id);
-            if (error) throw error;
-
-            // Upsert primary contact
-            if (editContact.contact_name.trim() || editContact.contact_email.trim() || editContact.contact_phone.trim()) {
-                if (editContact.id) {
-                    await supabase.from("vendor_contacts").update({
-                        contact_name: editContact.contact_name,
-                        contact_email: editContact.contact_email,
-                        contact_phone: editContact.contact_phone,
-                    }).eq("id", editContact.id);
-                } else {
-                    await supabase.from("vendor_contacts").insert([{
-                        vendor_id: editingVendor.id,
-                        contact_name: editContact.contact_name,
-                        contact_email: editContact.contact_email,
-                        contact_phone: editContact.contact_phone,
-                        is_primary: true,
-                    }]);
-                }
-            }
-
-            setEditingVendor(null);
-            setEditVendorData(null);
-            loadAllData();
-        } catch (err) {
-            console.error("Error updating vendor:", err);
-            alert("Failed to update vendor: " + (err.message || "Unknown error"));
-        } finally { setVendorSaving(false); }
     };
 
     // ==================== SIZE-CHART LIBRARY ====================
@@ -893,6 +781,10 @@ export default function B2bMerchandiserDashboard() {
         try {
             const result = await recordPayment(paymentOrder, payment, user?.email || null);
             if (result.fresh) setOrders((prev) => prev.map((o) => (o.id === result.fresh.id ? { ...o, ...result.fresh } : o)));
+            if (paymentOrder.b2b_order_type === "Buyout") {
+                const { data: v } = await supabase.from("vendors").select("id, current_credit_used").eq("id", paymentOrder.vendor_id).single();
+                if (v) setVendors((prev) => prev.map((x) => (x.id === v.id ? { ...x, ...v } : x)));
+            }
             setPaymentOrder(null);
             showPopup({ ...paymentRecordedPopup(result), confirmText: "Ok" });
         } catch (err) {
@@ -1290,7 +1182,7 @@ export default function B2bMerchandiserDashboard() {
                                                 {!order.is_stock_order && (<div className="merch-ocard-row"><span className="merch-ocard-dlabel">Vendor:</span><span className="merch-ocard-dval">{vendorMap[order.vendor_id]?.store_brand_name || "\u2014"}</span></div>)}
                                                 {!order.is_stock_order && (<div className="merch-ocard-row"><span className="merch-ocard-dlabel">Merchandiser:</span><span className="merch-ocard-dval">{order.merchandiser_name || "\u2014"}</span></div>)}
                                                 <div className="merch-ocard-grid">
-                                                    {!order.is_stock_order && !order.is_gifting && (() => { const pay = b2bPaymentState(order); return (<><div className="merch-ocard-gitem"><span className="merch-ocard-dlabel">Received:</span><span className="merch-ocard-dval">{`\u20B9${formatIndianNumber(Math.round(pay.received))}`}</span></div><div className="merch-ocard-gitem"><span className="merch-ocard-dlabel">Balance:</span><span className="merch-ocard-dval">{`\u20B9${formatIndianNumber(Math.round(pay.balance))}`}</span></div></>); })()}
+                                                    {!order.is_stock_order && !order.is_gifting && (() => { const pay = b2bPaymentState(order); return (<><div className="merch-ocard-gitem"><span className="merch-ocard-dlabel">Received:</span><span className="merch-ocard-dval">{`\u20B9${formatIndianNumber(Math.round(pay.received))}`}</span></div><div className="merch-ocard-gitem"><span className="merch-ocard-dlabel">{pay.returned > 0 ? "Balance After Return:" : "Balance:"}</span><span className="merch-ocard-dval">{`\u20B9${formatIndianNumber(Math.round(pay.balance))}`}</span></div></>); })()}
                                                     {!order.is_stock_order && (<div className="merch-ocard-gitem"><span className="merch-ocard-dlabel">Amount:</span><span className="merch-ocard-dval">{`\u20B9${formatIndianNumber(order.net_total ?? order.grand_total_after_discount ?? order.grand_total ?? 0)}`}</span></div>)}
                                                     <div className="merch-ocard-gitem"><span className="merch-ocard-dlabel">Qty:</span><span className="merch-ocard-dval">{order.total_quantity || 1}</span></div>
                                                     <div className="merch-ocard-gitem"><span className="merch-ocard-dlabel">Top:</span><span className="merch-ocard-dval"><GarmentValue name={item.top} color={item.top_color} /></span></div>
@@ -1447,7 +1339,7 @@ export default function B2bMerchandiserDashboard() {
                                                         {(vendor.starred_by || []).includes(profile?.saleperson || "") ? "\u2605" : "\u2606"}
                                                     </button>
                                                     <button className="merch-pay-open" onClick={(e) => { e.stopPropagation(); setPayVendor(vendor); }}>{"\u20B9"} Record payment</button>
-                                                    <button onClick={(e) => handleEditVendor(vendor, e)} style={{ padding: "6px 14px", borderRadius: 8, border: "1px solid #d5b85a", background: "#fff", color: "#8b7240", fontWeight: 600, cursor: "pointer", fontSize: 12 }}>{"\u270E"} Edit</button>
+                                                    <button onClick={(e) => { e.stopPropagation(); setEditingVendor(vendor); }} style={{ padding: "6px 14px", borderRadius: 8, border: "1px solid #d5b85a", background: "#fff", color: "#8b7240", fontWeight: 600, cursor: "pointer", fontSize: 12 }}>{"\u270E"} Edit</button>
                                                 </div>
                                             </div>
                                         </div>
@@ -1804,7 +1696,13 @@ export default function B2bMerchandiserDashboard() {
                         actions={postDispatchByOrder[postDispatchOrder.id] || []}
                         by={user?.email || ""}
                         onClose={() => setPostDispatchOrder(null)}
-                        onSaved={(row) => setPostDispatchActions((prev) => [row, ...prev])}
+                        onSaved={async (row) => {
+                            const partnerId = postDispatchOrder.vendor_id;
+                            setPostDispatchActions((prev) => [row, ...prev]);
+                            if (!row.creditDrop) return;
+                            const { data: v } = await supabase.from("vendors").select("id, current_credit_used").eq("id", partnerId).single();
+                            if (v) setVendors((prev) => prev.map((x) => (x.id === v.id ? { ...x, ...v } : x)));
+                        }}
                         showPopup={showPopup}
                     />
                 )}
@@ -1815,7 +1713,8 @@ export default function B2bMerchandiserDashboard() {
                 )}
             </div>
 
-            <button className="merch-add-btn" onClick={() => { startNewB2bOrder(); navigate("/b2b-vendor-selection"); }}>+</button>
+            <button className="merch-add-btn" aria-label="New order" title="New order" onClick={() => { startNewB2bOrder(); navigate("/b2b-vendor-selection"); }}>+</button>
+            <button type="button" className="merch-gift-btn" onClick={() => { startB2bGifting(); navigate("/b2b-vendor-selection", { state: { isB2bGifting: true } }); }}>Partner Gift</button>
 
             {/* ===== PRODUCTION JOURNEY / QC REPORT (shared modals) ===== */}
             {journeyOrder && (
@@ -1877,8 +1776,8 @@ export default function B2bMerchandiserDashboard() {
                                     <strong>{"\u26A0"} Credit Limit Exceeded</strong>
                                     <p>This order exceeds the vendor's available credit. Approving will allow the order to proceed beyond the credit limit.</p>
                                     <div className="merch-modal-credit-info">
-                                        <span>Credit Limit: {"\u20B9"}{formatIndianNumber(vendorMap[approvalModal.order.vendor_id]?.credit_limit || 0)}</span>
-                                        <span>Currently Used: {"\u20B9"}{formatIndianNumber(vendorMap[approvalModal.order.vendor_id]?.current_credit_used || 0)}</span>
+                                        <span>Credit Limit: {"\u20B9"}{formatIndianNumber(creditVendor?.credit_limit || 0)}</span>
+                                        <span>Currently Used: {"\u20B9"}{formatIndianNumber(creditVendor?.current_credit_used || 0)}</span>
                                         <span>Order Value: {"\u20B9"}{formatIndianNumber(approvalModal.order.net_total ?? approvalModal.order.grand_total_after_discount ?? approvalModal.order.grand_total ?? 0)}</span>
                                     </div>
                                 </div>
@@ -1896,152 +1795,19 @@ export default function B2bMerchandiserDashboard() {
                 </div>
             )}
 
-            {showAddVendor && (
-                <div className="merch-modal-overlay" onClick={() => setShowAddVendor(false)}>
-                    <div className="merch-modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 560 }}>
-                        <div className="merch-modal-top">
-                            <h3>Add New Vendor</h3>
-                            <button className="merch-modal-close" onClick={() => setShowAddVendor(false)}>{"\u00D7"}</button>
-                        </div>
-                        <div className="merch-modal-body" style={{ maxHeight: "60vh", overflowY: "auto" }}>
-                            <p style={{ fontSize: 12, color: "#999", marginBottom: 12 }}>Fields marked * are required. Vendor code auto-generates if left blank.</p>
-                            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
-                                <div className="merch-modal-field"><label>Legal Name *</label><input type="text" value={newVendor.legal_name} onChange={(e) => setNewVendor(p => ({ ...p, legal_name: e.target.value }))} /></div>
-                                <div className="merch-modal-field"><label>Store / Brand Name</label><input type="text" value={newVendor.store_brand_name} onChange={(e) => setNewVendor(p => ({ ...p, store_brand_name: e.target.value }))} /></div>
-                                <div className="merch-modal-field"><label>Vendor Code</label><input type="text" placeholder="Auto-generated if blank" value={newVendor.vendor_code} onChange={(e) => setNewVendor(p => ({ ...p, vendor_code: e.target.value }))} /></div>
-                                <div className="merch-modal-field"><label>Location</label><input type="text" value={newVendor.location} onChange={(e) => setNewVendor(p => ({ ...p, location: e.target.value }))} /></div>
-                                <div className="merch-modal-field"><label>GST Number</label><input type="text" value={newVendor.gst_number} onChange={(e) => setNewVendor(p => ({ ...p, gst_number: e.target.value }))} /></div>
-                                <div className="merch-modal-field"><label>Contract Date</label><input type="date" value={newVendor.contract_date} onChange={(e) => setNewVendor(p => ({ ...p, contract_date: e.target.value }))} /></div>
-                                <div className="merch-modal-field">
-                                    <label>Payment Terms</label>
-                                    <select value={newVendor.payment_terms} onChange={(e) => setNewVendor(p => ({ ...p, payment_terms: e.target.value }))}>
-                                        <option value="Credit">Credit</option>
-                                        <option value="Advance">Advance</option>
-                                        <option value="Partial">Partial</option>
-                                        <option value="Full">Full</option>
-                                    </select>
-                                </div>
-                                <div className="merch-modal-field">
-                                    <label>Payment Type</label>
-                                    <select value={newVendor.payment_type} onChange={(e) => setNewVendor(p => ({ ...p, payment_type: e.target.value }))}>
-                                        <option value="">Select</option>
-                                        <option value="Bank Transfer">Bank Transfer</option>
-                                        <option value="Cheque">Cheque</option>
-                                        <option value="Cash">Cash</option>
-                                    </select>
-                                </div>
-                                <div className="merch-modal-field"><label>Credit Limit ({"\u20B9"})</label><input type="number" value={newVendor.credit_limit} onChange={(e) => setNewVendor(p => ({ ...p, credit_limit: e.target.value }))} /></div>
-                                <div className="merch-modal-field"><label>Credit Timeline (days)</label><input type="number" value={newVendor.credit_timeline_days} onChange={(e) => setNewVendor(p => ({ ...p, credit_timeline_days: e.target.value }))} /></div>
-                                <div className="merch-modal-field"><label>Advance %</label><input type="number" min={0} max={100} value={newVendor.advance_percent} onChange={(e) => setNewVendor(p => ({ ...p, advance_percent: e.target.value }))} /></div>
-                                <div className="merch-modal-field"><label>Default Markdown %</label><input type="number" min={0} max={100} value={newVendor.default_markdown_percent} onChange={(e) => setNewVendor(p => ({ ...p, default_markdown_percent: e.target.value }))} /></div>
-                                <div className="merch-modal-field">
-                                    <label>Default Order Type</label>
-                                    <select value={newVendor.default_order_type} onChange={(e) => setNewVendor(p => ({ ...p, default_order_type: e.target.value }))}>
-                                        <option value="Buyout">Buyout</option>
-                                        <option value="Consignment">Consignment</option>
-                                    </select>
-                                </div>
-                            </div>
-                            <div className="merch-modal-field" style={{ marginTop: 12 }}><label>Billing Address</label><textarea rows={2} value={newVendor.billing_address} onChange={(e) => setNewVendor(p => ({ ...p, billing_address: e.target.value }))} /></div>
-                            <div className="merch-modal-field" style={{ marginTop: 8 }}><label>Shipping Address</label><textarea rows={2} value={newVendor.shipping_address} onChange={(e) => setNewVendor(p => ({ ...p, shipping_address: e.target.value }))} /></div>
-                            <div className="merch-modal-field" style={{ marginTop: 8 }}><label>Remarks</label><textarea rows={2} value={newVendor.remarks} onChange={(e) => setNewVendor(p => ({ ...p, remarks: e.target.value }))} /></div>
-
-                            <div className="merch-modal-field" style={{ marginTop: 12 }}>
-                                <label>Size Chart</label>
-                                <select value={newVendor.size_chart_id || ""} onChange={(e) => setNewVendor(p => ({ ...p, size_chart_id: e.target.value || null }))}>
-                                    <option value="">Default (house chart)</option>
-                                    {sizeCharts.map(sc => <option key={sc.id} value={sc.id}>{sc.name}</option>)}
-                                </select>
-                                <p style={{ fontSize: 11, color: "#999", margin: "4px 0 0" }}>Manage charts via "Manage Size Charts" on the Vendors list.</p>
-                            </div>
-
-                            <h4 style={{ margin: "16px 0 8px", fontSize: 14, color: "#555" }}>Primary Contact</h4>
-                            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
-                                <div className="merch-modal-field"><label>Name</label><input type="text" value={newContact.contact_name} onChange={(e) => setNewContact(p => ({ ...p, contact_name: e.target.value }))} /></div>
-                                <div className="merch-modal-field"><label>Email</label><input type="email" value={newContact.contact_email} onChange={(e) => setNewContact(p => ({ ...p, contact_email: e.target.value }))} /></div>
-                                <div className="merch-modal-field"><label>Phone</label><input type="text" value={newContact.contact_phone} onChange={(e) => setNewContact(p => ({ ...p, contact_phone: e.target.value }))} /></div>
-                            </div>
-                        </div>
-                        <div className="merch-modal-footer">
-                            <button className="merch-modal-cancel" onClick={() => setShowAddVendor(false)}>Cancel</button>
-                            <button className="merch-modal-confirm approve" onClick={handleSaveVendor} disabled={vendorSaving}>{vendorSaving ? "Saving..." : "Add Vendor"}</button>
-                        </div>
-                    </div>
-                </div>
-            )}
-
-            {/* ===== EDIT VENDOR MODAL ===== */}
-            {editingVendor && editVendorData && (
-                <div className="merch-modal-overlay" onClick={() => { setEditingVendor(null); setEditVendorData(null); }}>
-                    <div className="merch-modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 560 }}>
-                        <div className="merch-modal-top">
-                            <h3>Edit Vendor: {editingVendor.store_brand_name || editingVendor.legal_name}</h3>
-                            <button className="merch-modal-close" onClick={() => { setEditingVendor(null); setEditVendorData(null); }}>{"\u00D7"}</button>
-                        </div>
-                        <div className="merch-modal-body" style={{ maxHeight: "60vh", overflowY: "auto" }}>
-                            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
-                                <div className="merch-modal-field"><label>Legal Name *</label><input type="text" value={editVendorData.legal_name} onChange={(e) => setEditVendorData(p => ({ ...p, legal_name: e.target.value }))} /></div>
-                                <div className="merch-modal-field"><label>Store / Brand Name</label><input type="text" value={editVendorData.store_brand_name} onChange={(e) => setEditVendorData(p => ({ ...p, store_brand_name: e.target.value }))} /></div>
-                                <div className="merch-modal-field"><label>Vendor Code</label><input type="text" value={editVendorData.vendor_code} onChange={(e) => setEditVendorData(p => ({ ...p, vendor_code: e.target.value }))} /></div>
-                                <div className="merch-modal-field"><label>Location</label><input type="text" value={editVendorData.location} onChange={(e) => setEditVendorData(p => ({ ...p, location: e.target.value }))} /></div>
-                                <div className="merch-modal-field"><label>GST Number</label><input type="text" value={editVendorData.gst_number} onChange={(e) => setEditVendorData(p => ({ ...p, gst_number: e.target.value }))} /></div>
-                                <div className="merch-modal-field"><label>Contract Date</label><input type="date" value={editVendorData.contract_date} onChange={(e) => setEditVendorData(p => ({ ...p, contract_date: e.target.value }))} /></div>
-                                <div className="merch-modal-field">
-                                    <label>Payment Terms</label>
-                                    <select value={editVendorData.payment_terms} onChange={(e) => setEditVendorData(p => ({ ...p, payment_terms: e.target.value }))}>
-                                        <option value="Credit">Credit</option>
-                                        <option value="Advance">Advance</option>
-                                        <option value="Partial">Partial</option>
-                                        <option value="Full">Full</option>
-                                    </select>
-                                </div>
-                                <div className="merch-modal-field">
-                                    <label>Payment Type</label>
-                                    <select value={editVendorData.payment_type} onChange={(e) => setEditVendorData(p => ({ ...p, payment_type: e.target.value }))}>
-                                        <option value="">Select</option>
-                                        <option value="Bank Transfer">Bank Transfer</option>
-                                        <option value="Cheque">Cheque</option>
-                                        <option value="Cash">Cash</option>
-                                    </select>
-                                </div>
-                                <div className="merch-modal-field"><label>Credit Limit ({"\u20B9"})</label><input type="number" value={editVendorData.credit_limit} onChange={(e) => setEditVendorData(p => ({ ...p, credit_limit: e.target.value }))} /></div>
-                                <div className="merch-modal-field"><label>Credit Timeline (days)</label><input type="number" value={editVendorData.credit_timeline_days} onChange={(e) => setEditVendorData(p => ({ ...p, credit_timeline_days: e.target.value }))} /></div>
-                                <div className="merch-modal-field"><label>Advance %</label><input type="number" min={0} max={100} value={editVendorData.advance_percent} onChange={(e) => setEditVendorData(p => ({ ...p, advance_percent: e.target.value }))} /></div>
-                                <div className="merch-modal-field"><label>Default Markdown %</label><input type="number" min={0} max={100} value={editVendorData.default_markdown_percent} onChange={(e) => setEditVendorData(p => ({ ...p, default_markdown_percent: e.target.value }))} /></div>
-                                <div className="merch-modal-field">
-                                    <label>Default Order Type</label>
-                                    <select value={editVendorData.default_order_type} onChange={(e) => setEditVendorData(p => ({ ...p, default_order_type: e.target.value }))}>
-                                        <option value="Buyout">Buyout</option>
-                                        <option value="Consignment">Consignment</option>
-                                        <option value="Client Order">Client Order</option>
-                                    </select>
-                                </div>
-                            </div>
-                            <div className="merch-modal-field" style={{ marginTop: 12 }}><label>Billing Address</label><textarea rows={2} value={editVendorData.billing_address} onChange={(e) => setEditVendorData(p => ({ ...p, billing_address: e.target.value }))} /></div>
-                            <div className="merch-modal-field" style={{ marginTop: 8 }}><label>Shipping Address</label><textarea rows={2} value={editVendorData.shipping_address} onChange={(e) => setEditVendorData(p => ({ ...p, shipping_address: e.target.value }))} /></div>
-                            <div className="merch-modal-field" style={{ marginTop: 8 }}><label>Remarks</label><textarea rows={2} value={editVendorData.remarks} onChange={(e) => setEditVendorData(p => ({ ...p, remarks: e.target.value }))} /></div>
-
-                            <div className="merch-modal-field" style={{ marginTop: 12 }}>
-                                <label>Size Chart</label>
-                                <select value={editVendorData.size_chart_id || ""} onChange={(e) => setEditVendorData(p => ({ ...p, size_chart_id: e.target.value || null }))}>
-                                    <option value="">Default (house chart)</option>
-                                    {sizeCharts.map(sc => <option key={sc.id} value={sc.id}>{sc.name}</option>)}
-                                </select>
-                            </div>
-
-                            <h4 style={{ margin: "16px 0 8px", fontSize: 14, color: "#555" }}>Primary Contact</h4>
-                            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
-                                <div className="merch-modal-field"><label>Name</label><input type="text" value={editContact.contact_name} onChange={(e) => setEditContact(p => ({ ...p, contact_name: e.target.value }))} /></div>
-                                <div className="merch-modal-field"><label>Email</label><input type="email" value={editContact.contact_email} onChange={(e) => setEditContact(p => ({ ...p, contact_email: e.target.value }))} /></div>
-                                <div className="merch-modal-field"><label>Phone</label><input type="text" value={editContact.contact_phone} onChange={(e) => setEditContact(p => ({ ...p, contact_phone: e.target.value }))} /></div>
-                            </div>
-                        </div>
-                        <div className="merch-modal-footer">
-                            <button className="merch-modal-cancel" onClick={() => { setEditingVendor(null); setEditVendorData(null); }}>Cancel</button>
-                            <button className="merch-modal-confirm approve" onClick={handleUpdateVendor} disabled={vendorSaving}>{vendorSaving ? "Saving..." : "Update Vendor"}</button>
-                        </div>
-                    </div>
-                </div>
+            {(showAddVendor || editingVendor) && (
+                <PartnerForm
+                    key={editingVendor?.id || "new"}
+                    vendor={editingVendor}
+                    vendors={vendors}
+                    sizeCharts={sizeCharts}
+                    onClose={() => { setShowAddVendor(false); setEditingVendor(null); }}
+                    onSaved={(row) => {
+                        setVendors((prev) => [...prev.filter((v) => v.id !== row.id), row].sort((a, b) => (a.store_brand_name || "").localeCompare(b.store_brand_name || "")));
+                        setVendorMap((prev) => ({ ...prev, [row.id]: { ...prev[row.id], ...row } }));
+                    }}
+                    showPopup={showPopup}
+                />
             )}
 
             {/* ===== SIZE-CHART LIBRARY: list ===== */}
