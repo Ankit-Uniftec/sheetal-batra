@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from "react";
+import { lineTotalOf } from "../../utils/orderLine";
 import { PageHead, Pager, SearchBox, Table, Thumb } from "../CeoDashboard/CeoUi";
 import { inr } from "./SaCommon";
 import { fmtDate, plural } from "./saModel";
@@ -18,7 +19,7 @@ const draftProducts = (d) => {
 const draftValue = (d) => {
   const f = d.form_data || {};
   if (Number.isFinite(f.total)) return f.total;
-  return (f.orderItems || []).reduce((n, it) => n + (Number(it.price || 0) + (it.extras || []).reduce((s, x) => s + Number(x.price || 0), 0)) * (Number(it.quantity) || 1), 0);
+  return (f.orderItems || []).reduce((n, it) => n + lineTotalOf(it), 0);
 };
 /** How far it got: what is left to do when the SA continues. */
 const draftStage = (d) => (d.form_data?.payment ? "Payment" : "Products");

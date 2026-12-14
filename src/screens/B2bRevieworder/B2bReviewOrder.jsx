@@ -12,6 +12,8 @@ import { NOTIFICATION_TYPES, sendNotification } from "../../utils/notificationSe
 import { isB2bStockOrder, clearB2bStockOrder, B2B_STOCK_DELIVERY, isB2bGifting, B2B_GIFTING_FLAG, PARTNER_GIFTING_TYPE, partnerGiftingNote } from "../../utils/b2bStockOrder";
 import { isValidStockHeadDesignation } from "../../utils/stockProductionHead";
 import { b2bPricing } from "../../utils/b2bPricing";
+import { CREDIT_COLUMNS, creditCounted, updatePartnerCredit } from "../../utils/partnerCredit";
+import { lineTotalOf, extrasQty } from "../../utils/orderLine";
 import { cleanMerchandiserName } from "../../utils/merchandiserName";
 import { fetchLinePieces } from "../../utils/breakdownChangeApi";
 import { planPieceSync, planToRpcArgs } from "../../utils/orderPieceEdit";
@@ -139,6 +141,8 @@ export default function B2bReviewOrder() {
     // Editing: a dupatta or extra taken off the order must come off the floor
     // too. ensureOrderComponents only ever adds (point #9).
     const [pieceSync, setPieceSync] = useState(null);
+    // The order as it is saved now: what it already counts in the partner's credit.
+    const [savedOrder, setSavedOrder] = useState(null);
     const [pieceReason, setPieceReason] = useState("");
     useEffect(() => {
         if (!editingOrderId || !productData) return;
@@ -146,8 +150,9 @@ export default function B2bReviewOrder() {
         (async () => {
             try {
                 const { data: existing, error } = await supabase
-                    .from("orders").select("id, order_no, items").eq("id", editingOrderId).single();
+                    .from("orders").select(`id, order_no, items, ${CREDIT_COLUMNS}`).eq("id", editingOrderId).single();
                 if (error) throw error;
+                if (!cancelled) setSavedOrder(existing);
                 const { components, packedIds } = await fetchLinePieces(editingOrderId);
                 if (!cancelled) setPieceSync(planPieceSync(existing, productData.orderItems || [], components, packedIds));
             } catch (err) {
@@ -178,7 +183,8 @@ export default function B2bReviewOrder() {
     const { markdownAmount, collectorDiscountAmount, finalTotal } =
         b2bPricing(grandTotal, discountPercent, collectorDiscount);
 
-    const projectedCredit = (vendor?.current_credit_used || 0) + (orderType === "Buyout" ? finalTotal : 0);
+    const alreadyCounted = savedOrder?.vendor_id === vendor?.id ? creditCounted(savedOrder) : 0;
+    const projectedCredit = (vendor?.current_credit_used || 0) - alreadyCounted + (orderType === "Buyout" ? finalTotal : 0);
     const creditLimit = vendor?.credit_limit || 0;
     // Stock orders draw against no vendor credit — see the same guard in
     // B2bOrderDetails.jsx. Without it, creditLimit 0 (no vendor) would flag them.
@@ -310,12 +316,16 @@ export default function B2bReviewOrder() {
             let insertedOrderId  = null;
 
             let pieceWarning = "";
+            let creditWarning = "";
             if (editingOrderId) {
                 // ===== EDIT MODE: UPDATE existing order =====
                 // The PO number of an existing order never changes: a different
                 // PO is a different order (create a new one). Not sent at all,
                 // so the stored PO stays exactly as it was.
                 delete orderPayload.po_number;
+                // Nor does an edit move the order: where it stands in production and
+                // whose order it is stay as they were, whoever makes the change.
+                ["status", "salesperson", "salesperson_email", "salesperson_phone", "salesperson_store"].forEach((k) => delete orderPayload[k]);
                 // autoApprove (not isMerchandiser) so that if stock orders ever
                 // become editable they don't fall into the re-approval branch.
                 if (autoApprove) {
@@ -328,13 +338,19 @@ export default function B2bReviewOrder() {
                     orderPayload.rejection_reason = null;
                 }
 
+                // Read before the update: the credit it counted until now.
+                const { data: orderBefore, error: beforeError } = await supabase
+                    .from("orders").select(CREDIT_COLUMNS).eq("id", editingOrderId).single();
+                if (beforeError) throw beforeError;
+
                 const { data: updatedOrder, error: updateError } = await supabase
                     .from("orders")
                     .update(orderPayload)
                     .eq("id", editingOrderId)
-                    .select("order_no")
+                    .select(`order_no, ${CREDIT_COLUMNS}`)
                     .single();
                 if (updateError) throw updateError;
+                creditWarning = await updatePartnerCredit(orderBefore, updatedOrder);
 
                 resultOrderNo = updatedOrder.order_no;
 
@@ -446,6 +462,7 @@ export default function B2bReviewOrder() {
                     .single();
                 if (orderError) throw orderError;
                 insertedOrderId = insertedOrderData.id;
+                creditWarning = await updatePartnerCredit(null, insertedOrderData);
 
                 // Every B2B order mints its barcode components at placement time,
                 // approval-pending included. The barcode identifies the physical
@@ -498,14 +515,14 @@ export default function B2bReviewOrder() {
 
             showPopup({
                 title: isEdit ? "Order Updated!" : isStockOrder ? "Stock Order Created!" : isGifting ? "Partner Gifting Order Submitted!" : "Order Submitted!",
-                message: isEdit
+                message: (isEdit
                     ? `Order #${resultOrderNo} has been updated${autoApprove ? "." : " and resubmitted for approval."}${pieceWarning}`
                     : isStockOrder
                         ? `Stock order #${resultOrderNo} has been created.`
                         : autoApprove
                             ? `Order #${resultOrderNo} has been created and auto-approved.`
-                            : `Order #${resultOrderNo} has been submitted for approval.`,
-                type: "success",
+                            : `Order #${resultOrderNo} has been submitted for approval.`) + (creditWarning ? ` But ${creditWarning.charAt(0).toLowerCase()}${creditWarning.slice(1)}` : ""),
+                type: creditWarning ? "warning" : "success",
                 onConfirm: () => {
                     // Clear session ONLY on the way out. Clearing it before the
                     // popup rendered wiped isStockOrder, and the render gate
@@ -716,7 +733,7 @@ export default function B2bReviewOrder() {
                                     <div className="b2b-ro-field"><label>Size:</label><span>{item.size}</span></div>
                                     <div className="b2b-ro-field"><label>Qty:</label><span>{item.quantity || 1}</span></div>
                                     <div className="b2b-ro-field"><label>Unit Price:</label><span>{"\u20B9"}{formatIndianNumber(item.price)}</span></div>
-                                    <div className="b2b-ro-field"><label>Total:</label><span style={{ fontWeight: 600 }}>{"\u20B9"}{formatIndianNumber(item.price * (item.quantity || 1) + (Array.isArray(item.extras) ? item.extras.reduce((s, e) => s + Number(e.price || 0), 0) : 0))}</span></div>
+                                    <div className="b2b-ro-field"><label>Total:</label><span style={{ fontWeight: 600 }}>{"\u20B9"}{formatIndianNumber(lineTotalOf(item))}</span></div>
                                     {item.delivery_date && (
                                         <div className="b2b-ro-field"><label>Delivery:</label><span>{formatDate(item.delivery_date)}</span></div>
                                     )}
@@ -727,7 +744,7 @@ export default function B2bReviewOrder() {
                                         <div className="b2b-ro-extras">
                                             {item.extras.map((extra, idx) => (
                                                 <div key={idx} className="b2b-ro-extra-item">
-                                                    <span>{extra.name}{!isStockOrder && ` (\u20B9${formatIndianNumber(extra.price || 0)})`}</span>
+                                                    <span>{extra.name}{!isStockOrder && ` (\u20B9${formatIndianNumber(extra.price || 0)}${extrasQty(item) > 1 ? ` × ${extrasQty(item)}` : ""})`}</span>
                                                     {extra.color && extra.color.name && <ColorDotDisplay colorObject={extra.color} />}
                                                 </div>
                                             ))}
@@ -813,6 +830,11 @@ export default function B2bReviewOrder() {
                         <div>
                             <strong>Internal Stock Order</strong>
                             <p>This stock order needs no approval and goes straight into production. Barcodes are generated on submit.</p>
+                        </div>
+                    ) : userRole?.toLowerCase().includes("merchandiser") ? (
+                        <div>
+                            <strong>No Approval Needed</strong>
+                            <p>An order saved by a merchandiser is approved straight away.</p>
                         </div>
                     ) : (
                         <div>

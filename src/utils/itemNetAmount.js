@@ -33,13 +33,15 @@
 // Use itemAmounts() for tables/CSVs that want all three numbers per item.
 // Use itemFinalAmount() for charts that only need the one net number.
 
+import { extrasTotalOf, lineTotalOf } from "./orderLine";
+
 const sumPrices = (list) =>
     (list || []).reduce((s, x) => s + (Number(x?.price) || 0), 0);
 
-// Extras/additionals are priced per line, not per unit — ProductForm adds each one's
-// price once (:2144), so they are NOT multiplied by quantity.
+// Extras count per piece, or once on lines from before that rule (orderLine.js).
+// Additionals are priced per line.
 export const itemExtrasTotal = (item) =>
-    sumPrices(item?.extras) + sumPrices(item?.additionals);
+    extrasTotalOf(item) + sumPrices(item?.additionals);
 
 // The bare garment: what the order-level discount was calculated against.
 const productOnlyOf = (item) =>
@@ -54,7 +56,22 @@ export const orderItemsGross = (order) =>
 const orderProductOnlyGross = (order) =>
     (order?.items || []).reduce((s, it) => s + productOnlyOf(it), 0);
 
+/**
+ * A B2B order: markdown and collector code come off the whole order, extras
+ * included, and customisations are already inside `price`. So each line is worth
+ * its share of what the partner pays.
+ */
+const b2bItemAmounts = (order, item) => {
+    const gross = lineTotalOf(item);
+    const all = (order.items || []).reduce((s, it) => s + lineTotalOf(it), 0);
+    const net = order.net_total ?? order.grand_total_after_discount ?? order.grand_total;
+    if (net == null) return { gross, discount: 0, final: gross };
+    const final = all > 0 ? (gross / all) * Math.max(0, Number(net) || 0) : 0;
+    return { gross, discount: Math.max(0, gross - final), final };
+};
+
 export const itemAmounts = (order, item) => {
+    if (order?.is_b2b === true) return b2bItemAmounts(order, item);
     const gross = grossOf(item);
     const basis = orderProductOnlyGross(order);
     const orderDiscount = Number(order?.discount_amount || 0);

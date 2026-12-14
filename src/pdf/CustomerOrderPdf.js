@@ -14,6 +14,7 @@ import formatPhoneNumber from "../utils/formatPhoneNumber";
 import { STORE_ADDRESSES } from "../utils/shippingAddress";
 import { isPartnerGiftingRow, B2B_TEAM_PHONE } from "../utils/b2bStockOrder";
 import { storeByPrefix } from "../utils/stores";
+import { extrasTotalOf } from "../utils/orderLine";
 
 // Register Noto Sans font for Rupee symbol support
 Font.register({
@@ -377,7 +378,7 @@ const ProductItem = ({ item, order, showPricing = true }) => {
               <View style={[styles.pricingField, { marginLeft: 20 }]}>
                 <Text style={styles.label}>Extras Value</Text>
                 <Text style={[styles.value, { fontFamily: "NotoSans", fontWeight: 700 }]}>
-                  {formatINR(item.extras.reduce((sum, extra) => sum + (Number(extra.price) || 0), 0))}
+                  {formatINR(extrasTotalOf(item))}
                 </Text>
               </View>
             )}

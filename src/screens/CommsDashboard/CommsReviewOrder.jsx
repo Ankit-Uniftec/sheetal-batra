@@ -3,6 +3,7 @@ import { useNavigate, useLocation } from "react-router-dom";
 import { supabase } from "../../lib/supabaseClient";
 import "./CommsReviewOrder.css";
 import Logo from "../../images/logo.png";
+import { lineTotalOf } from "../../utils/orderLine";
 import formatIndianNumber from "../../utils/formatIndianNumber";
 import formatDate from "../../utils/formatDate";
 import { usePopup } from "../../components/Popup";
@@ -94,11 +95,7 @@ export default function CommsReviewOrder() {
   // For PR reporting we keep that intact. Only grand_total gets zeroed for free.
   const items = orderPayload?.items || [];
   const itemsSubtotal = useMemo(() => items.reduce((sum, it) => {
-    const base = Number(it.price || 0) * Number(it.quantity || 1);
-    const extras = Array.isArray(it.extras)
-      ? it.extras.reduce((s, e) => s + Number(e.price || 0), 0)
-      : 0;
-    return sum + base + extras;
+    return sum + lineTotalOf(it);
   }, 0), [items]);
 
   // For Personal: apply discount % off itemsSubtotal. For Free: grand_total = 0.

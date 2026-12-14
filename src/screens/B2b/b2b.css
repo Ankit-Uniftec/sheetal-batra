@@ -1,0 +1,51 @@
+/* ============================================================
+   B2B screens. They use the dashboards' shared look (.ceo .gm .pm .sa);
+   only what is new for B2B is here.
+   ============================================================ */
+
+/* a page of its own, without the menu */
+.ceo.b2b.is-solo .ceo-main { left: 0; }
+.ceo.b2b.is-solo .ceo-page { width: 100%; max-width: 1240px; margin: 0 auto; }
+.ceo.b2b .b2b-logo { width: 64px; height: auto; }
+.ceo.b2b .b2b-top-title { font-size: 16px; font-weight: 500; color: var(--ceo-ink-2) !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ceo.b2b .b2b-problem { display: grid; justify-items: center; gap: 14px; }
+
+/* lists: names wrap to a second line, so every column fits without scrolling sideways */
+.ceo.b2b.pm .ceo-table-wrap .ceo-table:not(.pmo-table) { width: 100%; }
+.ceo.b2b.pm .ceo-table:not(.pmo-table) td { white-space: normal; }
+.ceo.b2b .ceo-table :is(.sa-due, .sa-money, .sa-pill) { white-space: nowrap; }
+.ceo.b2b .sa-ordercell b { display: -webkit-box; max-width: none; white-space: normal; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+@media (min-width: 900px) { .ceo.b2b .b2b-partner { min-width: 100px; } }
+@media (min-width: 641px) and (max-width: 1280px) { .ceo.b2b.pm .ceo-table-wrap .ceo-table:not(.pmo-table) :is(th, td) { padding-left: 9px; padding-right: 9px; } }
+.ceo.b2b .b2b-no { white-space: nowrap; }
+.ceo.b2b .sa-ordercell .pm-tag { margin-left: 6px; }
+@media (max-width: 1280px) { .ceo.b2b.pm .ceo-table:not(.pmo-table) .ceo-hide-tab { display: none; } }
+
+/* order */
+.ceo.b2b .b2b-od > .sa-note { margin: 0; }
+.ceo.b2b .b2b-od .sa-od-grid section > .pm-dsection:not(:first-child) { margin-top: 18px; }
+.ceo.b2b .b2b-by { display: block; margin-top: 2px; font-size: 12.5px; color: var(--ceo-ink-2) !important; }
+.ceo.b2b .b2b-notes { font-style: normal; white-space: pre-wrap; }
+.ceo.b2b .b2b-od a.ceo-btn { text-decoration: none; }
+.ceo.b2b .b2b-measures { font-size: 13px; }
+.ceo.b2b .b2b-measures summary { min-height: 32px; line-height: 32px; cursor: pointer; color: var(--ceo-gold-deep) !important; }
+.ceo.b2b .b2b-measures p { margin: 2px 0; color: var(--ceo-ink-2) !important; }
+.ceo.b2b .b2b-measures p b { font-weight: 500; text-transform: capitalize; }
+
+.ceo.b2b .b2b-each { display: block; font-size: 12px; font-weight: 400; text-align: right; color: var(--ceo-ink-2) !important; }
+
+/* today: rejected orders */
+.ceo.b2b .b2b-fixes { display: grid; gap: 8px; }
+.ceo.b2b .b2b-fix { display: flex; align-items: center; gap: 10px; padding: 11px 12px; border: 1px solid var(--ceo-line); border-radius: 11px; background: #fff; }
+.ceo.b2b .b2b-fix > div { flex: 1; min-width: 0; }
+.ceo.b2b .b2b-fix b { font-weight: 500; }
+.ceo.b2b .b2b-fix small { display: block; font-size: 13px; color: var(--ceo-ink-2) !important; overflow-wrap: anywhere; }
+
+/* partner page */
+.ceo.b2b .b2b-partner-facts { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 4px; font-size: 14.5px; color: var(--ceo-ink-2) !important; }
+@media (min-width: 900px) { .ceo.b2b.is-solo .ceo-tiles > .ceo-tile { flex-basis: calc(25% - 14px); } }
+@media (max-width: 640px) {
+  .ceo.b2b .b2b-fix { flex-wrap: wrap; }
+  .ceo.b2b .b2b-fix > div { flex-basis: 100%; }
+  .ceo.b2b .b2b-top-title { display: none; }
+}

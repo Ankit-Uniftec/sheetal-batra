@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { supabase } from "../../lib/supabaseClient";
+import { lineTotalOf } from "../../utils/orderLine";
 import { returnForStoreCredit } from "../../utils/storeCredit";
 import ExchangeModal from "../../components/ExchangeModal";
 import { exchangeEligibility } from "../../utils/exchange";
@@ -357,11 +358,7 @@ export default function useOrderActions({ setOrders, setProfile, clientPhone, st
 
     // Calculate proportional value based on item prices
     const totalItemsPrice = items.reduce((sum, item) => {
-      let itemTotal = (Number(item.price) || 0) * (item.quantity || 1);
-      // Add extras
-      if (item.extras?.length) {
-        item.extras.forEach(ex => { itemTotal += Number(ex.price || 0); });
-      }
+      let itemTotal = lineTotalOf(item);
       // Add additionals
       if (item.additionals?.length) {
         item.additionals.forEach(a => { itemTotal += Number(a.price || 0); });
@@ -374,10 +371,7 @@ export default function useOrderActions({ setOrders, setProfile, clientPhone, st
     const selectedItemsPrice = selectedIndices.reduce((sum, idx) => {
       const item = items[idx];
       if (!item) return sum;
-      let itemTotal = (Number(item.price) || 0) * (item.quantity || 1);
-      if (item.extras?.length) {
-        item.extras.forEach(ex => { itemTotal += Number(ex.price || 0); });
-      }
+      let itemTotal = lineTotalOf(item);
       if (item.additionals?.length) {
         item.additionals.forEach(a => { itemTotal += Number(a.price || 0); });
       }

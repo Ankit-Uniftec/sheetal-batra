@@ -17,6 +17,7 @@ import { isB2bStockOrder, clearB2bStockOrder, isB2bGifting } from "../../utils/b
 import { DesignSummary, designColourOptions, designDupattaOptions } from "../../components/DesignPicker";
 import { loadSellableDesigns } from "../../utils/catalogue/designData";
 import { loadCatalogueSettings } from "../../utils/catalogue/catalogueSettings";
+import { lineTotalOf, extrasQty, patchB2bLine } from "../../utils/orderLine";
 import { designLineFields, repriceDesignLine, designColour, isDesignLine, designChoiceLists, defaultDesignColour } from "../../utils/catalogue/designOrderLine";
 import { hasDupatta } from "../../utils/catalogue/designPrice";
 import { NO_DUPATTA } from "../../utils/catalogue/designModel";
@@ -569,8 +570,9 @@ export default function B2bProductForm() {
     // Release 40: a design line follows its rules when its garments, size or customisations change.
     const updateItem = (id, patch) => setOrderItems(prev => prev.map((it) => {
         if (it._id !== id) return it;
-        const next = { ...it, ...patch };
-        if (!isDesignLine(next) || !designs[next.design_id]) return next;
+        const isDesign = isDesignLine(it) && !!designs[it.design_id];
+        const next = patchB2bLine(it, patch, { kidsPctFor, isStock: isStockOrder, isDesign });
+        if (!isDesign) return next;
         const repriced = repriceDesignLine(next, designs[next.design_id], catalogueSettings, kidsPctFor, b2bSizeChart);
         return isStockOrder ? { ...repriced, price: 0 } : repriced;
     }));
@@ -613,7 +615,7 @@ export default function B2bProductForm() {
         if (!extra) return;
         setOrderItems(prev => prev.map(item => {
             if (item._id !== itemId) return item;
-            return { ...item, extras: [...(item.extras || []), { name: extraName, color: extraColor, price: extra.price || 0 }] };
+            return { ...item, extras_per_piece: true, extras: [...(item.extras || []), { name: extraName, color: extraColor, price: extra.price || 0 }] };
         }));
     };
     const handleFileUpload = async (e) => {
@@ -649,7 +651,7 @@ export default function B2bProductForm() {
             top: selectedTop, top_color: selectedTopColor, bottom: selectedBottom, bottom_color: selectedBottomColor,
             includes_dupatta: includesDupatta,
             dupatta_color: includesDupatta ? (selectedDupattaColor || null) : null,
-            extras: finalExtras, additionals: selectedAdditionals.filter(a => a.name?.trim()), size: selectedSize, quantity,
+            extras: finalExtras, extras_per_piece: true, additionals: selectedAdditionals.filter(a => a.name?.trim()), size: selectedSize, quantity,
             price: getBasePrice(), measurements: getRelevantMeasurements(), image_url: selectedProduct.image_url, notes: comments, delivery_date: deliveryDate,
             isKids: isKidsProduct, category: isKidsProduct ? "Kids" : "Women",
             ...designFieldsForNewLine(),
@@ -662,13 +664,9 @@ export default function B2bProductForm() {
 
     // Calculations
     const cartQty = orderItems.reduce((a, b) => a + b.quantity, 0);
-    const cartSubtotal = orderItems.reduce((a, b) => {
-        let t = b.price * b.quantity;
-        b.extras?.forEach(e => { t += Number(e.price || 0); });
-        return a + t;
-    }, 0);
-    const liveQty = quantity + selectedExtrasWithColors.length;
-    const liveSubtotal = getBasePrice() * quantity + selectedExtrasWithColors.reduce((s, e) => s + Number(e.price || 0), 0);
+    const cartSubtotal = orderItems.reduce((a, b) => a + lineTotalOf(b), 0);
+    const liveQty = quantity;
+    const liveSubtotal = isStockOrder ? 0 : lineTotalOf({ price: getBasePrice(), quantity, extras: selectedExtrasWithColors, extras_per_piece: true });
     // CART + LIVE — the summary counts what is already added AND the product
     // being filled in right now, so it moves as you type on the 2nd product the
     // same way it does on the 1st. getBasePrice() is 0 with no product selected,
@@ -700,7 +698,7 @@ export default function B2bProductForm() {
                 top: selectedTop, top_color: selectedTopColor, bottom: selectedBottom, bottom_color: selectedBottomColor,
                 includes_dupatta: includesDupatta,
                 dupatta_color: includesDupatta ? (selectedDupattaColor || null) : null,
-                extras: finalExtras, additionals: selectedAdditionals.filter(a => a.name?.trim()), size: selectedSize, quantity,
+                extras: finalExtras, extras_per_piece: true, additionals: selectedAdditionals.filter(a => a.name?.trim()), size: selectedSize, quantity,
                 price: getBasePrice(), measurements: getRelevantMeasurements(), image_url: selectedProduct.image_url, notes: comments, delivery_date: deliveryDate,
                 isKids: isKidsProduct, category: isKidsProduct ? "Kids" : "Women",
                 ...designFieldsForNewLine(),
@@ -723,7 +721,7 @@ export default function B2bProductForm() {
         }
 
         // Calculate totals
-        const finalSubtotal = finalItems.reduce((a, b) => { let t = b.price * b.quantity; b.extras?.forEach(e => { t += Number(e.price || 0); }); return a + t; }, 0);
+        const finalSubtotal = finalItems.reduce((a, b) => a + lineTotalOf(b), 0);
         const finalQuantity = finalItems.reduce((a, b) => a + b.quantity, 0);
 
         // Save to session
@@ -793,7 +791,7 @@ export default function B2bProductForm() {
                                                 <div style={{ display: "flex", flexWrap: "wrap", gap: 4, marginTop: 4, paddingLeft: 16 }}>
                                                     {item.extras.map((extra, eidx) => (
                                                         <span key={eidx} style={{ background: "#fff5d9", border: "1px solid #d5b85a", borderRadius: 12, padding: "2px 10px", fontSize: 11, color: "#8b7240" }}>
-                                                            {extra.name}{extra.color?.name ? ` (${extra.color.name})` : ""} - {"\u20B9"}{formatIndianNumber(extra.price)}
+                                                            {extra.name}{extra.color?.name ? ` (${extra.color.name})` : ""} - {"\u20B9"}{formatIndianNumber(extra.price)}{extrasQty(item) > 1 ? ` × ${extrasQty(item)}` : ""}
                                                         </span>
                                                     ))}
                                                 </div>

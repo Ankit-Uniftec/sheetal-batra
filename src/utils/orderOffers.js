@@ -1,3 +1,5 @@
+import { extrasTotalOf } from "./orderLine";
+
 // ============================================================
 // Flat collector codes (₹ off above a minimum spend) and what this order
 // qualifies for. The minimum is checked against the products only: extras and
@@ -23,9 +25,8 @@ const spendCodes = Object.entries(SHOPMORE_CODES)
 
 /** The part of the order that takes no discount: extras, and the exempt part of a design's price. */
 export const discountExempt = (items) => (items || []).reduce((total, item) => {
-  const extras = (item.extras || []).reduce((s, x) => s + (Number(x.price) || 0), 0);
   const exempt = Math.min(Math.max(0, Number(item.discount_exempt) || 0), Number(item.price) || 0) * (Number(item.quantity) || 1);
-  return total + extras + exempt;
+  return total + extrasTotalOf(item) + exempt;
 }, 0);
 
 /**

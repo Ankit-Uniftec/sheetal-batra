@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback } from "react";
+import { updatePartnerCredit } from "../../utils/partnerCredit";
 import { getItemCategory } from "../../utils/itemCategory";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "../../lib/supabaseClient";
@@ -506,6 +507,8 @@ export default function B2bMerchandiserDashboard() {
             const { error: orderError } = await supabase.from("orders").update({
                 approval_status: newStatus, approved_by: user?.email || "unknown",
                 approved_at: new Date().toISOString(),
+                // The person who placed the order reads this on their dashboard.
+                rejection_reason: newStatus === "rejected" ? approvalReason.trim() : null,
             }).eq("id", order.id);
             if (orderError) throw orderError;
 
@@ -514,12 +517,8 @@ export default function B2bMerchandiserDashboard() {
                 reviewed_at: new Date().toISOString(), notes: approvalReason.trim() || null,
             }).eq("order_id", order.id).eq("status", "pending");
 
-            if (newStatus === "approved" && order.b2b_order_type === "Buyout" && order.vendor_id) {
-                const { data: vendor } = await supabase.from("vendors").select("current_credit_used").eq("id", order.vendor_id).single();
-                if (vendor) {
-                    await supabase.from("vendors").update({ current_credit_used: (vendor.current_credit_used || 0) + (order.grand_total || 0) }).eq("id", order.vendor_id);
-                }
-            }
+            const creditProblem = await updatePartnerCredit(order, { ...order, approval_status: newStatus });
+            if (creditProblem) showPopup({ title: "Order saved, credit not updated", message: creditProblem, type: "warning" });
 
             // On approval the B2B order enters the warehouse — generate its
             // barcode components. Idempotent (no-op if already generated) and

@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { extrasQty, placedLineExtras } from "../utils/orderLine";
 import { getItemCategory, sizeOptionsFor, CATEGORY_KIDS } from "../utils/itemCategory";
 import { supabase } from "../lib/supabaseClient";
 import { NOTIFICATION_TYPES, sendNotification } from "../utils/notificationService";
@@ -155,6 +156,7 @@ export default function EditOrderModal({
     setNewExtra("");
     setNewExtraColor("");
   };
+  const timesExtras = extrasQty({ ...(order.items || [])[pieceIdx], ...placedLineExtras((order.items || [])[pieceIdx], activePiece.extras) });
   const dupattaLock = activePiece.includes_dupatta
     ? pieceLock(pieces.components, pieces.packedIds, pieceIdx, "dupatta")
     : null;
@@ -172,12 +174,12 @@ export default function EditOrderModal({
       const before = it.includes_dupatta === true ? (it.dupatta_type || "") : NO_DUPATTA;
       if (p.dupatta_type !== before) {
         const r = dupattaChangeLine(it, p.dupatta_type, designs[it.product_id], catalogueSettings);
-        if (r.error) { errors[i] = r.error; return { ...it, extras: p.extras }; }
+        if (r.error) { errors[i] = r.error; return { ...it, ...placedLineExtras(it, p.extras) }; }
         return {
           ...r.line,
           dupatta_color: !r.line.includes_dupatta ? null
             : p.dupatta_color === colorName(it.dupatta_color) ? it.dupatta_color : (p.dupatta_color || null),
-          extras: p.extras,
+          ...placedLineExtras(it, p.extras),
         };
       }
     }
@@ -187,7 +189,7 @@ export default function EditOrderModal({
       dupatta_color: !p.includes_dupatta
         ? null
         : p.dupatta_color === colorName(it.dupatta_color) ? it.dupatta_color : (p.dupatta_color || null),
-      extras: p.extras,
+      ...placedLineExtras(it, p.extras),
     };
     });
     return { items, errors };
@@ -588,7 +590,7 @@ export default function EditOrderModal({
                       return (
                         <div key={`${x.name}-${i}`} style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', padding: '4px 0' }}>
                           <span style={{ flex: 1 }}>
-                            {x.name}{colorName(x.color) ? ` (${colorName(x.color)})` : ""}{freeOrder ? "" : ` · ₹${Number(x.price || 0).toLocaleString("en-IN")}`}
+                            {x.name}{colorName(x.color) ? ` (${colorName(x.color)})` : ""}{freeOrder ? "" : ` · ₹${Number(x.price || 0).toLocaleString("en-IN")}${timesExtras > 1 ? ` × ${timesExtras}` : ""}`}
                           </span>
                           {lock
                             ? <span style={{ color: '#666' }}>Locked: {lock}</span>

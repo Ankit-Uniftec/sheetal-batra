@@ -8,8 +8,10 @@ import formatIndianNumber from "../../utils/formatIndianNumber";
 import formatDate from "../../utils/formatDate";
 import { usePopup } from "../../components/Popup";
 import { checkB2bRole } from "../../utils/b2bRoleGuard";
-import { isB2bStockOrder, B2B_STOCK_DELIVERY, isB2bGifting } from "../../utils/b2bStockOrder";
+import { B2B_EDIT_KEY, isB2bStockOrder, B2B_STOCK_DELIVERY, isB2bGifting } from "../../utils/b2bStockOrder";
 import { STOCK_HEAD_OPTIONS } from "../../utils/stockProductionHead";
+import { lineTotalOf } from "../../utils/orderLine";
+import { CREDIT_COLUMNS, creditCounted } from "../../utils/partnerCredit";
 import { b2bPricing } from "../../utils/b2bPricing";
 
 const VENDOR_SESSION_KEY = "b2bVendorData";
@@ -36,6 +38,7 @@ export default function B2bOrderDetails() {
     // the Offline head ADDS it to their queue without removing it from here.
     // See utils/stockProductionHead.js.
     const [productionHead, setProductionHead] = useState("");
+    const [loaded, setLoaded] = useState(false);
 
     // Load data from session
     useEffect(() => {
@@ -69,8 +72,11 @@ export default function B2bOrderDetails() {
                 try {
                     const data = JSON.parse(detailsSaved);
                     if (data.orderNotes) setOrderNotes(data.orderNotes);
+                    if (data.productionHead) setProductionHead(data.productionHead);
                 } catch (e) { console.error("Error loading details data:", e); }
             }
+
+            setLoaded(true);
 
             // A stock order has no vendor step, so only the product data is
             // required; missing products sends it back to the product form
@@ -89,15 +95,25 @@ export default function B2bOrderDetails() {
         checkAuthAndLoad();
     }, [navigate]);
 
-    // Save to session
+    // Save to session, but only after the saved details were read: saving the
+    // empty first screen over them lost the delivery note on every edit.
     useEffect(() => {
+        if (!loaded) return;
         const vendor = vendorData?.vendor;
         const deliveryAddress = isStockOrder
             ? B2B_STOCK_DELIVERY.delivery_address
             : (vendor?.shipping_address || vendor?.location || "N/A");
         const data = { deliveryAddress, orderNotes, productionHead };
         sessionStorage.setItem(DETAILS_SESSION_KEY, JSON.stringify(data));
-    }, [vendorData, orderNotes, productionHead, isStockOrder]);
+    }, [loaded, vendorData, orderNotes, productionHead, isStockOrder]);
+
+    // Editing an approved order: what it already counts in the partner's credit.
+    const [savedOrder, setSavedOrder] = useState(null);
+    useEffect(() => {
+        const id = sessionStorage.getItem(B2B_EDIT_KEY);
+        if (!id) return;
+        supabase.from("orders").select(CREDIT_COLUMNS).eq("id", id).single().then(({ data }) => { if (data) setSavedOrder(data); });
+    }, []);
 
     // Derived data
     const vendor = vendorData?.vendor;
@@ -115,7 +131,8 @@ export default function B2bOrderDetails() {
 
     const availableCredit = vendorData?.availableCredit || 0;
     const orderType = vendorData?.orderType || "Buyout";
-    const projectedCredit = (vendor?.current_credit_used || 0) + (orderType === "Buyout" ? finalTotal : 0);
+    const alreadyCounted = savedOrder?.vendor_id === vendor?.id ? creditCounted(savedOrder) : 0;
+    const projectedCredit = (vendor?.current_credit_used || 0) - alreadyCounted + (orderType === "Buyout" ? finalTotal : 0);
     const creditLimit = vendor?.credit_limit || 0;
     // Stock orders draw against no vendor credit at all. Without this guard the
     // check would compare against creditLimit 0 (no vendor row) and warn on any
@@ -224,7 +241,7 @@ export default function B2bOrderDetails() {
                                     {item.top}{item.top_color?.name && ` (${item.top_color.name})`} / {item.bottom}{item.bottom_color?.name && ` (${item.bottom_color.name})`} | Size: {item.size} | Qty: {item.quantity}
                                 </span>
                             </div>
-                            {!isStockOrder && <span className="b2b-od-product-price">₹{formatIndianNumber(item.price * item.quantity)}</span>}
+                            {!isStockOrder && <span className="b2b-od-product-price">₹{formatIndianNumber(lineTotalOf(item))}</span>}
                         </div>
                     ))}
                 </div>

@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { supabase } from "../../lib/supabaseClient";
+import { extrasQty } from "../../utils/orderLine";
 import formatIndianNumber from "../../utils/formatIndianNumber";
 import { getItemCategory } from "../../utils/itemCategory";
 import { measurementsText } from "../../utils/catalogue/customPieces";
@@ -65,7 +66,7 @@ export function ItemFacts({ item }) {
       <Fact label="Category">{getItemCategory(item)}</Fact>
       <Fact label="SKU">{item.sku_id}</Fact>
       {item.extras?.length > 0 && (
-        <div className="is-wide"><dt>Extras</dt><dd>{item.extras.map((ex, i) => <span className="ov-extra" key={i}>{ex.name}<Colour color={ex.color} /><em>{inr(ex.price)}</em></span>)}</dd></div>
+        <div className="is-wide"><dt>Extras</dt><dd>{item.extras.map((ex, i) => <span className="ov-extra" key={i}>{ex.name}<Colour color={ex.color} /><em>{inr(ex.price)}{extrasQty(item) > 1 && Number(ex.price) > 0 ? " each" : ""}</em></span>)}</dd></div>
       )}
       {named(item.additionals).length > 0 && (
         <div className="is-wide"><dt>Customisation</dt><dd>{named(item.additionals).map((a, i) => <span className="ov-extra" key={i}>{a.name}<em>{inr(a.price)}</em></span>)}</dd></div>

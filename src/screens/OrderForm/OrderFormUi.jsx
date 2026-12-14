@@ -1,5 +1,6 @@
 import React from "react";
 import Logo from "../../images/logo.png";
+import { lineTotalOf } from "../../utils/orderLine";
 import formatIndianNumber from "../../utils/formatIndianNumber";
 import formatDate from "../../utils/formatDate";
 import { SafSteps } from "../../components/saFlow/SafShell";
@@ -163,8 +164,7 @@ export function FlowTop({ title, step, onBack, onLogo }) {
 }
 
 /** Price of an order line: pieces plus extras. */
-export const lineTotal = (it) => Number(it.price || 0) * Number(it.quantity || 1)
-  + (it.extras || []).reduce((s, x) => s + Number(x.price || 0), 0);
+export const lineTotal = lineTotalOf;
 
 /** The products of the order, short. */
 export function FlowItems({ items = [] }) {

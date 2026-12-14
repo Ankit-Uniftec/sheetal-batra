@@ -41,6 +41,9 @@ export function statusLabel(o) {
   const s = normStatus(o.status);
   if (s === "cancelled") return "Cancelled";
   if (s === "exchange_return") return "Exchange / Return";
+  if (s === "return_store_credit" || s === "returned") return "Returned";
+  if (s === "partial_return") return "Part Returned";
+  if (s === "refund_requested") return "Refund Requested";
   if (s === "delivered" || o.delivered_at) return "Delivered";
   if (o.warehouse_stage === "dispatched") return "Dispatched";
   if (s === "completed") return "Ready";
@@ -52,7 +55,7 @@ export function statusTone(o) {
   const l = statusLabel(o);
   if (l === "Delivered") return "done";
   if (l === "Cancelled") return "problem";
-  if (l === "Exchange / Return") return "vendor";
+  if (["Exchange / Return", "Returned", "Part Returned", "Refund Requested"].includes(l)) return "vendor";
   if (l === "Ready" || l === "Dispatched") return "progress";
   return "waiting";
 }

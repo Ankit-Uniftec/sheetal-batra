@@ -69,6 +69,12 @@ export default function B2bVendorSelection() {
     // Editing an existing order: its PO number is fixed. A different PO is a
     // different order and must be created as a new order.
     const [editingOrder] = useState(() => isEditingB2bOrder());
+    // An order being edited keeps its partner, even one made inactive since.
+    // Read before the first save below overwrites it.
+    const [ownId] = useState(() => {
+        if (!editingOrder) return "";
+        try { return JSON.parse(sessionStorage.getItem(SESSION_KEY) || "{}").selectedVendorId || ""; } catch { return ""; }
+    });
     const [merchandiser, setMerchandiser] = useState("");
     const [orderType, setOrderType] = useState("");
     const [discountPercent, setDiscountPercent] = useState(0);
@@ -89,6 +95,8 @@ export default function B2bVendorSelection() {
     const [purposeOther, setPurposeOther] = useState("");
 
     const [merchandisers, setMerchandisers] = useState([]);
+    // The partner whose markdown was already agreed (an edit, or Back from a later step).
+    const agreedFor = useRef(null);
 
     // Fetch user role
     useEffect(() => {
@@ -121,7 +129,10 @@ export default function B2bVendorSelection() {
                 if (data.poNumber) setPoNumber(data.poNumber);
                 if (data.merchandiser) setMerchandiser(cleanMerchandiserName(data.merchandiser));
                 if (data.orderType) setOrderType(data.orderType);
-                if (data.discountPercent !== undefined) setDiscountPercent(data.discountPercent);
+                if (data.discountPercent !== undefined) {
+                    setDiscountPercent(data.discountPercent);
+                    if (data.selectedVendorId) agreedFor.current = data.selectedVendorId;
+                }
                 if (data.collectorDiscount !== undefined) setCollectorDiscount(data.collectorDiscount);
                 if (data.collectorCode) setCollectorCode(data.collectorCode);
                 if (data.collectorApplied) setCollectorApplied(data.collectorApplied);
@@ -161,10 +172,10 @@ export default function B2bVendorSelection() {
         const fetchVendors = async () => {
             setVendorsLoading(true);
             try {
-                const { data, error } = await supabase
+                const query = supabase
                     .from("vendors")
-                    .select(`*, vendor_contacts (*), size_charts:size_chart_id ( chart )`)
-                    .eq("is_active", true)
+                    .select(`*, vendor_contacts (*), size_charts:size_chart_id ( chart )`);
+                const { data, error } = await (ownId ? query.or(`is_active.eq.true,id.eq.${ownId}`) : query.eq("is_active", true))
                     .order("store_brand_name", { ascending: true });
                 if (error) throw error;
                 setVendors(data || []);
@@ -186,7 +197,12 @@ export default function B2bVendorSelection() {
             setSelectedVendor(vendor);
             setVendorContacts(vendor.vendor_contacts || []);
             if (!orderType) setOrderType(vendor.default_order_type || "Buyout");
-            setDiscountPercent(vendor.default_markdown_percent || 0);
+            // The partner's usual markdown is for a partner just chosen. It must not
+            // replace the markdown already agreed on this order.
+            if (agreedFor.current !== vendor.id) {
+                agreedFor.current = null;
+                setDiscountPercent(vendor.default_markdown_percent || 0);
+            }
         }
     }, [selectedVendorId, vendors]);
 

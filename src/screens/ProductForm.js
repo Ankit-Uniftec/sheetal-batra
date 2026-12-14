@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { extrasQty, withExtrasRule } from "../utils/orderLine";
 import { getItemCategory, KIDS_SIZE_OPTIONS, isCustomMensProduct } from "../utils/itemCategory";
 import { useNavigate, useLocation } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
@@ -919,7 +920,8 @@ export default function ProductForm() {
 
   // A draft keeps the prices of the day it was written. When the catalogue has
   // changed since, the SA is told and updates them with one tap.
-  const pricedToday = (line) => {
+  const pricedToday = (saved) => {
+    const line = { ...saved, extras_per_piece: true };
     if (line.custom_piece_id || line.stock_piece_code) return line;
     if (isDesignLine(line)) {
       return designs[line.design_id] ? repriceDesignLine(line, designs[line.design_id], catalogueSettings, kidsPctFor, sizeChartRow) : line;
@@ -931,7 +933,7 @@ export default function ProductForm() {
     setOrderItems((prev) =>
       prev.map((it) => {
         if (it._id !== id) return it;
-        const updated = { ...it, ...patch };
+        const updated = withExtrasRule({ ...it, ...patch }, it);
         // A design line: name, price, advance and Standard/Custom follow the
         // new choice (catalogue step 4). Old lines keep the code below.
         if (isDesignLine(updated)) {
@@ -2383,6 +2385,7 @@ export default function ProductForm() {
     includes_dupatta: includesDupatta,
     dupatta_color: includesDupatta ? (selectedDupattaColor || null) : null,
     extras: selectedExtrasWithColors,
+    extras_per_piece: true, // an extra is charged for every piece
     additionals: selectedAdditionals.filter((a) => a.name && a.name.trim() !== ""),
     size: selectedSize,
     quantity,
@@ -2461,32 +2464,14 @@ export default function ProductForm() {
   // CHANGE #4: Calculate extras count for quantity
   const getExtrasCount = (items) => {
     return items.reduce((total, item) => {
-      return total + (item.extras?.length || 0);
+      return total + (item.extras?.length || 0) * extrasQty(item);
     }, 0);
   };
 
   const cartQuantity = orderItems.reduce((a, b) => a + b.quantity, 0) + getExtrasCount(orderItems);
-  const cartSubtotal = orderItems.reduce((a, b) => {
-    // Product price * quantity
-    let itemTotal = b.price * b.quantity;
-    // Add extras prices
-    if (b.extras && b.extras.length > 0) {
-      b.extras.forEach(extra => {
-        itemTotal += Number(extra.price || 0);
-      });
-    }
-    // Add additionals prices
-    // if (b.additionals && b.additionals.length > 0) {
-    //   b.additionals.forEach(additional => {
-    //     if (additional.name && additional.name.trim() !== "") {
-    //       itemTotal += Number(additional.price || 0);
-    //     }
-    //   });
-    // }
-    return a + itemTotal;
-  }, 0);
+  const cartSubtotal = orderItems.reduce((sum, it) => sum + lineTotal(it), 0);
 
-  const liveQuantity = quantity + selectedExtrasWithColors.length;
+  const liveQuantity = quantity + selectedExtrasWithColors.length * quantity;
 
   const isPrivateSA = (() => {
     try {
@@ -2660,7 +2645,7 @@ export default function ProductForm() {
 
   // LIVE (single product)
   // const livePrice = getLivePrice();
-  const liveSubtotalInclTax = getBasePrice() * quantity + selectedExtrasWithColors.reduce((sum, e) => sum + Number(e.price || 0), 0);
+  const liveSubtotalInclTax = lineTotal({ price: getBasePrice(), quantity, extras: selectedExtrasWithColors, extras_per_piece: true });
 
   // CART + LIVE inclusive subtotal — the summary counts what is already added
   // AND the product being filled in right now, so it moves as you type on the
@@ -3077,7 +3062,7 @@ export default function ProductForm() {
   // The photo follows the chosen combination and colour; the main photo when there is none.
   const photo = activeCustomPiece?.photo_url || (selectedDesign && designPhoto(selectedDesign, currentDesignChoice())) || selectedProduct?.image_url || null;
   const oldPriceLines = resumedDraft && designsLoaded && catalogueSettings && products.length
-    ? orderItems.filter((it) => Number(pricedToday(it).price) !== Number(it.price)) : [];
+    ? orderItems.filter((it) => lineTotal(pricedToday(it)) !== lineTotal(it)) : [];
   const useTodaysPrices = () => { setOrderItems((prev) => prev.map(pricedToday)); setResumedDraft(null); };
   // A scanned piece is that one garment: its size and quantity are fixed.
   const oneScanned = !!scannedPiece && scannedPiece.productId === selectedProduct?.id;
@@ -3085,7 +3070,7 @@ export default function ProductForm() {
   // "₹4,000 more for ₹2,200 off": only where codes can be used at all.
   const showOffers = canDraft && !isPrivateSA && started;
   const pendingExempt = selectedProduct && showOffers ? discountExempt([{
-    price: getBasePrice(), quantity, extras: selectedExtrasWithColors,
+    price: getBasePrice(), quantity, extras: selectedExtrasWithColors, extras_per_piece: true,
     discount_exempt: selectedDesign ? currentDesignLine()?.discount_exempt : selectedProduct.discount_exempt_amount,
   }]) : 0;
   const offers = showOffers ? spendOffers(totalOrder - discountExempt(orderItems) - pendingExempt) : { best: null, next: null };
@@ -3126,7 +3111,7 @@ export default function ProductForm() {
           {oldPriceLines.length > 0 && (
             <div className="of-note" role="status">
               <span><b>Prices have changed since this draft was saved</b><br />
-                {oldPriceLines.map((it) => `${it.product_name}: ₹${formatIndianNumber(it.price)}, now ₹${formatIndianNumber(pricedToday(it).price)}`).join(" · ")}</span>
+                {oldPriceLines.map((it) => `${it.product_name}: ₹${formatIndianNumber(lineTotal(it))}, now ₹${formatIndianNumber(lineTotal(pricedToday(it)))}`).join(" · ")}</span>
               <button type="button" className="of-btn is-strong" onClick={useTodaysPrices}>Use today's prices</button>
             </div>
           )}

@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "../../lib/supabaseClient";
+import { lineTotalOf } from "../../utils/orderLine";
 import { fetchAllRows } from "../../utils/fetchAllRows";
 import "./CommsDashboard.css";
 import formatIndianNumber from "../../utils/formatIndianNumber";
@@ -494,11 +495,7 @@ export default function CommsDashboardClassic() {
                     <tbody>
                       {recentOrders.map((o) => {
                         const notionalValue = (o.items || []).reduce((sum, it) => {
-                          const base = Number(it.price || 0) * Number(it.quantity || 1);
-                          const extras = Array.isArray(it.extras)
-                            ? it.extras.reduce((s, e) => s + Number(e.price || 0), 0)
-                            : 0;
-                          return sum + base + extras;
+                          return sum + lineTotalOf(it);
                         }, 0);
                         return (
                           <tr key={o.id}>
@@ -624,11 +621,7 @@ export default function CommsDashboardClassic() {
                       const item = o.items?.[0] || {};
                       const imgSrc = item.image_url || "/placeholder.png";
                       const notional = (o.items || []).reduce((sum, it) => {
-                        const base = Number(it.price || 0) * Number(it.quantity || 1);
-                        const extras = Array.isArray(it.extras)
-                          ? it.extras.reduce((s, e) => s + Number(e.price || 0), 0)
-                          : 0;
-                        return sum + base + extras;
+                        return sum + lineTotalOf(it);
                       }, 0);
                       const isPending = o.approval_status === "pending_approval";
                       const isReject = o.approval_status === "rejected";
