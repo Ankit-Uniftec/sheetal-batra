@@ -15,6 +15,7 @@ const OrderDetails = lazy(() => import("./screens/OrderDetails"));
 const ReviewDetail = lazy(() => import("./screens/ReviewDetail"));
 const SALogin = lazy(() => import("./screens/SALogin"));
 const AssociateDashboard = lazy(() => import("./screens/AssociateDashboard"));
+const SaDashboard = lazy(() => import("./screens/SaDashboard/SaDashboard"));
 const WarehouseDashboard = lazy(() => import("./screens/WarehouseDashboard"));
 const OrderHistory = lazy(() => import("./screens/OrderHistory"));
 const OrderPlaced = lazy(() => import("./screens/OrderPlacedScreen/OrderPlaced"));
@@ -61,10 +62,13 @@ const routeFallback = (
       display: "flex",
       alignItems: "center",
       justifyContent: "center",
-      color: "#666",
+      background: "#f7f2e7",
     }}
+    role="status"
+    aria-label="Loading"
   >
-    Loading...
+    {/* Release 39: brand moving dots instead of plain "Loading..." */}
+    <span className="route-dots"><i /><i /><i /></span>
   </div>
 );
 
@@ -89,7 +93,8 @@ function App() {
         <Route path="/product" element={<PrivateRoute><ProductForm /></PrivateRoute>} />
         <Route path="/confirmDetail" element={<PrivateRoute><OrderDetails /></PrivateRoute>} />
         <Route path="/orderDetail" element={<PrivateRoute><ReviewDetail /></PrivateRoute>} />
-        <Route path="/AssociateDashboard" element={<PrivateRoute><AssociateDashboard /></PrivateRoute>} />
+        <Route path="/AssociateDashboard" element={<PrivateRoute><SaDashboard /></PrivateRoute>} />
+        <Route path="/AssociateDashboard/classic" element={<PrivateRoute><AssociateDashboard /></PrivateRoute>} />
         <Route path="/warehouseDashboard" element={<PrivateRoute><WarehouseDashboard /></PrivateRoute>} />
         <Route path="/orderHistory" element={<PrivateRoute><OrderHistory /></PrivateRoute>} />
         <Route path="order-placed" element={<PrivateRoute><OrderPlaced /></PrivateRoute>} />

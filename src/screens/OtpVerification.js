@@ -1,8 +1,7 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { supabase } from "../lib/supabaseClient";
-import "./Screen1.css";
-import Logo from "../images/logo.png";
+import SafShell from "../components/saFlow/SafShell";
 import LogoVideo from "../images/logo.mp4"
 import LogoVideoWebm from "../images/logo.webm";
 import config from "../config/config";
@@ -18,8 +17,11 @@ export default function OtpVerification() {
   const navigate = useNavigate();
   const location = useLocation();
 
-  const [countryCode, setCountryCode] = useState("+91");
-  const [mobile, setMobile] = useState("");
+  // Coming back to this screen keeps the number that was typed.
+  const typed = (() => { try { return JSON.parse(sessionStorage.getItem("buyerMobile") || "{}"); } catch { return {}; } })();
+  const [countryCode, setCountryCode] = useState(typed.countryCode || "+91");
+  const [mobile, setMobile] = useState(typed.mobile || "");
+  useEffect(() => { sessionStorage.setItem("buyerMobile", JSON.stringify({ countryCode, mobile })); }, [countryCode, mobile]);
   // Custom searchable country dropdown (native select can't search and
   // renders flag emoji unreliably across OSes).
   const [ccOpen, setCcOpen] = useState(false);
@@ -255,24 +257,20 @@ export default function OtpVerification() {
     }
   };
 
+  // Release 39: redesigned (shared SA journey frame); OTP / sign-in logic unchanged.
   return (
-    <div className="screen1">
-      {/* Popup Component */}
+    <SafShell
+      step={0}
+      onBack={handleBack}
+      onLogo={handleBack}
+      title="Customer's mobile number"
+      subtitle="We'll send a one-time code on WhatsApp to confirm it's theirs."
+      footer={<>By continuing, the customer agrees to our <a href="https://sheetalbatra.com/pages/privacy-policy" target="_blank" rel="noreferrer">Terms &amp; Privacy Policy</a>.</>}
+    >
       {PopupComponent}
-      {/* Full-screen video overlay */}
+      {/* Brand animation between screens (unchanged) */}
       {showVideo && (
-        <div style={{
-          position: "fixed",
-          top: 0,
-          left: 0,
-          right: 0,
-          bottom: 0,
-          backgroundColor: "#ffffff",
-          zIndex: 99999,
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-        }}>
+        <div style={{ position: "fixed", inset: 0, backgroundColor: "#ffffff", zIndex: 99999, display: "flex", alignItems: "center", justifyContent: "center" }}>
           <video
             ref={(el) => {
               if (el) {
@@ -283,101 +281,61 @@ export default function OtpVerification() {
             muted
             playsInline
             onEnded={handleVideoEnd}
-            style={{
-              width: "680px",
-              height: "680px",
-              objectFit: "contain",
-            }}
+            style={{ width: "min(680px, 90vw)", height: "min(680px, 90vw)", objectFit: "contain" }}
           >
             <source src={LogoVideoWebm} type="video/webm" />
             <source src={LogoVideo} type="video/mp4" />
           </video>
         </div>
       )}
-      <button className="back-btn" onClick={handleBack}>
-        ←
-      </button>
-
-      <img src={Logo} alt="logo" className="logo" onClick={handleBack} />
-
-      <div className="card">
-        <div
-          style={{
-            textAlign: "center",
-            alignItems: "center",
-            justifyContent: "center",
-            width: "372px",
-          }}
-        >
-          <h2>Welcome to Sheetal Batra</h2>
-          <p className="cardp">Your personalised experience awaits.</p>
-        </div>
-
-        <div className="phone-wrapper">
-          <div className="cc-select">
-            <button
-              type="button"
-              className="country-code cc-trigger"
-              onClick={() => { setCcOpen((v) => !v); setCcQuery(""); }}
-            >
-              <span>{selectedCountry.flag} {selectedCountry.code}</span>
-              <span className="cc-chevron">▾</span>
-            </button>
-            {ccOpen && (
-              <>
-                <div className="cc-backdrop" onClick={() => { setCcOpen(false); setCcQuery(""); }} />
-                <div className="cc-menu">
-                  <input
-                    className="cc-search"
-                    placeholder="Search country…"
-                    value={ccQuery}
-                    autoFocus
-                    onChange={(e) => setCcQuery(e.target.value)}
-                  />
-                  <ul className="cc-list">
-                    {ccFiltered.length === 0 && (
-                      <li className="cc-empty">No matches</li>
-                    )}
-                    {ccFiltered.map((c) => (
-                      <li
-                        key={c.code}
-                        className={`cc-option ${c.code === countryCode ? "selected" : ""}`}
-                        onClick={() => { setCountryCode(c.code); setCcOpen(false); setCcQuery(""); }}
-                      >
-                        <span className="cc-flag">{c.flag}</span>
-                        <span className="cc-label">{c.label}</span>
-                        <span className="cc-code">{c.code}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              </>
-            )}
+      <form className="saf-form" onSubmit={(e) => { e.preventDefault(); if (!loading) handleContinue(); }} noValidate>
+        <div className="saf-field">
+          <span className="saf-label">Mobile number</span>
+          <div className="saf-phone">
+            <div className="saf-cc">
+              <button type="button" className="saf-cc-btn" onClick={() => { setCcOpen((v) => !v); setCcQuery(""); }} aria-haspopup="listbox" aria-expanded={ccOpen}>
+                <span>{selectedCountry.flag} {selectedCountry.code}</span>
+                <span aria-hidden="true">▾</span>
+              </button>
+              {ccOpen && (
+                <>
+                  <div className="saf-cc-backdrop" onClick={() => { setCcOpen(false); setCcQuery(""); }} />
+                  <div className="saf-cc-menu">
+                    <input className="saf-input" placeholder="Search country or code" value={ccQuery} autoFocus onChange={(e) => setCcQuery(e.target.value)} />
+                    <ul className="saf-cc-list" role="listbox">
+                      {ccFiltered.length === 0 && <li>No matches</li>}
+                      {ccFiltered.map((c) => (
+                        <li
+                          key={c.code}
+                          role="option"
+                          aria-selected={c.code === countryCode}
+                          className={c.code === countryCode ? "is-on" : ""}
+                          onClick={() => { setCountryCode(c.code); setCcOpen(false); setCcQuery(""); }}
+                        >
+                          <span>{c.flag}</span><span>{c.label}</span><span className="saf-cc-code">{c.code}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                </>
+              )}
+            </div>
+            <input
+              className="saf-input"
+              placeholder="Mobile number"
+              type="tel"
+              inputMode="tel"
+              autoComplete="tel-national"
+              value={mobile}
+              onChange={(e) => setMobile(e.target.value)}
+              autoFocus
+            />
           </div>
-
-          <input
-            className="phone-input"
-            placeholder="Enter mobile number"
-            type="tel"
-            value={mobile}
-            onChange={(e) => setMobile(e.target.value)}
-          />
         </div>
-
-        <button className="btn" onClick={handleContinue} disabled={loading}>
-          {loading ? statusMessage || "Please wait..." : "Continue"}
+        <button type="submit" className="saf-btn" disabled={loading}>
+          {loading ? <>{(statusMessage || "Please wait").replace(/\.+$/, "")} <span className="saf-dots"><i /><i /><i /></span></> : "Continue"}
         </button>
-
-        <small>
-          By continuing, you agree to our{" "}
-          <a
-            href="https://sheetalbatra.com/pages/privacy-policy"
-            target="new"
-          >
-            Terms & Privacy Policy
-          </a>
-        </small>
-      </div>
-    </div>
+      </form>
+    </SafShell>
   );
 }

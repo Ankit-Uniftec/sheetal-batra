@@ -18,7 +18,7 @@ export default function EnvironmentBanner() {
         pointerEvents: "none",
         background: "#c62828",
         color: "#fff",
-        font: "600 12px/1 system-ui, sans-serif",
+        font: "600 12px/1 Jost, sans-serif",
         letterSpacing: "0.08em",
         padding: "5px 14px",
         borderRadius: "0 0 8px 8px",

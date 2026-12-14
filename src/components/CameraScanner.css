@@ -15,3 +15,12 @@
 }
 .cam-scan-note.is-error { background: rgba(60, 20, 10, 0.8); }
 .cam-scan-help { margin: 8px 0 0; font-size: 13px; color: #666; text-align: center; }
+.cam-scan-note { flex-direction: column; gap: 12px; }
+.cam-scan-note button, .cam-scan-light { min-height: 40px; padding: 0 16px; border: 1px solid rgba(255, 255, 255, 0.55); border-radius: 10px; background: rgba(31, 26, 16, 0.55); color: #fff !important; font-size: 14px; cursor: pointer; }
+.cam-scan-light { position: absolute; right: 12px; bottom: 12px; }
+.cam-scan-light[aria-pressed="true"] { background: #fff; color: #7f5c0d !important; }
+/* Camera not available: a short note instead of a big empty picture. */
+.cam-scan.is-off .cam-scan-view { aspect-ratio: auto; min-height: 120px; background: #fbf3df; }
+.cam-scan.is-off video, .cam-scan.is-off .cam-scan-target { display: none; }
+.cam-scan.is-off .cam-scan-note { position: static; min-height: 120px; background: transparent; color: #5c5546 !important; }
+.cam-scan.is-off .cam-scan-note button { border-color: #d9c48c; background: #fff; color: #7f5c0d !important; }

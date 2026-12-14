@@ -1,0 +1,83 @@
+/* ============================================================
+   The windows opened from an order (edit, exchange, alteration, payment
+   proof), in the same look as the order form. Scoped to .ov: the production
+   and comms dashboards use the same windows in their own colours.
+   ============================================================ */
+.ov-ask { width: min(520px, 100%); max-height: calc(100vh - 32px); overflow-y: auto; }
+.ov-ask-foot { display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px; }
+.of-btn.is-danger-fill { background: #a13f27; border-color: #a13f27; color: #fff !important; }
+.of-btn.is-danger-fill:hover:not(:disabled) { background: #86321d; border-color: #86321d; }
+.ov-reasons { display: grid; gap: 8px; margin-top: 16px; }
+.ov-reasons button { display: flex; align-items: center; gap: 12px; min-height: 46px; padding: 8px 14px; border: 1px solid var(--saf-line); border-radius: 12px; background: #fff; text-align: left; cursor: pointer; }
+.ov-reasons button::before { content: ""; width: 18px; height: 18px; flex-shrink: 0; border: 1.5px solid #cdbb8c; border-radius: 50%; background: #fff; }
+.ov-reasons button[aria-checked="true"] { border-color: var(--saf-gold); background: var(--saf-gold-soft); }
+.ov-reasons button[aria-checked="true"]::before { border: 5px solid var(--saf-gold); }
+.ov-ask textarea.of-input { margin-top: 10px; }
+.ov-ask .of-note { margin-top: 16px; }
+.of .ov-points { display: grid; gap: 6px; margin-top: 14px; padding-left: 20px; }
+.ov-picks { display: grid; margin-top: 16px; border: 1px solid var(--saf-line); border-radius: 12px; overflow: hidden; }
+.ov-picks label { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 8px 14px; border-bottom: 1px solid #f3ecda; cursor: pointer; }
+.ov-picks label:last-child { border-bottom: 0; }
+.ov-picks span { flex: 1; min-width: 0; }
+.ov-picks small { display: block; color: var(--saf-ink-2) !important; }
+.ov-picks b { font-weight: 500; font-variant-numeric: tabular-nums; }
+.ov input[type="checkbox"], .ov input[type="radio"] { width: 20px; height: 20px; min-height: 0; flex-shrink: 0; margin: 0; accent-color: var(--saf-gold-deep); }
+
+/* boxes */
+.ov .oh-modal-overlay, .ov .xm-overlay, .ov .alteration-modal-overlay { z-index: 1200; padding: 16px; background: rgba(31, 26, 16, .42); backdrop-filter: none; }
+.ov .oh-modal, .ov .xm-modal, .ov .alteration-modal { max-height: calc(100vh - 32px); border: 0; border-radius: 18px; background: #fff; box-shadow: 0 18px 50px rgba(60, 45, 15, .22); }
+.ov .oh-modal-header, .ov .xm-head, .ov .alteration-modal-header { padding: 18px 22px 14px; border-bottom: 1px solid #f0e9d8; background: none; }
+.ov .oh-modal-header h3, .ov .xm-head h3, .ov .alteration-modal-header :is(h2, h3) { margin: 0; font-family: "Marcellus", Georgia, serif !important; font-weight: 400; font-size: 21px; color: var(--saf-gold-deep) !important; }
+.ov .oh-modal-close, .ov .xm-x, .ov .alteration-modal-close { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 12px; background: none; font-size: 18px; color: var(--saf-ink-3) !important; }
+.ov .oh-modal-body, .ov .xm-body, .ov .alteration-modal-body { padding: 18px 22px; }
+.ov .oh-modal-footer, .ov .xm-foot, .ov .alteration-modal-footer { gap: 10px; padding: 14px 22px; border-top: 1px solid #f0e9d8; background: none; }
+
+/* fields */
+.ov :is(.oh-modal, .xm-modal, .alteration-modal) label { font-size: 14px; font-weight: 500; text-transform: none; letter-spacing: 0; color: var(--saf-ink-2) !important; }
+.ov :is(.oh-modal, .xm-modal, .alteration-modal) :is(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), select) { height: 44px; min-height: 44px; padding: 0 12px; border: 1px solid var(--saf-line); border-radius: 12px; background-color: #fff; font-size: 16px; box-shadow: none; }
+.ov :is(.oh-modal, .xm-modal, .alteration-modal) textarea { min-height: 72px; padding: 10px 12px; border: 1px solid var(--saf-line); border-radius: 12px; background: #fff; font-size: 16px; }
+.ov :is(.oh-modal, .xm-modal, .alteration-modal) :is(input, select, textarea):focus { outline: none; border-color: var(--saf-gold); box-shadow: 0 0 0 3px rgba(185, 138, 36, .15); }
+.ov .xm-items, .ov .xm-radio, .ov .xm-summary { border-color: var(--saf-line); border-radius: 12px; }
+.ov .xm-item, .ov .xm-radio, .ov .xm-check { min-height: 46px; font-size: 14.5px; }
+.ov .xm-item { border-color: #f3ecda; }
+.ov .xm-radio.is-on { border-color: var(--saf-gold); background: var(--saf-gold-soft); }
+.ov .xm-summary { background: #fbf7ec; }
+.ov .xm-warn { border: 0; border-radius: 12px; background: #fbe9d4; color: #8a4b0f !important; }
+.ov .xm-error { border: 0; border-radius: 12px; background: #fbe6e0; color: #9c3a22 !important; }
+.ov .oh-measure-menu { border-color: var(--saf-line); background: #fbf7ec; }
+.ov .oh-measure-item { display: flex; align-items: center; min-height: 44px; border-radius: 10px; }
+.ov .oh-measure-item.active { border-color: var(--saf-gold); background: var(--saf-gold-soft); font-weight: 600; color: var(--saf-gold-deep) !important; }
+
+/* buttons */
+.ov .oh-modal-btn, .ov .xm-btn, .ov .ppm-view, .ov .alteration-btn, .ov .alteration-measurements-btn, .ov .alteration-attachment-add { min-height: 44px; padding: 0 18px; border: 1px solid var(--saf-line); border-radius: 12px; background: #fff; font-size: 14.5px; font-weight: 500; text-transform: none; letter-spacing: 0; color: var(--saf-gold-deep) !important; cursor: pointer; }
+.ov .oh-modal-btn.save, .ov .xm-btn.is-primary, .ov .alteration-btn.submit { border-color: var(--saf-gold-deep); background: var(--saf-gold-deep); color: #fff !important; }
+.ov :is(.oh-modal-btn, .xm-btn, .ppm-view, .alteration-btn):disabled { opacity: .55; }
+
+/* payment proofs and exchanges on the order page */
+.ov .ov-proofs h3, .ov .xp h3 { margin: 0 0 12px; font-family: "Marcellus", Georgia, serif !important; font-weight: 400; font-size: 19px; color: var(--saf-gold-deep) !important; }
+.ov .ppm-muted { font-size: 14px; color: var(--saf-ink-2) !important; }
+.ov .ppm-list { margin: 0; padding: 0; list-style: none; }
+.ov .ppm-item { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 10px 0; border: 0; border-bottom: 1px solid #f0e9d8; background: none; }
+.ov .ppm-tag { padding: 2px 9px; border-radius: 8px; background: var(--saf-gold-soft); font-size: 12.5px; color: var(--saf-gold-deep) !important; }
+.ov .ppm-meta { font-size: 13px; color: var(--saf-ink-2) !important; overflow-wrap: anywhere; }
+.ov .xp { margin: 0; padding: 20px; border: 1px solid #ece3cc; border-radius: 16px; background: #fff; }
+.ov .xp-card { margin: 0 0 10px; border-color: var(--saf-line); border-radius: 12px; }
+.ov .xp-pill, .ov .xp-pill.is-received, .ov .xp-pill.is-accepted { background: var(--saf-gold-soft); color: var(--saf-gold-deep) !important; }
+.ov .xp-pill.is-rejected { background: #fbe6e0; color: #9c3a22 !important; }
+.ov .xp-pill.is-awaiting_return { background: #fbe9d4; color: #8a4b0f !important; }
+.ov .xp-actions select, .ov .xp-actions input { height: 44px; border-color: var(--saf-line); border-radius: 12px; font-size: 16px; }
+
+@media (max-width: 640px) {
+  .ov-ask-foot .of-btn { flex: 1; }
+  .ov .oh-modal-footer .oh-modal-btn, .ov .xm-foot .xm-btn { flex: 1; padding: 0 10px; }
+}
+
+/* the title and the buttons stay in place, only the middle scrolls */
+.ov .oh-modal, .ov .xm-modal, .ov .alteration-modal { display: flex; flex-direction: column; overflow: hidden; }
+.ov :is(.oh-modal-header, .oh-modal-footer, .xm-head, .xm-foot, .alteration-modal-header, .alteration-modal-footer) { flex-shrink: 0; }
+.ov :is(.oh-modal-body, .xm-body, .alteration-modal-body) { flex: 1; min-height: 0; overflow-y: auto; }
+.ov .oh-modal .oh-category-badge { display: inline-flex; align-items: center; min-height: 28px; padding: 0 10px; border: 0; border-radius: 8px; background: var(--saf-gold-soft) !important; font-size: 13px; color: var(--saf-gold-deep) !important; }
+.ov .alteration-product-info { border: 0; background: #fbf7ec; }
+.ov .alteration-count-badge { border-radius: 8px; background: var(--saf-gold-soft); font-weight: 500; color: var(--saf-gold-deep) !important; }
+.ov input[type="file"] { font-size: 14px; color: var(--saf-ink-2) !important; }
+.ov input[type="file"]::file-selector-button { min-height: 44px; margin-right: 12px; padding: 0 16px; border: 1px solid var(--saf-line); border-radius: 12px; background: #fff; font: 500 14.5px "Jost", sans-serif; color: var(--saf-gold-deep); cursor: pointer; }

@@ -1,6 +1,15 @@
 import React from "react";
 import "./Popup.css";
 
+// A question has no icon; the others say at a glance what kind of message it is.
+const ICONS = {
+  success: "M5 12.5l4.5 4.5L19 7.5",
+  error: "M7 7l10 10M17 7L7 17",
+  warning: "M12 7v6M12 17h.01",
+  info: "M12 11v6M12 7h.01",
+};
+const focusBox = (el) => { if (el && !el.contains(document.activeElement)) el.focus({ preventScroll: true }); };
+
 /**
  * Reusable Popup Component
  * 
@@ -49,30 +58,22 @@ export default function Popup({
     }
   };
 
-  const getIcon = () => {
-    switch (type) {
-      case "success":
-        return "✓";
-      case "error":
-        return "✕";
-      case "warning":
-        return "⚠";
-      case "confirm":
-        return "?";
-      default:
-        return "ℹ";
-    }
-  };
-
+  const asks = showCancel || type === "confirm";
   return (
     <div className="popup-overlay" onClick={handleOverlayClick}>
-      <div className={`popup-box popup-${type}`}>
+      {/* The box takes the focus, not the button: a scanner gun ends with Enter,
+          which would otherwise confirm the question by itself. */}
+      <div
+        className={`popup-box popup-${type}`} role={asks ? "alertdialog" : "dialog"} aria-modal="true" aria-label={title}
+        tabIndex={-1} ref={focusBox} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); handleCancel(); } }}
+      >
         <div className="popup-header">
-          <span className={`popup-icon popup-icon-${type}`}>{getIcon()}</span>
+          {ICONS[type] && (
+            <span className="popup-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d={ICONS[type]} /></svg>
+            </span>
+          )}
           <h3 className="popup-title">{title}</h3>
-          {/* <button className="popup-close" onClick={onClose}>
-            ×
-          </button> */}
         </div>
 
         <div className="popup-body">
@@ -81,17 +82,16 @@ export default function Popup({
         </div>
 
         <div className="popup-actions">
-          {(showCancel || type === "confirm") && (
-            <button className="popup-btn popup-btn-cancel" onClick={handleCancel}>
+          {asks && (
+            <button type="button" className="popup-btn popup-btn-cancel" onClick={handleCancel}>
               {cancelText}
             </button>
           )}
-          {
-            confirmText &&
-          <button className="popup-btn popup-btn-confirm" onClick={handleConfirm}>
-            {confirmText}
-          </button>
-          }
+          {confirmText && (
+            <button type="button" className="popup-btn popup-btn-confirm" onClick={handleConfirm}>
+              {confirmText}
+            </button>
+          )}
         </div>
       </div>
     </div>

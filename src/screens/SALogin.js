@@ -1,11 +1,8 @@
 import React, { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "../lib/supabaseClient";
-import "./SALogin.css";
-import Logo from "../images/logo.png";
-import eye from "../images/eye.svg"
-import eyeOff from "../images/eyeOff.svg"
 import { usePopup } from "../components/Popup";
+import SafShell from "../components/saFlow/SafShell";
 
 export default function SALogin() {
   const { showPopup, PopupComponent } = usePopup();
@@ -163,48 +160,44 @@ export default function SALogin() {
     }
   };
 
+  // Release 39: redesigned (shared SA journey frame); sign-in logic unchanged.
   return (
-    <div className="screen1">
-      {/* Popup Component */}
+    <SafShell title="Staff sign in" subtitle="Sign in with your Sheetal Batra work email.">
       {PopupComponent}
-      <img src={Logo} alt="logo" className="logo" />
-
-      <div className="card">
-        <p className="login-title">SA Login</p>
-
-        <div style={{ width: "372px", margin: "0 auto" }}>
+      <form className="saf-form" onSubmit={(e) => { e.preventDefault(); if (!loading) handleLogin(); }} noValidate>
+        <label className="saf-field">
+          <span className="saf-label">Email</span>
           <input
-            className="input"
-            placeholder="Enter your email"
+            className="saf-input"
+            type="email"
+            inputMode="email"
+            autoComplete="username"
+            autoCapitalize="none"
+            placeholder="name@sheetalbatra.com"
             value={email}
             onChange={(e) => setEmail(e.target.value.toLowerCase())}
           />
-
-          {/* ******** PASSWORD INPUT WITH EYE ******** */}
-          <div className="password-wrapper">
+        </label>
+        <label className="saf-field">
+          <span className="saf-label">Password</span>
+          <span className="saf-input-wrap">
             <input
-              className="input"
+              className="saf-input"
               type={showPassword ? "text" : "password"}
-              placeholder="Enter your password"
+              autoComplete="current-password"
+              placeholder="Your password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              style={{ marginTop: "24px" }}
             />
-
-            <span className="eye-icon" onClick={() => setShowPassword(!showPassword)}>
-              <img src={showPassword ? eyeOff : eye} alt="toggle visibility" width={20} />
-            </span>
-
-          </div>
-          {/* *************************************** */}
-
-          <button className="btn" onClick={handleLogin} disabled={loading}>
-            {loading ? "Signing in..." : "Sign In"}
-          </button>
-        </div>
-
-
-      </div>
-    </div>
+            <button type="button" className="saf-reveal" onClick={() => setShowPassword((v) => !v)} aria-label={showPassword ? "Hide password" : "Show password"}>
+              {showPassword ? "Hide" : "Show"}
+            </button>
+          </span>
+        </label>
+        <button type="submit" className="saf-btn" disabled={loading}>
+          {loading ? <>Signing in <span className="saf-dots"><i /><i /><i /></span></> : "Sign in"}
+        </button>
+      </form>
+    </SafShell>
   );
 }

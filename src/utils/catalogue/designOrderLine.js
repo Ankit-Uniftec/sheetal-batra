@@ -66,6 +66,17 @@ export function variationFor(design, choice = {}) {
 }
 
 /**
+ * The photo for a choice: the combination's own photo, else the photo of its
+ * colour, else the design's main photo. A colour typed by the SA (not one of
+ * the design's) shows the main photo.
+ */
+export function designPhoto(design, choice = {}) {
+  const v = variationFor(design, choice);
+  const colour = designColour(design, choice.colour) || (design?.colours || []).find((c) => v?.colour_id && c.id === v.colour_id);
+  return norm(v?.image_url) || norm(colour?.image_url) || norm(design?.product?.image_url) || null;
+}
+
+/**
  * Ready pieces in stock for this choice: product_variants rows of the design
  * tied to the listed combination (variation_id) in that size. Stock rows are
  * filled from step 6 (Shopify linking); until then this is 0 and every line
@@ -156,6 +167,7 @@ export function designLineFields(design, choice = {}, settings = null, { kidsPct
     design_colour: norm(choice.colour) || null,
     design_colour_listed: !!colour,
     variation_id: variation?.id || null,
+    image_url: designPhoto(design, choice),
     listed_combination: listed,
     fulfilment: ready && listed ? "ready" : "make",
     payment_order_type: custom ? "Custom" : "Standard",

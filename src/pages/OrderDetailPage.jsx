@@ -1,122 +1,34 @@
-import React, { useEffect, useState, useMemo } from "react";
-import { getItemCategory } from "../utils/itemCategory";
-import "./OrderDetailPage.css";
+import React, { useEffect, useState } from "react";
 import { supabase } from "../lib/supabaseClient";
 import { useAuth } from "../context/AuthContext";
 import { useNavigate, useParams, useLocation } from "react-router-dom";
-import Logo from "../images/logo.png";
-import formatIndianNumber from "../utils/formatIndianNumber";
 import formatPhoneNumber from "../utils/formatPhoneNumber";
 import formatDate from "../utils/formatDate";
-import { downloadCustomerPdf, downloadWarehousePdf } from "../utils/pdfLazy";
+import { downloadWarehousePdf } from "../utils/pdfLazy";
 import { usePopup } from "../components/Popup";
 import { NOTIFICATION_TYPES, sendNotification } from "../utils/notificationService";
 import { sendWhatsApp, WA_TEMPLATES } from "../utils/whatsappService";
 import AlterationModal from "../components/AlterationModal";
 import PaymentProofsPanel from "../components/PaymentProofsPanel";
 import ExchangePanel from "../components/ExchangePanel";
-import { measurementsText } from "../utils/catalogue/customPieces";
+import { isExchangeOrder } from "../utils/exchange";
+import { FlowTop, Section, Fact } from "../screens/OrderForm/OrderFormUi";
+import useOrderActions, { OrderButtons } from "../screens/OrderView/useOrderActions";
+import { inr, orderAmount, measurementGroups, Photo, StatusPill, Tag, Loading, ItemFacts } from "../screens/OrderView/OrderBits";
+import "../screens/OrderForm/orderForm.css";
+import "../screens/OrderView/orderView.css";
 
-// Time calculation helpers
-const getHoursSinceDelivery = (deliveredAt) => {
-  if (!deliveredAt) return Infinity;
-  const deliveryDate = new Date(deliveredAt);
-  const now = new Date();
-  return (now - deliveryDate) / (1000 * 60 * 60);
+// ============================================================
+// One order. Every dashboard opens it to look at an order; an SA or store
+// manager who came from the client (state.actions) can also act on it here.
+// ============================================================
+
+const STATUS_TEXT = {
+  delivered: "Delivered", cancelled: "Cancelled", revoked: "Revoked", pending: "Order Received", order_received: "Order Received",
+  in_production: "In Production", ready: "Ready", shipped: "Shipped", exchange_return: "Exchange/Return",
+  return_store_credit: "Return (Store Credit)", partial_return: "Partial Return", refund_requested: "Refund Requested",
 };
-
-// Color display component
-function ColorDot({ color }) {
-  if (!color) return null;
-
-  let hex = "#888";
-  let name = "";
-
-  if (typeof color === "string") {
-    name = color;
-    hex = color.startsWith("#") ? color : "#888";
-  } else if (typeof color === "object" && color !== null) {
-    name = color.name || "";
-    hex = color.hex || "#888";
-  }
-
-  return (
-    <span className="odp-color-dot-wrapper">
-      <span className="odp-color-dot" style={{ backgroundColor: hex }}></span>
-      {name && <span className="odp-color-name">{name}</span>}
-    </span>
-  );
-}
-
-// Status badge component
-function StatusBadge({ status }) {
-  const getStatusClass = (s) => {
-    switch (s?.toLowerCase()) {
-      case "delivered": return "delivered";
-      case "cancelled": return "cancelled";
-      case "revoked": return "cancelled";
-      case "pending":
-      case "order_received": return "pending";
-      case "in_production": return "in-production";
-      case "ready": return "ready";
-      case "shipped": return "shipped";
-      default: return "active";
-    }
-  };
-
-  const getStatusText = (s) => {
-    switch (s?.toLowerCase()) {
-      case "delivered": return "Delivered";
-      case "cancelled": return "Cancelled";
-      case "revoked": return "Revoked";
-      case "pending":
-      case "order_received": return "Order Received";
-      case "in_production": return "In Production";
-      case "ready": return "Ready";
-      case "shipped": return "Shipped";
-      default: return s || "Active";
-    }
-  };
-
-  return (
-    <span className={`odp-status-badge ${getStatusClass(status)}`}>
-      {getStatusText(status)}
-    </span>
-  );
-}
-
-// Warehouse stage badge component
-// function WarehouseStageBadge({ stage, isRework }) {
-//   const stageLabels = {
-//     order_received: "Order Received",
-//     cloth_issued: "Cloth Issued",
-//     dyeing_in_progress: "Dyeing",
-//     pattern_cutting_in_progress: "Pattern Cutting",
-//     pattern_printing_in_progress: "Pattern Printing",
-//     embroidery_in_progress: "Embroidery",
-//     dry_cleaning_in_progress: "Dry Cleaning",
-//     trims_in_progress: "Trims",
-//     cutting_stitching_in_progress: "Cutting & Stitching",
-//     hemming_in_progress: "Hemming",
-//     finishing_in_progress: "Finishing",
-//     qc_in_progress: "QC In-Progress",
-//     qc_passed: "QC Passed",
-//     qc_failed: "QC Failed",
-//     packaging_dispatch: "Packaging & Dispatch",
-//     disposed: "Disposed",
-//     scrapped: "Scrapped",
-//   };
-
-//   const isAlert = stage === "disposed" || stage === "scrapped";
-//   const label = stageLabels[stage] || "Order Received";
-
-//   return (
-//     <span className={`odp-warehouse-stage-badge ${isAlert ? "odp-stage-alert" : ""}`}>
-//       {isRework && <span className="odp-rework-dot"></span>}
-//       {label}
-//     </span>
-//   );
-// }
+const getStatusText = (s) => STATUS_TEXT[s?.toLowerCase()] || s || "Active";
 
 export default function OrderDetailPage() {
   const { user } = useAuth();
@@ -131,7 +43,7 @@ export default function OrderDetailPage() {
   const [order, setOrder] = useState(null);
   const [alterations, setAlterations] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [pdfLoading, setPdfLoading] = useState(null);
+  const [pdfLoading, setPdfLoading] = useState(false);
 
   // Alteration modal state
   const [alterationModal, setAlterationModal] = useState({
@@ -142,14 +54,6 @@ export default function OrderDetailPage() {
 
   // Popup hook
   const { showPopup, PopupComponent } = usePopup();
-
-  // Image URL helper
-  const publicImageUrl = (src) => {
-    if (!src) return "/placeholder.png";
-    if (/^https?:\/\//i.test(src)) return src;
-    const { data } = supabase.storage.from("product-images").getPublicUrl(src);
-    return data?.publicUrl || src;
-  };
 
   // Fetch order and its alterations
   useEffect(() => {
@@ -406,21 +310,26 @@ export default function OrderDetailPage() {
     }
   };
 
-  // Handle PDF download
-  const handlePrintPdf = async (type) => {
-    setPdfLoading(type);
+  // For those who only look: the warehouse PDF (the SA's buttons have every file).
+  const openWarehousePdf = async () => {
+    setPdfLoading(true);
     try {
-      if (type === "customer") {
-        await downloadCustomerPdf(order);
-      } else {
-        await downloadWarehousePdf(order);
-      }
+      await downloadWarehousePdf(order);
     } catch (error) {
       console.error("PDF download failed:", error);
+      showPopup({ type: "error", title: "PDF Not Ready", message: "The PDF could not be opened. Please try again.", confirmText: "OK" });
     } finally {
-      setPdfLoading(null);
+      setPdfLoading(false);
     }
   };
+
+  const canAct = !!(fromAssociate && location.state?.actions);
+  const { buttons, windows } = useOrderActions({
+    // One order here: run the list change on it and keep the result.
+    setOrders: (change) => setOrder((cur) => (cur ? change([cur]).find((x) => x.id === cur.id) || cur : cur)),
+    staff: true, readOnly: !!location.state?.readOnly, saEmail: location.state?.saEmail || null,
+    clientPhone: customerFromState?.phone, showPopup,
+  });
 
   // Navigation. Back should WALK history, not push a fresh route — pushing
   // "/orderHistory" created a new entry, so the user's subsequent Back from
@@ -448,20 +357,16 @@ export default function OrderDetailPage() {
     }
   };
 
-  if (loading) {
+  if (loading || !order) {
     return (
-      <div className="odp-loading">
-        <img src={Logo} alt="Loading" className="odp-loading-logo" />
-        <p>Loading order details...</p>
-      </div>
-    );
-  }
-
-  if (!order) {
-    return (
-      <div className="odp-error">
-        <h2>Order not found</h2>
-        <button onClick={handleBack}>Go Back</button>
+      <div className="of ov">
+        {PopupComponent}
+        <FlowTop title="Order" onBack={handleBack} onLogo={handleBack} />
+        {loading ? <Loading text="Loading the order" /> : (
+          <div className="ov-body">
+            <section className="of-card ov-empty"><p>This order could not be found.</p><button type="button" className="of-btn" onClick={handleBack}>Go back</button></section>
+          </div>
+        )}
       </div>
     );
   }
@@ -484,12 +389,17 @@ export default function OrderDetailPage() {
   // Check if alteration section should be shown (inverse of Edit availability)
   const canShowAlterationSection = canRequestAlteration();
 
-  return (
-    <div className="odp-page">
-      {/* Popup Component */}
-      {PopupComponent}
+  const received = Math.max(Number(order.total_paid) || 0, Number(order.advance_payment) || 0);
+  const balance = Math.max(0, Number(order.remaining_payment) || 0);
+  const payable = orderAmount(order);
+  const closed = ["cancelled", "revoked"].includes(String(order.status || "").toLowerCase());
+  const paidPct = payable > 0 ? Math.max(0, Math.min(100, Math.round(((payable - balance) / payable) * 100))) : 100;
+  const goTo = (id) => id && navigate(`/order/${id}`, { state: location.state });
 
-      {/* Alteration Modal */}
+  return (
+    <div className="of ov">
+      {PopupComponent}
+      {windows}
       <AlterationModal
         isOpen={alterationModal.isOpen}
         onClose={closeAlterationModal}
@@ -499,371 +409,133 @@ export default function OrderDetailPage() {
         order={order}
         existingAlterations={getItemAlterations(alterationModal.itemIndex)}
       />
+      {/* The logo does the same as Back: the old jump to /AssociateDashboard signed out anyone
+          who is not a sales associate (GM, CEO, store manager) opening an order. */}
+      <FlowTop title="Order" onBack={handleBack} onLogo={handleBack} />
 
-      {/* Header */}
-      <header className="odp-header">
-        {/* Same as Back: the old jump to /AssociateDashboard signed out anyone who
-            is not a sales associate (GM, CEO, store manager) opening an order. */}
-        <img src={Logo} alt="logo" className="odp-logo" onClick={handleBack} />
-        <h1 className="odp-page-title">Order Details</h1>
-        <button className="odp-back-btn" onClick={handleBack}>
-          ← Back
-        </button>
-      </header>
-
-      {/* Order Summary Bar */}
-      <div className="odp-summary-bar">
-        <div className="odp-summary-left">
-          <span className="odp-order-no">{order.order_no}</span>
-          <StatusBadge status={order.status} />
-          {/* <WarehouseStageBadge stage={order.warehouse_stage} isRework={order.is_rework} /> */}
-          {order.order_flag === "Urgent" && (
-            <span className="odp-urgent-badge">URGENT</span>
+      <div className="ov-body">
+        <section className="of-card ov-hero">
+          <div className="ov-who">
+            <div className="ov-title">
+              <h2>{order.order_no}</h2>
+              <StatusPill status={order.status} label={getStatusText(order.status)} />
+              {order.order_flag === "Urgent" && <Tag>Urgent</Tag>}
+              {order.is_gifting && <Tag>Gift</Tag>}
+              {isExchangeOrder(order) && <Tag>Exchange</Tag>}
+              {order.is_alteration && <Tag>Alteration</Tag>}
+            </div>
+            {/* The client is named only for the SA or store manager who came from that client. */}
+            <p>{[canAct && order.delivery_name, `Ordered ${formatDate(order.created_at)}`, order.delivery_date && `Delivery ${formatDate(order.delivery_date)}`].filter(Boolean).join("  ·  ")}</p>
+          </div>
+          {canAct ? <div><OrderButtons set={buttons(order)} openAll /></div> : (
+            <div className="ov-buttons"><button type="button" className="of-btn" onClick={openWarehousePdf} disabled={pdfLoading}>{pdfLoading ? "Opening" : "Warehouse PDF"}</button></div>
           )}
-          {order.is_alteration && (
-            <span className="odp-alteration-badge">Alteration</span>
-          )}
-        </div>
-        <div className="odp-summary-right">
-          {/* <button
-            className="odp-pdf-btn"
-            onClick={() => handlePrintPdf("customer")}
-            disabled={pdfLoading === "customer"}
-          >
-            {pdfLoading === "customer" ? "..." : "📄 Customer PDF"}
-          </button> */}
-          <button
-            className="odp-pdf-btn secondary"
-            onClick={() => handlePrintPdf("warehouse")}
-            disabled={pdfLoading === "warehouse"}
-          >
-            {pdfLoading === "warehouse" ? "..." : "📄 Warehouse PDF"}
-          </button>
-        </div>
-      </div>
+        </section>
 
-      {/* Main Content */}
-      <div className="odp-content">
-        {/* Products Section */}
-        <section className="odp-section">
-          <h2 className="odp-section-title">
-            Products ({items.length})
-          </h2>
-
-          <div className="odp-products-list">
-            {items.map((item, index) => {
-              const imgSrc = publicImageUrl(item.image_url);
-              const itemAlterations = getItemAlterations(index);
-              const alterationCount = itemAlterations.length;
-              const canAlter = canAlterItem(index);
-
-              return (
-                <div key={index} className="odp-product-card">
-                  {/* Product Header */}
-                  <div className="odp-product-header">
-                    <span className="odp-product-number">Product {index + 1}</span>
-                    {alterationCount > 0 && (
-                      <span className="odp-alteration-count">
-                        {alterationCount}/2 Alterations
-                      </span>
-                    )}
-                  </div>
-
-                  {/* Product Body */}
-                  <div className="odp-product-body">
-                    <div className="odp-product-image">
-                      <img src={imgSrc} alt={item.product_name} />
-                    </div>
-
-                    <div className="odp-product-details">
-                      <h3 className="odp-product-name">{item.product_name}</h3>
-                      
-                      {item.sku_id && (
-                        <p className="odp-product-sku">SKU: {item.sku_id}</p>
-                      )}
-
-                      <div className="odp-product-grid">
-                        <div className="odp-product-field">
-                          <label>Top:</label>
-                          <span>
-                            {item.top || "—"}
-                            {item.top_color && <ColorDot color={item.top_color} />}
-                          </span>
-                        </div>
-                        <div className="odp-product-field">
-                          <label>Bottom:</label>
-                          <span>
-                            {item.bottom || "—"}
-                            {item.bottom_color && <ColorDot color={item.bottom_color} />}
-                          </span>
-                        </div>
-                        <div className="odp-product-field">
-                          <label>Size:</label>
-                          <span>{item.size || "—"}</span>
-                        </div>
-                        <div className="odp-product-field">
-                          <label>Category:</label>
-                          <span>{getItemCategory(item)}</span>
-                        </div>
-                        <div className="odp-product-field">
-                          <label>Price:</label>
-                          <span className="odp-price">₹{formatIndianNumber(item.price || 0)}</span>
-                        </div>
-                        <div className="odp-product-field">
-                          <label>Quantity:</label>
-                          <span>{item.quantity || 1}</span>
-                        </div>
-                      </div>
-
-                      {/* Extras */}
-                      {item.extras && item.extras.length > 0 && (
-                        <div className="odp-extras">
-                          <label>Extras:</label>
-                          <div className="odp-extras-list">
-                            {item.extras.map((ex, i) => (
-                              <span key={i} className="odp-extra-tag">
-                                {ex.name}
-                                {ex.color && <ColorDot color={ex.color} />}
-                                <span>(₹{formatIndianNumber(ex.price)})</span>
-                              </span>
+        <div className="ov-cols">
+          <main className="of-main">
+            <Section title={items.length === 1 ? "Product" : `Products (${items.length})`}>
+              <ul className="of-pv-items">
+                {items.map((item, index) => {
+                  const itemAlterations = getItemAlterations(index);
+                  const count = itemAlterations.length;
+                  const canAlter = canAlterItem(index);
+                  const measured = measurementGroups(item.measurements);
+                  return (
+                    <li key={index}>
+                      <Photo src={item.image_url} alt={item.product_name} />
+                      <div>
+                        <div className="of-pv-name"><h3>{item.product_name}</h3><b>{inr(item.price)}</b></div>
+                        <ItemFacts item={item} />
+                        {measured.length > 0 && (
+                          <details className="of-pv-measures">
+                            <summary>Measurements (inches)</summary>
+                            {measured.map(([group, fields]) => <p key={group}><b>{group}</b>{fields.map(([f, v]) => `${f} ${v}`.trim()).join(", ")}</p>)}
+                          </details>
+                        )}
+                        {count > 0 && (
+                          <div className="ov-alts">
+                            <h4>Alterations</h4>
+                            {itemAlterations.map((alt) => (
+                              <button type="button" key={alt.id} onClick={() => goTo(alt.id)}>
+                                <b>{alt.order_no}</b><StatusPill status={alt.status} label={getStatusText(alt.status)} />
+                                <small>{[alt.alteration_type, alt.alteration_location, alt.delivery_date && `delivery ${formatDate(alt.delivery_date)}`].filter(Boolean).join(", ")}</small>
+                              </button>
                             ))}
                           </div>
-                        </div>
-                      )}
-
-                      {/* Release 40: a custom piece from stock */}
-                      {item.custom_piece_id && (
-                        <div className="odp-product-notes">
-                          <label>Custom piece {item.custom_piece_code} (from stock, sold as-is):</label>
-                          <p>{item.customised}{measurementsText(item.piece_measurements) ? ` · ${measurementsText(item.piece_measurements)}` : ""}</p>
-                        </div>
-                      )}
-
-                      {/* Notes */}
-                      {item.notes && (
-                        <div className="odp-product-notes">
-                          <label>Notes:</label>
-                          <p>{item.notes}</p>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Alteration History */}
-                  {itemAlterations.length > 0 && (
-                    <div className="odp-alteration-history">
-                      <h4>Alteration History</h4>
-                      {itemAlterations.map((alt, altIndex) => (
-                        <div 
-                          key={alt.id} 
-                          className="odp-alteration-item"
-                          onClick={() => navigate(`/order/${alt.id}`)}
-                        >
-                          <div className="odp-alteration-item-header">
-                            <span className="odp-alteration-order-no">{alt.order_no}</span>
-                            <StatusBadge status={alt.status} />
+                        )}
+                        {canShowAlterationSection && (
+                          <div className="ov-alter">
+                            <button type="button" className="of-btn" onClick={() => openAlterationModal(item, index)} disabled={!canAlter}>Request alteration</button>
+                            {count > 0 && <small>{canAlter ? `${count} of 2 used` : "Both alterations are used for this product"}</small>}
                           </div>
-                          <div className="odp-alteration-item-details">
-                            <span>{alt.alteration_type}</span>
-                            <span>•</span>
-                            <span>{alt.alteration_location}</span>
-                            <span>•</span>
-                            <span>Delivery: {formatDate(alt.delivery_date)}</span>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
+                        )}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            </Section>
 
-                  {/* Product Actions - Show when Edit is NOT available */}
-                  {canShowAlterationSection && (
-                    <div className="odp-product-actions">
-                      <button
-                        className={`odp-action-btn alteration ${!canAlter ? "disabled" : ""}`}
-                        onClick={() => canAlter && openAlterationModal(item, index)}
-                        disabled={!canAlter}
-                        title={!canAlter ? "Maximum 2 alterations reached" : "Request Alteration"}
-                      >
-                        Alteration {alterationCount > 0 ? `(${alterationCount}/2)` : ""}
-                      </button>
-                      {/* Future buttons can be added here */}
-                      {/* <button className="odp-action-btn exchange">Exchange</button> */}
-                      {/* <button className="odp-action-btn return">Return</button> */}
-                    </div>
-                  )}
-
-                  {/* Max alterations notice */}
-                  {canShowAlterationSection && !canAlter && alterationCount >= 2 && (
-                    <div className="odp-max-alterations-notice">
-                      ℹ️ Maximum alterations (2) reached for this product
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        </section>
-
-        {/* Order Info Section */}
-        <section className="odp-section">
-          <h2 className="odp-section-title">Order Information</h2>
-          
-          <div className="odp-info-grid">
-            <div className="odp-info-card">
-              <h3>Order Details</h3>
-              <div className="odp-info-row">
-                <label>Order Date:</label>
-                <span>{formatDate(order.created_at)}</span>
-              </div>
-              <div className="odp-info-row">
-                <label>Delivery Date:</label>
-                <span>{formatDate(order.delivery_date)}</span>
-              </div>
-              <div className="odp-info-row">
-                <label>Order Type:</label>
-                <span>{order.order_type || "Standard"}</span>
-              </div>
-              <div className="odp-info-row">
-                <label>Delivery Mode:</label>
-                <span>{order.mode_of_delivery}</span>
-              </div>
-              {order.salesperson && (
-                <div className="odp-info-row">
-                  <label>Salesperson:</label>
-                  <span>
-                    {order.salesperson}
-                    {order.salesperson_phone && ` (${formatPhoneNumber(order.salesperson_phone)})`}
-                  </span>
-                </div>
-              )}
-            </div>
-
-            <div className="odp-info-card">
-              <h3>Payment Summary</h3>
-              <div className="odp-info-row">
-                <label>Total Amount:</label>
-                <span className="odp-amount">₹{formatIndianNumber(order.grand_total)}</span>
-              </div>
-              {order.discount_amount > 0 && (
-                <div className="odp-info-row">
-                  <label>Discount:</label>
-                  <span className="odp-discount">-₹{formatIndianNumber(order.discount_amount)}</span>
-                </div>
-              )}
-              {order.store_credit_used > 0 && (
-                <div className="odp-info-row">
-                  <label>Store Credit:</label>
-                  <span className="odp-discount">-₹{formatIndianNumber(order.store_credit_used)}</span>
-                </div>
-              )}
-              <div className="odp-info-row">
-                <label>Net Payable:</label>
-                <span className="odp-amount">₹{formatIndianNumber(order.net_total)}</span>
-              </div>
-              <div className="odp-info-row">
-                <label>Advance Paid:</label>
-                <span>₹{formatIndianNumber(order.advance_payment)}</span>
-              </div>
-              {/* Shown only once a balance has been collected, so the three
-                  rows always add up: advance + later collections = received. */}
-              {Number(order.total_paid ?? 0) > Number(order.advance_payment ?? 0) && (
-                <div className="odp-info-row">
-                  <label>Total Received:</label>
-                  <span>₹{formatIndianNumber(order.total_paid)}</span>
-                </div>
-              )}
-              <div className="odp-info-row">
-                <label>Balance:</label>
-                <span className={order.remaining_payment > 0 ? "odp-balance" : ""}>
-                  ₹{formatIndianNumber(order.remaining_payment)}
-                </span>
-              </div>
-              <div className="odp-info-row">
-                <label>Payment Mode:</label>
-                <span>{order.payment_mode}</span>
-              </div>
-            </div>
-
-            {/* Payment proofs (meeting point 26) — staff only: shown in the
-                associate flow, never on a customer's own order page, because a
-                proof is usually a screenshot of someone's bank / UPI app. */}
-            {fromAssociate && (
-              <PaymentProofsPanel
-                order={order}
-                showPopup={showPopup}
-                uploadedBy={localStorage.getItem("sp_email") || user?.email || null}
-                className="odp-info-card"
-              />
-            )}
-
-            {/* Client identity (name / phone / email) is deliberately NOT shown
-                here — only the logistics needed to fulfil the order. */}
-            {(deliveryAddress || order.delivery_notes) && (
-              <div className="odp-info-card">
-                <h3>Delivery Details</h3>
-                {deliveryAddress && (
-                  <div className="odp-info-row full-width">
-                    <label>Address:</label>
-                    <span>{deliveryAddress}</span>
-                  </div>
-                )}
-                {order.delivery_notes && (
-                  <div className="odp-info-row full-width">
-                    <label>Notes:</label>
-                    <span>{order.delivery_notes}</span>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* Alteration Info (if this is an alteration order) */}
             {order.is_alteration && (
-              <div className="odp-info-card alteration-info">
-                <h3>Alteration Details</h3>
-                <div className="odp-info-row">
-                  <label>Alteration Type:</label>
-                  <span>{order.alteration_type}</span>
-                </div>
-                <div className="odp-info-row">
-                  <label>Location:</label>
-                  <span>{order.alteration_location}</span>
-                </div>
-                <div className="odp-info-row">
-                  <label>Alteration #:</label>
-                  <span>{order.alteration_number} of 2</span>
-                </div>
-                {order.alteration_notes && (
-                  <div className="odp-info-row full-width">
-                    <label>Notes:</label>
-                    <span>{order.alteration_notes}</span>
-                  </div>
-                )}
-                {order.alteration_attachments && order.alteration_attachments.length > 0 && (
-                  <div className="odp-info-row full-width">
-                    <label>Attachments:</label>
-                    <div className="odp-attachments">
-                      {order.alteration_attachments.map((url, i) => (
-                        <a key={i} href={url} target="_blank" rel="noopener noreferrer">
-                          📎 Attachment {i + 1}
-                        </a>
-                      ))}
-                    </div>
-                  </div>
-                )}
-                <div className="odp-parent-order-link">
-                  <button onClick={() => navigate(`/order/${order.parent_order_id}`)}>
-                    ← View Original Order
-                  </button>
-                </div>
-              </div>
+              <Section title="Alteration" action={<button type="button" className="of-btn" onClick={() => goTo(order.parent_order_id)}>Original order</button>}>
+                <dl className="of-facts">
+                  <Fact label="Type">{order.alteration_type}</Fact>
+                  <Fact label="Done at">{order.alteration_location}</Fact>
+                  <Fact label="Number">{order.alteration_number ? `${order.alteration_number} of 2` : ""}</Fact>
+                  {order.alteration_notes && <div className="is-wide"><dt>Notes</dt><dd>{order.alteration_notes}</dd></div>}
+                  {order.alteration_attachments?.length > 0 && (
+                    <div className="is-wide"><dt>Attachments</dt><dd className="ov-files">{order.alteration_attachments.map((url, i) => <a key={i} className="of-btn" href={url} target="_blank" rel="noopener noreferrer">Attachment {i + 1}</a>)}</dd></div>
+                  )}
+                </dl>
+              </Section>
             )}
-          </div>
 
-          {/* Exchanges (r42): exchange orders made from this order, or the order this one exchanges */}
-          <ExchangePanel order={order} showPopup={showPopup} onOpen={(id) => id && navigate(`/order/${id}`)} />
-        </section>
+            {/* Exchanges (r42): exchange orders made from this order, or the order this one exchanges */}
+            <ExchangePanel order={order} showPopup={showPopup} onOpen={goTo} />
+          </main>
+
+          <aside className="of-main">
+            <Section title="Payment">
+              {!closed && !order.is_alteration && payable > 0 && (
+                <div className="ov-paid">
+                  <p><b>{balance > 0 ? inr(balance) : "Fully paid"}</b>{balance > 0 && <span>still to collect</span>}</p>
+                  <div role="img" aria-label={`${paidPct}% paid`}><i style={{ width: `${paidPct}%` }} /></div>
+                </div>
+              )}
+              <dl className="of-totals">
+                <div><dt>Total</dt><dd>{inr(order.grand_total)}</dd></div>
+                {order.discount_amount > 0 && <div><dt>Discount</dt><dd>−{inr(order.discount_amount)}</dd></div>}
+                {order.store_credit_used > 0 && <div><dt>Store credit</dt><dd>−{inr(order.store_credit_used)}</dd></div>}
+                <div className="is-total"><dt>To pay</dt><dd>{inr(order.net_total)}</dd></div>
+                <div><dt>Advance</dt><dd>{inr(order.advance_payment)}</dd></div>
+                {/* Only once a balance has been collected, so the rows always add up. */}
+                {received > (Number(order.advance_payment) || 0) && <div><dt>Received in all</dt><dd>{inr(received)}</dd></div>}
+                <div><dt>Balance</dt><dd>{inr(order.remaining_payment)}</dd></div>
+                {order.payment_mode && <div><dt>Paid by</dt><dd>{order.payment_mode}</dd></div>}
+              </dl>
+            </Section>
+
+            {/* Payment proofs (meeting point 26): staff only, never on a customer's own order page,
+                because a proof is usually a screenshot of someone's bank or UPI app. */}
+            {fromAssociate && (
+              <PaymentProofsPanel order={order} showPopup={showPopup} uploadedBy={localStorage.getItem("sp_email") || user?.email || null} className="of-card ov-proofs" />
+            )}
+
+            <Section title="Delivery">
+              <dl className="of-facts is-single">
+                <Fact label="How">{order.mode_of_delivery}</Fact>
+                <Fact label="Delivery date">{order.delivery_date ? formatDate(order.delivery_date) : ""}</Fact>
+                <Fact label="Delivered on">{order.delivered_at ? formatDate(order.delivered_at) : ""}</Fact>
+                <Fact label="Address">{deliveryAddress}</Fact>
+                <Fact label="Notes">{order.delivery_notes}</Fact>
+                <Fact label="Order type">{order.order_type || "Standard"}</Fact>
+                <Fact label="Sales associate">{order.salesperson && <>{order.salesperson}{order.salesperson_phone && <small>{formatPhoneNumber(order.salesperson_phone)}</small>}</>}</Fact>
+              </dl>
+            </Section>
+          </aside>
+        </div>
       </div>
-
     </div>
   );
 }

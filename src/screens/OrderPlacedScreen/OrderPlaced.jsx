@@ -1,8 +1,10 @@
 import React, { useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { supabase } from "../../lib/supabaseClient";
-import Logo from "../../images/logo.png";
+import SafShell from "../../components/saFlow/SafShell";
 import { usePopup } from "../../components/Popup";
+import { startOrderMode } from "../../utils/orderMode";
+import { forgetCustomerInsights } from "../../utils/customerInsights";
 import "./OrderPlaced.css";
 
 export default function OrderPlaced() {
@@ -53,7 +55,7 @@ export default function OrderPlaced() {
 
         if (swappedOk) {
           // Success: navigate back to the SA's dashboard with their session restored
-          sessionStorage.setItem("requireVerification", "true");
+          sessionStorage.setItem("requirePasswordVerificationOnReturn", "true");
           sessionStorage.removeItem("associateSession");
           sessionStorage.removeItem("returnToAssociate");
           navigate(returnDashboard, { replace: true });
@@ -94,97 +96,55 @@ export default function OrderPlaced() {
     }
   };
 
+  const back = (
+    <button type="button" className="saf-btn" onClick={handleBackToDashboard} disabled={restoring}>
+      {restoring ? "Opening the dashboard" : "Return to dashboard"}
+    </button>
+  );
+
   if (!order) {
     return (
-      <div className="order-placed-bg">
+      <SafShell title="No order to show" subtitle="Open your dashboard to see your orders." onLogo={handleBackToDashboard}>
         {PopupComponent}
-        <div className="order-placed-card">
-          <h2>No order data found</h2>
-          <button className="op-btn op-btn-primary" onClick={handleBackToDashboard} disabled={restoring}>
-            {restoring ? "Restoring..." : "Back to Dashboard"}
-          </button>
-        </div>
-      </div>
+        {back}
+      </SafShell>
     );
   }
 
+  const failed = advanceProof?.failed || [];
+  // Another order for the same client: they are still signed in, so it opens
+  // straight on the products. Nothing of the last order is carried over.
+  const stock = order.is_stock_order === true;
+  const anotherOrder = () => {
+    if (restoring) return;
+    forgetCustomerInsights();
+    if (stock) startOrderMode("stock");
+    else if (location.state?.exhibition) startOrderMode("exhibition", location.state.exhibition);
+    else startOrderMode("client");
+    navigate("/product", { replace: true, state: stock ? { isStockOrder: true } : null });
+  };
+  const firstName = String(order.delivery_name || "").trim().split(/\s+/)[0];
   return (
-    <div className="order-placed-bg">
+    <SafShell
+      title="Your order is confirmed"
+      subtitle="Thank you for choosing Sheetal Batra. Your order has been placed and is being thoughtfully crafted."
+      onLogo={handleBackToDashboard}
+    >
       {PopupComponent}
-      {/* Confetti Animation */}
-      {/* {showConfetti && (
-        <div className="confetti-container">
-          {[...Array(50)].map((_, i) => (
-            <div
-              key={i}
-              className="confetti"
-              style={{
-                left: `${Math.random() * 100}%`,
-                animationDelay: `${Math.random() * 2}s`,
-                backgroundColor: ["#d5b85a", "#4CAF50", "#2196F3", "#FF9800", "#E91E63"][
-                  Math.floor(Math.random() * 5)
-                ],
-              }}
-            />
-          ))}
-        </div>
-      )} */}
-
-      {/* Header */}
-      <div className="op-header">
-        <img
-          src={Logo}
-          className="op-logo"
-          alt="logo"
-          onClick={handleBackToDashboard}
-        />
+      <div className="op-no">
+        <span>Order number</span>
+        <b>{order.order_no}</b>
       </div>
-
-      {/* Main Card */}
-      <div className="order-placed-card">
-        {/* Success Icon */}
-        <div className="success-icon-container">
-          <div className="success-icon">
-            <svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="3"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <polyline points="20 6 9 17 4 12" />
-            </svg>
-          </div>
-        </div>
-
-        {/* Success Message */}
-        <h1 className="success-title">Your Order is Confirmed</h1>
-        <p className="success-subtitle">
-          Thank you for choosing Sheetal Batra. Your order has been successfully placed and is being thoughtfully crafted
-        </p>
-
-        {/* Order ID Box */}
-        <div className="order-id-box">
-          <span className="order-id-label">Order ID</span>
-          <span className="order-id-value">#{order.order_no}</span>
-        </div>
-
-        {/* Back to Dashboard Button */}
-        {advanceProof?.saved > 0 && !advanceProof.failed?.length && (
-          <p style={{ margin: "0 0 10px", fontSize: 13, color: "#2e7d32" }}>
-            📎 Advance payment proof saved.
-          </p>
-        )}
-        {advanceProof?.failed?.length > 0 && (
-          <p style={{ margin: "0 0 10px", fontSize: 13, color: "#c62828" }}>
-            ⚠ Advance proof not saved: {advanceProof.failed.join(", ")}. Add it later from Update Payment or the order page.
-          </p>
-        )}
-        <button className="op-btn op-btn-primary" onClick={handleBackToDashboard} disabled={restoring}>
-          {restoring ? "Restoring..." : "Return to Dashboard"}
-        </button>
-      </div>
-    </div>
+      {advanceProof?.saved > 0 && !failed.length && <p className="op-line">Advance payment proof saved.</p>}
+      {failed.length > 0 && (
+        <p className="op-line is-warn">Advance proof not saved: {failed.join(", ")}. Add it later from Update Payment or the order page.</p>
+      )}
+      <button type="button" className="saf-btn" onClick={anotherOrder} disabled={restoring}>
+        {stock ? "Place another stock order" : firstName ? `New order for ${firstName}` : "New order for this client"}
+      </button>
+      <button type="button" className="saf-btn is-plain" onClick={handleBackToDashboard} disabled={restoring}>
+        {restoring ? "Opening the dashboard" : "Return to dashboard"}
+      </button>
+    </SafShell>
   );
 }

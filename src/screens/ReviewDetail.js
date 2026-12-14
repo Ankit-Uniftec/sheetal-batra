@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { supabase } from "../lib/supabaseClient";
 import { settleCreditUsedOnOrder } from "../utils/storeCredit";
@@ -9,6 +9,12 @@ import Logo from "../images/logo.png";
 import formatIndianNumber from "../utils/formatIndianNumber";
 import "./Screen7.css";
 import formatPhoneNumber from "../utils/formatPhoneNumber";
+import { Section, Field, Fact, FlowTop } from "./OrderForm/OrderFormUi";
+import { PreviewItems } from "./OrderForm/OrderPreview";
+import useLeaveOrder from "./OrderForm/useLeaveOrder";
+import { isCustomerLogin, removeOrderDraft } from "../utils/orderDraft";
+import { forgetCustomerInsights } from "../utils/customerInsights";
+import "./OrderForm/orderForm.css";
 import { generateAllPdfs } from "../utils/pdfLazy";
 import { usePopup } from "../components/Popup";
 import { isOrderMode, clearOrderMode } from "../utils/orderMode";
@@ -27,38 +33,6 @@ import { stockActionFor, moveDesignReadyStock } from "../utils/orderStock";
 
 // Auto Signature Logo URL
 const AUTO_SIGNATURE_URL = "https://qlqvchcvuwjnfranqcmx.supabase.co/storage/v1/object/public/signature/logo.png";
-
-function ColorDotDisplay({ colorObject }) {
-  if (!colorObject) return null;
-
-  let displayColorName = "";
-  let displayColorHex = "#000000";
-
-  if (typeof colorObject === "string") {
-    displayColorName = colorObject;
-    displayColorHex = colorObject.startsWith("#") ? colorObject : "gray";
-  } else if (typeof colorObject === "object" && colorObject !== null) {
-    displayColorName = colorObject.name || "";
-    displayColorHex = colorObject.hex || "";
-  } else {
-    return <span>Invalid Color</span>;
-  }
-
-  return (
-    <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-      <div
-        style={{
-          background: displayColorHex,
-          height: "14px",
-          width: "28px",
-          borderRadius: "8px",
-          border: "1px solid #ccc",
-        }}
-      />
-      <span>{displayColorName}</span>
-    </div>
-  );
-}
 
 const getISTTimestamp = () => {
   const now = new Date();
@@ -117,7 +91,6 @@ export default function ReviewDetail() {
   const location = useLocation();
   const { user } = useAuth();
   const order = location.state?.orderPayload;
-  const draftId = location.state?.draftId;
   // SBFREESHIP (Release 18): { code, amount, reason } when the SA waived the
   // shipping charge. Deliberately NOT in the order payload — logged after the
   // order is saved, never blocking.
@@ -127,8 +100,24 @@ export default function ReviewDetail() {
 
   const [loading, setLoading] = useState(false);
   const [loadingMessage, setLoadingMessage] = useState("Placing order...");
-  const [showSignature, setShowSignature] = useState(false);
-  const [sigPad, setSigPad] = useState(null);
+  const sigRef = useRef(null);
+  const [signed, setSigned] = useState(false);
+  const [autoSigned, setAutoSigned] = useState(false); // the Sheetal Batra logo instead of the client's signature
+  const clearSignature = () => { sigRef.current?.clear(); setSigned(false); setAutoSigned(false); };
+  // The pad is as wide as its card. It is only re-made when the card changes
+  // width (the tablet is turned), never because the keyboard opened: that used
+  // to wipe a signature.
+  const [padWidth, setPadWidth] = useState(0);
+  const padBox = useCallback((el) => { if (el) setPadWidth(Math.floor(el.clientWidth)); }, []);
+  const padBoxRef = useRef(null);
+  useEffect(() => {
+    const onResize = () => {
+      const w = Math.floor(padBoxRef.current?.clientWidth || 0);
+      setPadWidth((cur) => { if (!w || w === cur) return cur; setSigned(false); return w; });
+    };
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
 
   // Private-SA-only mandatory fields, captured on this screen.
   // Persist to orders.exb_name + orders.sb_representative_name on insert.
@@ -140,8 +129,10 @@ export default function ReviewDetail() {
     try { return JSON.parse(sessionStorage.getItem("exhibitionOrder") || "null") || {}; }
     catch { return {}; }
   })();
-  const [exbName, setExbName] = useState(exbCtxInit.exhibition_name || "");
-  const [sbRepName, setSbRepName] = useState("");
+  const typed = (() => { try { return JSON.parse(sessionStorage.getItem("reviewFormData") || "{}"); } catch { return {}; } })();
+  const [exbName, setExbName] = useState(typed.exbName ?? (exbCtxInit.exhibition_name || ""));
+  const [sbRepName, setSbRepName] = useState(typed.sbRepName || "");
+  useEffect(() => { sessionStorage.setItem("reviewFormData", JSON.stringify({ exbName, sbRepName })); }, [exbName, sbRepName]);
   // Whether to send the order PDF to the client via WhatsApp.
   // Regular SA: always true (asked before signature only for Private SA).
   // Stored as a ref so it doesn't trigger re-renders mid-flow.
@@ -175,6 +166,10 @@ export default function ReviewDetail() {
   // part of the advance (Release 12). Uploaded straight after the order is
   // inserted (below). A plain call, not a hook: cheap, and must not sit behind
   // any early return.
+  const { askLeave, leaveDialog } = useLeaveOrder({
+    customerId: user?.id,
+    canDraft: !isStockOrder && !isOrderMode("comms") && !readExchangeContext() && isCustomerLogin(user),
+  });
   const advanceParts = advanceProofParts(order ? { ...order, is_stock_order: isStockOrder } : null);
 
   const totalAmount = Number(order?.grand_total) || 0;
@@ -196,48 +191,54 @@ export default function ReviewDetail() {
     // loyaltyPointsRedeemed, loyaltyDiscount 
   };
 
+  // Signed: place it. Not signed: ask once, so a missed signature is never an accident.
+  const signAndPlace = () => {
+    if (autoSigned) { handleAutoSignature(); return; }
+    if (signed && sigRef.current && !sigRef.current.isEmpty()) { saveSignatureAndContinue(); return; }
+    showPopup({
+      type: "confirm",
+      title: "No signature yet",
+      message: "Ask the client to sign, or auto sign with the Sheetal Batra logo.",
+      confirmText: "Auto sign and place",
+      cancelText: "Go back and sign",
+      onConfirm: handleAutoSignature,
+      onCancel: () => padBoxRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }),
+    });
+  };
+
   const handlePlaceOrder = () => {
-    // Stock orders skip the WhatsApp/PDF prompt — there's no customer to send to.
+    if (loading || isSubmitting.current) return;
+    // Stock orders have no customer: no signature and no PDF to send.
     if (isStockOrder) {
       sendPdfRef.current = false;
-      setShowSignature(true);
+      handleAutoSignature();
       return;
     }
     // Exhibition order mandatory fields gate
-    if (isExhibition) {
-      if (!exbName.trim() || !sbRepName.trim()) {
-        showPopup({
-          type: "warning",
-          title: "Missing Required Fields",
-          message: "EXB Name and SA Name are required to place an exhibition order.",
-          confirmText: "OK",
-        });
-        return;
-      }
+    if (isExhibition && (!exbName.trim() || !sbRepName.trim())) {
+      showPopup({
+        type: "warning",
+        title: "Missing Required Fields",
+        message: "EXB Name and SA Name are required to place an exhibition order.",
+        confirmText: "OK",
+      });
+      return;
     }
     if (isPrivateSA) {
-      // Ask BEFORE signature whether to send PDF to client. Decide once, then
-      // proceed normally — no post-insert popup, no duplicate-insert race.
+      // Decided before placing, so there is no popup after the order is saved.
       showPopup({
         type: "confirm",
         title: "Send PDF to Client?",
         message: "Do you want to send the order PDF to the client via WhatsApp after placing the order?",
         confirmText: "Yes, Send",
         cancelText: "No, Skip",
-        onConfirm: () => {
-          sendPdfRef.current = true;
-          setShowSignature(true);
-        },
-        onCancel: () => {
-          sendPdfRef.current = false;
-          setShowSignature(true);
-        },
+        onConfirm: () => { sendPdfRef.current = true; setTimeout(signAndPlace, 0); },
+        onCancel: () => { sendPdfRef.current = false; setTimeout(signAndPlace, 0); },
       });
       return;
     }
-    // Regular SA: always send PDF
-    sendPdfRef.current = true;
-    setShowSignature(true);
+    sendPdfRef.current = true; // regular SA: always send the PDF
+    signAndPlace();
   };
 
   // ============================================================
@@ -265,7 +266,6 @@ export default function ReviewDetail() {
           confirmText: "Ok",
         });
         setLoading(false);
-        setShowSignature(false);
         return;
       }
     }
@@ -387,7 +387,6 @@ export default function ReviewDetail() {
         confirmText: "Ok",
       });
       setLoading(false);
-      setShowSignature(false);
       return;
     }
 
@@ -419,7 +418,6 @@ export default function ReviewDetail() {
           confirmText: "OK",
         });
         setLoading(false);
-        setShowSignature(false);
         return;
       }
       try {
@@ -440,7 +438,6 @@ export default function ReviewDetail() {
           confirmText: "OK",
         });
         setLoading(false);
-        setShowSignature(false);
         return;
       }
 
@@ -455,7 +452,6 @@ export default function ReviewDetail() {
           confirmText: "OK",
         });
         setLoading(false);
-        setShowSignature(false);
         return;
       }
     }
@@ -644,7 +640,6 @@ export default function ReviewDetail() {
             confirmText: "OK",
           });
           setLoading(false);
-          setShowSignature(false);
           return;
         }
       }
@@ -702,6 +697,8 @@ export default function ReviewDetail() {
 
 
     // Clear the exhibition-order context so it doesn't leak into the next order.
+    // (The order-placed screen gets a copy, for another order at the same exhibition.)
+    const exhibitionBlob = sessionStorage.getItem("exhibitionOrder");
     sessionStorage.removeItem("exhibitionOrder");
 
     // 4.5️⃣ GENERATE ORDER COMPONENTS (for barcode tracking)
@@ -748,13 +745,10 @@ export default function ReviewDetail() {
       await logShippingWaiver(insertedOrder, shippingWaiver, normalizedOrder.salesperson_email || null);
     }
 
-    // Delete draft if this was from a draft order
-    if (draftId) {
-      try {
-        await supabase.from("draft_orders").delete().eq("id", draftId);
-      } catch (err) {
-      }
-    }
+    // The order exists now: its draft goes, and the next order reads the
+    // customer's history again.
+    await removeOrderDraft();
+    forgetCustomerInsights();
 
     setLoadingMessage("Sending confirmation...");
 
@@ -1024,7 +1018,7 @@ export default function ReviewDetail() {
     clearExchangeContext();
 
     navigate("/order-placed", {
-      state: { order: { ...insertedOrder, items: insertedOrder.items || [] }, advanceProof },
+      state: { order: { ...insertedOrder, items: insertedOrder.items || [] }, advanceProof, exhibition: exhibitionBlob, wasExchange: !!exchangeCtx },
       replace: true,
     });
     } finally {
@@ -1042,21 +1036,11 @@ export default function ReviewDetail() {
   // CANVAS SIGNATURE: Upload signature and process order
   // ============================================================
   const saveSignatureAndContinue = async () => {
-    if (!sigPad || sigPad.isEmpty()) {
-      showPopup({
-        title: "Sign Required!",
-        message: "Please sign before continuing.",
-        type: "warning",
-        confirmText: "Ok",
-      });
-      return;
-    }
-
     try {
       setLoading(true);
       setLoadingMessage("Uploading signature...");
 
-      const blob = await compressSignature(sigPad);
+      const blob = await compressSignature(sigRef.current);
       const path = `${user.id}/signature_${Date.now()}.jpg`;
 
       const { error: sigError } = await supabase.storage
@@ -1087,7 +1071,6 @@ export default function ReviewDetail() {
       })
       // alert(e.message || "Failed to place order");
       setLoading(false);
-      setShowSignature(false);
     }
   };
 
@@ -1114,49 +1097,31 @@ export default function ReviewDetail() {
       })
       // alert(e.message || "Failed to place order");
       setLoading(false);
-      setShowSignature(false);
     }
   };
 
-  const handleLogout = async () => {
-    try {
-      sessionStorage.removeItem("screen4FormData");
-      sessionStorage.removeItem("screen6FormData");
+  if (!order) {
+    return (
+      <div className="of">
+        {leaveDialog}<FlowTop title="Review" onLogo={askLeave} />
+        <div className="of-body"><main className="of-main">
+          <Section title="No order to review" hint="Start again from the dashboard, or open it from your drafts.">
+            <button type="button" className="of-btn is-primary" onClick={askLeave}>Back to dashboard</button>
+          </Section>
+        </main></div>
+      </div>
+    );
+  }
 
-      const savedSession = sessionStorage.getItem("associateSession");
-
-      if (savedSession) {
-        const session = JSON.parse(savedSession);
-
-        const { error } = await supabase.auth.setSession({
-          access_token: session.access_token,
-          refresh_token: session.refresh_token
-        });
-
-        if (error) {
-          console.error("Failed to restore session:", error);
-          navigate("/login", { replace: true });
-          return;
-        }
-
-        sessionStorage.removeItem("associateSession");
-        sessionStorage.removeItem("returnToAssociate");
-        sessionStorage.setItem("requirePasswordVerificationOnReturn", "true");
-        navigate("/AssociateDashboard", { replace: true });
-      } else {
-        sessionStorage.setItem("requirePasswordVerificationOnReturn", "true");
-        navigate("/AssociateDashboard", { replace: true });
-      }
-    } catch (e) {
-      console.error("Logout error", e);
-      navigate("/login", { replace: true });
-    }
-  };
-
-  if (!order) return <div>No order found</div>;
+  // ==================== SCREEN (Release 46) ====================
+  // Layout only: amounts, checks and placing the order come from the functions above.
+  const homeDelivery = order.mode_of_delivery === "Home Delivery" || (order.items || []).some((it) => it.mode_of_delivery === "Home Delivery");
+  const toPay = pricing.netPayable; // already after exchange credit and store credit
+  const leftOver = exchangeCtx ? Number(exchangeCtx.returnedValue) - exchangeCreditUsed : 0;
+  const payLabel = (m) => (m === "COD" ? "Cash" : m);
 
   return (
-    <div className="rd-screen7">
+    <div className="of">
       {/* Popup Component */}
       {PopupComponent}
       {loading && (
@@ -1166,315 +1131,113 @@ export default function ReviewDetail() {
         </div>
       )}
 
-      <header className="pf-header">
-        <img src={Logo} alt="logo" className="pf-header-logo" onClick={handleLogout} />
-        <h1 className="pf-header-title">Review Details</h1>
-      </header>
+      {leaveDialog}
+      <FlowTop title="Review" step={isStockOrder ? undefined : 5} onBack={() => navigate(-1)} onLogo={askLeave} />
 
-      <div className="screen6-container">
-        {/* Gifting Order Badge */}
-        {order.is_gifting && (
-          <div style={{
-            background: '#d5b85a',
-            color: '#fff',
-            padding: '10px 18px',
-            borderRadius: '8px',
-            marginBottom: '16px',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-            fontSize: '14px',
-            fontWeight: '600',
-          }}>
-            Gifting Order For:
-            {order.gift_recipient_name && (
-              <span style={{ fontWeight: '400', opacity: 0.9 }}>
-                {order.gift_recipient_name}
-              </span>
-            )}
-          </div>
-        )}
+      <div className="of-body">
+        <div className="of-head">
+          {order.is_gifting && (
+            <div className="of-note"><span><b>Gifting order</b>{order.gift_recipient_name ? ` for ${order.gift_recipient_name}` : ""}</span></div>
+          )}
+        </div>
+        <main className="of-main">
+          <Section title={`Products (${order.items?.length || 0})`}>
+            <PreviewItems items={order.items} showPrices={!isStockOrder} />
+          </Section>
 
-        <div className="section-box">
-          <h3>Product Details</h3>
-          {order.items?.map((item, i) => (
-            <div key={i} className="product-box">
-              <img src={item.image_url} className="prod-img" alt="" />
-              <div className="product-fields">
-                <div className="row-flex">
-                  <div className="field field-wide">
-                    <label>Product Name:</label>
-                    <span>{item.product_name}</span>
-                  </div>
-                </div>
-                {item.notes && (
-                  <div className="field field-wide" style={{ marginTop: "12px" }}>
-                    <label>Product Notes:</label>
-                    <span>{item.notes}</span>
-                  </div>
-                )}
-                <div className="grid grid-cols-2 gap-5 mb-5 max-lg:grid-cols-1">
-                  <div className="field">
-                    <label>Top:</label>
-                    <div style={{ display: "flex", alignItems: "center", gap: "5px" }}>
-                      <span>{item.top}</span>
-                      {item.top_color && <ColorDotDisplay colorObject={item.top_color} />}
-                    </div>
-                  </div>
-                  <div className="field">
-                    <label>Bottom:</label>
-                    <div style={{ display: "flex", alignItems: "center", gap: "5px" }}>
-                      <span>{item.bottom}</span>
-                      {item.bottom_color && <ColorDotDisplay colorObject={item.bottom_color} />}
-                    </div>
-                  </div>
-                  <div className="field">
-                    <label>Size:</label>
-                    <span>{item.size}</span>
-                  </div>
-                  {item.extras && item.extras.length > 0 && (
-                    <div className="field field-wide">
-                      <label>Extras:</label>
-                      <div className="extras-display">
-                        {item.extras.map((extra, idx) => (
-                          <div key={idx} className="extra-item-display">
-                            <span>{extra.name} (₹{formatIndianNumber(extra.price)})</span>
-                            {extra.color && <ColorDotDisplay colorObject={extra.color} />}
-                          </div>
-                        ))}
-                      </div>
-                    </div>
+          <Section title="Delivery">
+            <dl className="of-facts">
+              <Fact label="Deliver to">{order.mode_of_delivery}</Fact>
+              {homeDelivery && (
+                <>
+                  <Fact label="Name">{order.delivery_name}</Fact>
+                  <Fact label="Phone">{order.delivery_phone ? formatPhoneNumber(order.delivery_phone) : null}</Fact>
+                  <Fact label="Email">{order.delivery_email}</Fact>
+                  <Fact label="Address">{[order.delivery_address, order.delivery_city, order.delivery_state, order.delivery_pincode, order.delivery_country !== "India" && order.delivery_country].filter(Boolean).join(", ")}</Fact>
+                </>
+              )}
+              <Fact label="Delivery notes">{order.delivery_notes}</Fact>
+              {order.is_gifting && <Fact label="Gift contact">{order.gift_recipient_contact}</Fact>}
+              <Fact label="Order notes">{order.comments}</Fact>
+              {!isStockOrder && (
+                <Fact label="Bill to">
+                  {order.billing_same ? (homeDelivery ? "Same as the delivery address" : null)
+                    : [order.billing_company, order.billing_gstin && `GSTIN ${order.billing_gstin}`, order.billing_address, order.billing_city, order.billing_state, order.billing_pincode].filter(Boolean).join(", ")}
+                </Fact>
+              )}
+            </dl>
+          </Section>
+
+          {/* Exhibition orders only: EXB Name + SA Name are mandatory, saved to
+              orders.exb_name and orders.sb_representative_name. */}
+          {isExhibition && (
+            <Section title="Exhibition">
+              <div className="of-grid is-pairs">
+                <Field label="Exhibition name" required>
+                  <input id="exbName" type="text" className="of-input" aria-label="Exhibition name" value={exbName} onChange={(e) => setExbName(e.target.value)} />
+                </Field>
+                <Field label="SA name" required>
+                  <input id="sbRepName" type="text" className="of-input" aria-label="SA name" value={sbRepName} onChange={(e) => setSbRepName(e.target.value)} />
+                </Field>
+              </div>
+            </Section>
+          )}
+
+          {advanceParts.length > 0 && (
+            <section className="of-card"><AdvanceProofPicker parts={advanceParts} /></section>
+          )}
+
+          {/* Signed on the page itself: one tap less, and the client sees what they sign for. */}
+          {!isStockOrder && (
+            <Section title="Signature" hint={autoSigned ? "Signed with the Sheetal Batra logo." : "Sign with a finger or a pen, or use auto sign."}
+              action={autoSigned || signed
+                ? <button type="button" className="of-btn" onClick={clearSignature} disabled={loading}>Clear</button>
+                : <button type="button" className="of-btn is-strong" onClick={() => setAutoSigned(true)} disabled={loading}>Auto sign</button>}>
+              <div className="of-sign-box" ref={(el) => { padBoxRef.current = el; if (el && !padWidth) padBox(el); }}>
+                {autoSigned
+                  ? <div className="of-sign-auto"><img src={Logo} alt="Sheetal Batra logo" /></div>
+                  : padWidth > 0 && (
+                    <SignatureCanvas key={padWidth} penColor="black" ref={sigRef} clearOnResize={false} onEnd={() => setSigned(true)}
+                      canvasProps={{ width: padWidth, height: 200, className: "of-sign-pad", "aria-label": "Signature" }} />
                   )}
-                </div>
+                {!signed && !autoSigned && <span aria-hidden="true">Sign here</span>}
               </div>
-            </div>
-          ))}
-        </div>
+            </Section>
+          )}
+        </main>
 
-        {order.mode_of_delivery === "Home Delivery" && (
-          <div className="section-box">
-            <h3>Delivery Details</h3>
-            <div className="row3">
-              <div className="field"><label>Name:</label><span>{order.delivery_name}</span></div>
-              <div className="field"><label>Email:</label><span>{order.delivery_email}</span></div>
-              <div className="field"><label>Phone:</label><span>{formatPhoneNumber(order.delivery_phone)}</span></div>
-            </div>
-            <div className="field field-wide" style={{ marginTop: "12px" }}>
-              <label>Delivery Address:</label>
-              <span>{[order.delivery_address, order.delivery_city, order.delivery_state, order.delivery_pincode].filter(Boolean).join(", ")}</span>
-            </div>
-            {order.delivery_notes && (
-              <div className="field field-wide" style={{ marginTop: "12px" }}>
-                <label>Delivery Notes:</label><span>{order.delivery_notes}</span>
-              </div>
-            )}
-            {order.is_gifting && (order.gift_recipient_name || order.gift_recipient_contact) && (
-              <div className="row3" style={{ marginTop: "12px" }}>
-                {order.gift_recipient_name && (
-                  <div className="field">
-                    <label>Gift Recipient:</label>
-                    <span>{order.gift_recipient_name}</span>
-                  </div>
+        <aside className="of-side">
+          {!isStockOrder && (
+            <section className="of-card of-summary">
+              <div className="of-card-head"><div><h2>Payment</h2></div></div>
+              <dl className="of-totals">
+                <div><dt>Order total</dt><dd>₹{formatIndianNumber(totalAmount)}</dd></div>
+                {pricing.discountAmount > 0 && <div><dt>Collector code</dt><dd>− ₹{formatIndianNumber(pricing.discountAmount)}</dd></div>}
+                {(shippingCharge > 0 || shippingWaiver) && (
+                  <div><dt>Shipping</dt><dd>{shippingWaiver ? <><s>₹{formatIndianNumber(shippingWaiver.amount)}</s> waived</> : `+ ₹${formatIndianNumber(shippingCharge)}`}</dd></div>
                 )}
-                {order.gift_recipient_contact && (
-                  <div className="field">
-                    <label>Recipient Contact:</label>
-                    <span>{order.gift_recipient_contact}</span>
-                  </div>
-                )}
-              </div>
-            )}
-            {order.comments && (
-              <div className="field field-wide" style={{ marginTop: "12px" }}>
-                <label>General Order Comments:</label><span>{order.comments}</span>
-              </div>
-            )}
-          </div>
-        )}
-
-        <div className="section-box">
-          <h3>Billing Details</h3>
-          {order.billing_same ? (
-            <div className="field field-wide"><label>Billing Address:</label><span>Same as delivery address</span></div>
-          ) : (
-            <>
-              {(order.billing_company || order.billing_gstin) && (
-                <div className="row3">
-                  <div className="field"><label>Company Name:</label><span>{order.billing_company || "—"}</span></div>
-                  <div className="field"><label>GSTIN:</label><span>{order.billing_gstin || "—"}</span></div>
-                </div>
-              )}
-              <div className="field field-wide" style={{ marginTop: "12px" }}>
-                <label>Billing Address:</label>
-                <span>{[order.billing_address, order.billing_city, order.billing_state, order.billing_pincode].filter(Boolean).join(", ")}</span>
-              </div>
-            </>
+                {exchangeCtx && <div><dt>Exchange credit ({exchangeCtx.originalNo})</dt><dd>− ₹{formatIndianNumber(exchangeCreditUsed)}</dd></div>}
+                {pricing.storeCreditUsed > 0 && <div><dt>Store credit</dt><dd>− ₹{formatIndianNumber(pricing.storeCreditUsed)}</dd></div>}
+                <div className="is-total"><dt>To pay</dt><dd>₹{formatIndianNumber(toPay)}</dd></div>
+                <div><dt>Advance</dt><dd>− ₹{formatIndianNumber(advancePayment)}</dd></div>
+                {(order.is_split_payment ? JSON.parse(order.payment_mode) : [{ mode: order.payment_mode, amount: advancePayment }])
+                  .filter((sp) => sp.mode && Number(sp.amount) > 0)
+                  .map((sp, idx) => <div key={idx} className="is-sub"><dt>Paid by {payLabel(sp.mode)}</dt><dd>₹{formatIndianNumber(sp.amount)}</dd></div>)}
+                <div><dt>Balance later</dt><dd><b>₹{formatIndianNumber(pricing.remaining)}</b></dd></div>
+                {leftOver > 0.5 && <div><dt>Left over, to store credit</dt><dd>₹{formatIndianNumber(leftOver)}</dd></div>}
+              </dl>
+            </section>
           )}
-        </div>
-
-        <div className="section-box">
-          <h3>Payment Details</h3>
-          <div className="row3">
-            <div className="field">
-              <label>Mode of Payment:</label>
-              {order.is_split_payment ? (
-                <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
-                  {JSON.parse(order.payment_mode).map((sp, idx) => (
-                    <span key={idx} style={{
-                      background: "#e3f2fd",
-                      padding: "4px 10px",
-                      borderRadius: "12px",
-                      fontSize: "13px",
-                      color: "#1565c0",
-                      fontWeight: "500",
-                    }}>
-                      {sp.mode}: ₹{formatIndianNumber(sp.amount)}
-                    </span>
-                  ))}
-                </div>
-              ) : (
-                <span>{order.payment_mode || "—"}</span>
-              )}
-            </div>
-            <div className="field"><label>Total Amount:</label><span>₹{formatIndianNumber(totalAmount)}</span></div>
-            <div className="field"><label>Collector Code:</label><span>- ₹{formatIndianNumber(pricing.discountAmount)}</span></div>
+          <div className="of-actions">
+            <p className="of-actions-total">{!isStockOrder && <><small>To pay</small><b>₹{formatIndianNumber(Math.round(toPay))}</b></>}</p>
+            <button type="button" className="of-btn is-primary" disabled={loading} onClick={handlePlaceOrder}>
+              {loading ? "Placing the order" : "Place order"}
+            </button>
+            <button type="button" className="of-btn" disabled={loading} onClick={() => navigate(-1)}>Go back and change</button>
           </div>
-
-          {(shippingCharge > 0 || shippingWaiver) && (
-            <div className="row3">
-              <div className="field">
-                <label>Shipping Charges:</label>
-                {shippingWaiver ? (
-                  <span style={{ color: "#1565c0" }}>
-                    <s>₹{formatIndianNumber(shippingWaiver.amount)}</s> Waived ({shippingWaiver.code})
-                  </span>
-                ) : (
-                  <span>+ ₹{formatIndianNumber(shippingCharge)}</span>
-                )}
-              </div>
-            </div>
-          )}
-
-          {/* Exchange credit (r42) */}
-          {exchangeCtx && (
-            <div className="row3">
-              <div className="field">
-                <label>Exchange credit ({exchangeCtx.originalNo}):</label>
-                <span style={{ color: "#8a6d1a", fontWeight: "600" }}>- ₹{formatIndianNumber(exchangeCreditUsed)}</span>
-              </div>
-              {Number(exchangeCtx.returnedValue) - exchangeCreditUsed > 0.5 && (
-                <div className="field">
-                  <label>Left over, to store credit:</label>
-                  <span>₹{formatIndianNumber(Number(exchangeCtx.returnedValue) - exchangeCreditUsed)}</span>
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* Store Credit Row */}
-          {pricing.storeCreditUsed > 0 && (
-            <div className="row3">
-              <div className="field">
-                <label>Store Credit Applied:</label>
-                <span style={{ color: "#7b1fa2", fontWeight: "600" }}>- ₹{formatIndianNumber(pricing.storeCreditUsed)}</span>
-              </div>
-            </div>
-          )}
-
-          {/* Loyalty Points Row */}
-          {/* {pricing.loyaltyDiscount > 0 && (
-            <div className="row3">
-              <div className="field">
-                <label>Loyalty Points Redeemed:</label>
-                <span style={{ color: "#e65100", fontWeight: "600" }}>
-                  {pricing.loyaltyPointsRedeemed} pts = - ₹{formatIndianNumber(pricing.loyaltyDiscount)}
-                </span>
-              </div>
-            </div>
-          )} */}
-
-          <div className="row3">
-            <div className="field"><label>Net Payable:</label><span style={{ fontWeight: "600" }}>₹{formatIndianNumber(pricing.netPayable)}</span></div>
-            <div className="field"><label>Advance Payment:</label><span>₹{formatIndianNumber(advancePayment)}</span></div>
-            <div className="field"><label>Balance:</label><span>₹{formatIndianNumber(pricing.remaining)}</span></div>
-          </div>
-          <AdvanceProofPicker parts={advanceParts} />
-        </div>
-
-        {/* ─── Other Details (Exhibition orders only) ──────────────
-            EXB Name + SB Representative Name are mandatory when an SA
-            from an Exhibition store places an order. Persisted to
-            orders.exb_name and orders.sb_representative_name. Hidden
-            for every other flow.
-            Uses the same .section-box / .row3 / .field / .input-line
-            classes as the rest of this screen (gold underline style). */}
-        {isExhibition && (
-          <div className="section-box">
-            <h3>Other Details</h3>
-            <div className="row3">
-              <div className="field">
-                <label htmlFor="exbName">EXB Name *</label>
-                <input
-                  id="exbName"
-                  type="text"
-                  className="input-line"
-                  value={exbName}
-                  onChange={(e) => setExbName(e.target.value)}
-                  placeholder="Exhibition name"
-                  required
-                />
-              </div>
-              <div className="field">
-                <label htmlFor="sbRepName">SA Name *</label>
-                <input
-                  id="sbRepName"
-                  type="text"
-                  className="input-line"
-                  value={sbRepName}
-                  onChange={(e) => setSbRepName(e.target.value)}
-                  placeholder="Representative name"
-                  required
-                />
-              </div>
-            </div>
-          </div>
-        )}
-
-        <button className="confirm-btn" disabled={loading} onClick={handlePlaceOrder}>
-          {loading ? "Placing..." : "Place Order"}
-        </button>
-        <button className="back-btn" onClick={() => navigate(-1)}>←</button>
+        </aside>
       </div>
 
-      {showSignature && (
-        <div className="signature-modal">
-          <div className="signature-box">
-            <h3>Sign Below</h3>
-            <SignatureCanvas penColor="black" ref={setSigPad} canvasProps={{ width: 500, height: 200, className: "sig-canvas" }} />
-            <div className="sig-buttons">
-              <button style={{ color: "white" }} onClick={() => sigPad.clear()} disabled={loading}>Clear</button>
-              <button style={{ color: "white" }} onClick={saveSignatureAndContinue} disabled={loading}>
-                {loading ? "Placing..." : "Save & Continue"}
-              </button>
-              <button
-                style={{
-                  color: "white",
-                  background: loading ? "#ccc" : "#d5b85a",
-                  border: "none",
-                  padding: "10px 20px",
-                  borderRadius: "4px",
-                  cursor: loading ? "not-allowed" : "pointer"
-                }}
-                onClick={handleAutoSignature}
-                disabled={loading}
-              >
-                {loading ? "Placing..." : "Auto"}
-              </button>
-            </div>
-            <button className="close-modal" onClick={() => setShowSignature(false)}>✖</button>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

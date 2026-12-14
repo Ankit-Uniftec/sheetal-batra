@@ -33,6 +33,7 @@ const PATHS = {
   upload: <><path d="M12 15V3m0 0 4 4m-4-4-4 4" strokeLinecap="round" strokeLinejoin="round" /><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" strokeLinecap="round" /></>,
   edit: <path d="M12 20h9M16.4 3.6a2 2 0 1 1 2.8 2.8L7.5 18.1 3 19.5l1.4-4.5L16.4 3.6z" strokeLinecap="round" strokeLinejoin="round" />,
   bell: <><path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" strokeLinejoin="round" /><path d="M13.7 21a2 2 0 0 1-3.4 0" strokeLinecap="round" /></>,
+  calendar: <><rect x="3.5" y="5" width="17" height="15.5" rx="2.5" /><path d="M3.5 10h17M8 3v4M16 3v4" /></>,
 };
 
 export function Icon({ name, width = 1.6 }) {

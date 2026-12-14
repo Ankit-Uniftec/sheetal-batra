@@ -76,11 +76,19 @@ export async function readBarcodeFromCanvas(canvas) {
   return r.read(canvas);
 }
 
-export default function CameraScanner({ onDetected, active = true }) {
+/**
+ * @param {(code: string) => void} onDetected keep it stable (useCallback / ref): a new one restarts the camera
+ * @param {boolean} [continuous] keep reading after a label; the same label counts
+ *   again only once it has been out of the picture for a moment
+ */
+export default function CameraScanner({ onDetected, active = true, continuous = false }) {
   const videoRef = useRef(null);
   const canvasRef = useRef(null);
   const [status, setStatus] = useState("starting"); // starting | live | error
   const [message, setMessage] = useState("");
+  const [light, setLight] = useState(null); // null = this camera has no light
+  const [attempt, setAttempt] = useState(0);
+  const trackRef = useRef(null);
 
   useEffect(() => {
     if (!active) return undefined;
@@ -88,11 +96,14 @@ export default function CameraScanner({ onDetected, active = true }) {
     let timer = null;
     let stopped = false;
     let done = false;
+    let last = { code: "", at: 0 };
+    setStatus("starting");
 
     const stop = () => {
       stopped = true;
       if (timer) clearTimeout(timer);
       if (stream) stream.getTracks().forEach((t) => t.stop());
+      trackRef.current = null;
     };
 
     (async () => {
@@ -114,6 +125,9 @@ export default function CameraScanner({ onDetected, active = true }) {
         return;
       }
       if (stopped) { stream.getTracks().forEach((t) => t.stop()); return; }
+      const track = stream.getVideoTracks()[0];
+      trackRef.current = track;
+      setLight(track?.getCapabilities?.().torch ? false : null);
       const video = videoRef.current;
       video.srcObject = stream;
       video.setAttribute("playsinline", "true");
@@ -142,8 +156,17 @@ export default function CameraScanner({ onDetected, active = true }) {
           canvas.width = w;
           canvas.height = cropH;
           ctx.drawImage(video, 0, Math.round((h - cropH) / 2), w, cropH, 0, 0, w, cropH);
-          const text = await reader.read(canvas);
-          if (text && !stopped && !done) {
+          let text = null;
+          try { text = await reader.read(canvas); } catch { /* this frame could not be read: try the next */ }
+          if (text && continuous && !stopped) {
+            const code = String(text).trim().toUpperCase();
+            const isNew = code !== last.code || Date.now() - last.at > 2000;
+            last = { code, at: Date.now() };
+            if (isNew) {
+              if (navigator.vibrate) navigator.vibrate(80);
+              onDetected(code);
+            }
+          } else if (text && !stopped && !done) {
             done = true;
             if (navigator.vibrate) navigator.vibrate(80);
             stop();
@@ -157,26 +180,32 @@ export default function CameraScanner({ onDetected, active = true }) {
     })();
 
     return stop;
-  }, [active, onDetected]);
+  }, [active, onDetected, continuous, attempt]);
+
+  const toggleLight = async () => {
+    try {
+      await trackRef.current?.applyConstraints({ advanced: [{ torch: !light }] });
+      setLight((v) => !v);
+    } catch { setLight(null); }
+  };
 
   return (
-    <div className="cam-scan">
+    <div className={`cam-scan${status === "error" ? " is-off" : ""}`}>
       <div className="cam-scan-view">
         <video ref={videoRef} muted playsInline className="cam-scan-video" />
         <div className="cam-scan-target" aria-hidden="true" />
         {status !== "live" && (
           <div className={`cam-scan-note ${status === "error" ? "is-error" : ""}`}>
-            {status === "starting" ? "Starting the camera…" : message}
+            {status === "starting" ? "Starting the camera" : message}
+            {status === "error" && <button type="button" onClick={() => setAttempt((n) => n + 1)}>Try the camera again</button>}
           </div>
         )}
+        {status === "live" && light !== null && (
+          <button type="button" className="cam-scan-light" aria-pressed={light} onClick={toggleLight}>{light ? "Light off" : "Light on"}</button>
+        )}
       </div>
-      {status === "live" && <p className="cam-scan-help">Hold the barcode inside the box. It reads by itself.</p>}
+      {status === "live" && <p className="cam-scan-help">Hold the barcode inside the frame. It reads by itself.</p>}
       <canvas ref={canvasRef} hidden />
     </div>
   );
 }
-
-/** Tablets and phones (touch screens) open the camera straight away. */
-export const prefersCamera = () => {
-  try { return window.matchMedia("(pointer: coarse)").matches; } catch { return false; }
-};

@@ -184,7 +184,7 @@ export default function UpdatePaymentModal({ order, onCancel, onConfirm, saving 
                   <div className="dpm-proof">
                     {row.proofFile ? (
                       <>
-                        <span className="dpm-proof-name" title={row.proofFile.name}>📎 {row.proofFile.name}</span>
+                        <span className="dpm-proof-name" title={row.proofFile.name}>{row.proofFile.name}</span>
                         <button
                           type="button"
                           className="dpm-proof-remove"
@@ -195,7 +195,7 @@ export default function UpdatePaymentModal({ order, onCancel, onConfirm, saving 
                       </>
                     ) : (
                       <label className="dpm-proof-pick">
-                        📎 Attach proof <span className="dpm-proof-opt">(optional · JPEG, PNG or PDF · 5 MB)</span>
+                        Attach proof <span className="dpm-proof-opt">Optional. Photo or PDF, up to 5 MB.</span>
                         <input
                           type="file"
                           accept={PROOF_ACCEPT}
