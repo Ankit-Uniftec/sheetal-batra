@@ -161,6 +161,7 @@
 .of .of-measure.is-far input { border-color: #d98a5f; background: #fdf6f0; }
 .of-measure small { font-size: 12px; color: #b0442c !important; }
 .of-work { display: grid; grid-template-columns: minmax(0, 1fr) 150px 44px; align-items: center; gap: 8px; margin-bottom: 8px; }
+.of-work.is-free { grid-template-columns: minmax(0, 1fr) 44px; }
 .of-x { width: 44px; height: 44px; border: 0; border-radius: 12px; background: transparent; font-size: 20px !important; cursor: pointer; color: var(--saf-ink-3) !important; }
 .of-x:hover { background: #fcebe7; color: #b0442c !important; }
 

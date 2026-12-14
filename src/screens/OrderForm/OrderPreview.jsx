@@ -2,6 +2,7 @@ import React, { useEffect } from "react";
 import Logo from "../../images/logo.png";
 import formatIndianNumber from "../../utils/formatIndianNumber";
 import formatDate from "../../utils/formatDate";
+import { extrasQty } from "../../utils/orderLine";
 import { lineTotal } from "./OrderFormUi";
 
 // ============================================================
@@ -33,8 +34,8 @@ const measureLines = (m) => Object.entries(m || {}).map(([group, fields]) => {
   return text && [group.replace(/([a-z])([A-Z])/g, "$1 $2"), text];
 }).filter(Boolean);
 
-/** Every product of the order with all its details. */
-export function PreviewItems({ items = [], hexFor, showPrices = true }) {
+/** Every product of the order with all its details. `showEach` adds the price of one piece (B2B). */
+export function PreviewItems({ items = [], hexFor, showPrices = true, showEach = false }) {
   return (
     <ul className="of-pv-items">
       {items.map((it, i) => {
@@ -48,12 +49,13 @@ export function PreviewItems({ items = [], hexFor, showPrices = true }) {
               <dl className="of-facts">
                 <div><dt>Size</dt><dd>{it.size || "Not chosen yet"}</dd></div>
                 <div><dt>Quantity</dt><dd>{it.quantity || 1}</dd></div>
+                {showEach && showPrices && <div><dt>Price each</dt><dd>{inr(it.price)}</dd></div>}
                 {it.fabric && <div><dt>Fabric</dt><dd>{it.fabric}</dd></div>}
                 <Garment label="Top" what={it.top} colour={it.top ? it.top_color : null} hexFor={hexFor} />
                 <Garment label="Bottom" what={it.bottom} colour={it.bottom ? it.bottom_color : null} hexFor={hexFor} />
                 {it.includes_dupatta && <Garment label="Dupatta" what={it.dupatta_type || "Included"} colour={it.dupatta_color} hexFor={hexFor} />}
                 {(it.extras || []).map((x, k) => (
-                  <Garment key={k} label={showPrices && Number(x.price) > 0 ? `Extra, ${inr(x.price)}` : "Extra"} what={x.name} colour={x.color} hexFor={hexFor} />
+                  <Garment key={k} label={showPrices && Number(x.price) > 0 ? `Extra, ${inr(x.price)}${extrasQty(it) > 1 ? ` × ${extrasQty(it)}` : ""}` : "Extra"} what={x.name} colour={x.color} hexFor={hexFor} />
                 ))}
                 <div><dt>Ready by</dt><dd>{it.delivery_date ? formatDate(it.delivery_date) : "Not chosen yet"}</dd></div>
                 {it.mode_of_delivery && <div><dt>Deliver to</dt><dd>{it.mode_of_delivery}</dd></div>}

@@ -128,14 +128,14 @@ export const countMeasurements = (m) => Object.values(m || {})
   .reduce((n, g) => n + Object.values(g && typeof g === "object" ? g : {}).filter(isFilled).length, 0);
 
 /** Customisation rows: what is done + its price. */
-export function ExtraWork({ rows, onChange, addLabel = "Add another" }) {
+export function ExtraWork({ rows, onChange, addLabel = "Add another", noPrice = false }) {
   const patch = (i, p) => onChange(rows.map((r, k) => (k === i ? { ...r, ...p } : r)));
   return (
     <>
       {rows.map((r, i) => (
-        <div className="of-work" key={i}>
+        <div className={`of-work${noPrice ? " is-free" : ""}`} key={i}>
           <input type="text" className="of-input" placeholder="What is changed or added" aria-label="Customisation" value={r.name} onChange={(e) => patch(i, { name: e.target.value })} />
-          <input type="number" className="of-input" placeholder="Price ₹" aria-label="Customisation price" inputMode="numeric" min={0} value={r.price || ""} onChange={(e) => patch(i, { price: Number(e.target.value) || 0 })} />
+          {!noPrice && <input type="number" className="of-input" placeholder="Price ₹" aria-label="Customisation price" inputMode="numeric" min={0} value={r.price || ""} onChange={(e) => patch(i, { price: Number(e.target.value) || 0 })} />}
           <button type="button" className="of-x" aria-label="Remove customisation" onClick={() => onChange(rows.filter((_, k) => k !== i))}>×</button>
         </div>
       ))}
@@ -151,14 +151,14 @@ export const dateIn = (days) => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 };
 
-/** Top bar of the order screens. `step`: index in ORDER_STEPS, client orders only. */
-export function FlowTop({ title, step, onBack, onLogo }) {
+/** Top bar of the order screens. `step`: index in `steps` (the client order steps unless given). */
+export function FlowTop({ title, step, steps, onBack, onLogo }) {
   return (
     <header className="of-top">
       {onBack && <button type="button" className="of-back" onClick={onBack} aria-label="Back">←</button>}
       <img src={Logo} alt="Sheetal Batra" className="of-logo" onClick={onLogo} />
       <h1>{title}</h1>
-      {typeof step === "number" && <div className="of-steps"><SafSteps current={step} /></div>}
+      {typeof step === "number" && <div className="of-steps"><SafSteps current={step} steps={steps} /></div>}
     </header>
   );
 }
@@ -167,7 +167,7 @@ export function FlowTop({ title, step, onBack, onLogo }) {
 export const lineTotal = lineTotalOf;
 
 /** The products of the order, short. */
-export function FlowItems({ items = [] }) {
+export function FlowItems({ items = [], showPrices = true }) {
   return (
     <ul className="of-cart">
       {items.map((it, i) => (
@@ -178,7 +178,7 @@ export function FlowItems({ items = [] }) {
             <small>Size {it.size} · Qty {it.quantity || 1}</small>
             <span className="of-cart-foot">
               <small>{it.delivery_date ? `Delivery ${formatDate(it.delivery_date)}` : ""}</small>
-              <b>₹{formatIndianNumber(lineTotal(it))}</b>
+              {showPrices && <b>₹{formatIndianNumber(lineTotal(it))}</b>}
             </span>
           </div>
         </li>

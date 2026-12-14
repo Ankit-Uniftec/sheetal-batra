@@ -11,6 +11,7 @@ import useTabParam from "../../hooks/useTabParam";
 import NotificationBell from "../../components/NotificationBell";
 import ComponentJourneyModal from "../../components/ComponentJourneyModal";
 import UpdatePaymentModal from "../../components/UpdatePaymentModal";
+import { addReturned, fetchReturned } from "../../utils/partnerCredit";
 import { b2bPaymentState, canUpdateB2bPayment, paymentRecordedPopup, recordPayment } from "../../utils/recordPayment";
 import { enrichComponentsWithMovements, getOrderChannelLabel, getOrderStatusLabel, getStageLabel } from "../../utils/barcodeService";
 import { usePeriodFilter, comparisonPeriodRange, periodLabel, PERIOD_OPTIONS } from "../../components/PeriodFilter";
@@ -116,15 +117,16 @@ export default function GMDashboard() {
 
   const fetchAllData = useCallback(async () => {
     try {
-      const [ordersRes, spRes, vendorsRes, consignmentRes, targetsRes] = await Promise.all([
+      const [ordersRes, spRes, vendorsRes, consignmentRes, targetsRes, returned] = await Promise.all([
         fetchAllRows("orders", (q) => q.select("*").order("created_at", { ascending: false })),
         supabase.from("salesperson").select("saleperson, role, email, phone, store_name, sales_target, designation"),
         supabase.from("vendors").select("*"),
         supabase.from("consignment_inventory").select("*"),
         supabase.from("sa_monthly_targets").select("salesperson_email, target_amount, year, month"),
+        fetchReturned(),
       ]);
       if (targetsRes?.data) setMonthlyTargets(targetsRes.data);
-      if (ordersRes.data) setOrders(ordersRes.data.filter((o) => !o.is_comms));
+      if (ordersRes.data) setOrders(addReturned(ordersRes.data.filter((o) => !o.is_comms), returned));
       if (spRes.data) setSalespersonTable(spRes.data);
       if (vendorsRes.data) setVendors(vendorsRes.data);
       if (consignmentRes.data) setConsignment(consignmentRes.data);

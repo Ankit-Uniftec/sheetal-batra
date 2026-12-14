@@ -1,23 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "../../lib/supabaseClient";
 import { fetchAllRows } from "../../utils/fetchAllRows";
-import { B2B_ORDER_COLUMNS, isRejected } from "./b2bModel";
-
-/**
- * Rejecting an order used to save the reason only in the approval record, not on
- * the order. For those orders, take it from there; if it can't be read the
- * order still shows, only with no reason.
- */
-export async function withRejectionReasons(orders) {
-  const missing = orders.filter((o) => isRejected(o) && !o.rejection_reason).map((o) => o.id);
-  if (!missing.length) return orders;
-  const notes = {};
-  for (let i = 0; i < missing.length; i += 150) {
-    const { data } = await supabase.from("b2b_approvals").select("order_id, notes").eq("status", "rejected").in("order_id", missing.slice(i, i + 150));
-    (data || []).forEach((r) => { if (r.notes) notes[r.order_id] = r.notes; });
-  }
-  return orders.map((o) => (notes[o.id] ? { ...o, rejection_reason: notes[o.id] } : o));
-}
+import { addReturned, fetchReturned } from "../../utils/partnerCredit";
+import { B2B_ORDER_COLUMNS } from "./b2bModel";
 
 /** Every B2B order `narrow` lets through, newest first, with their partners by id. */
 async function loadB2bOrders(narrow = (q) => q) {
@@ -34,7 +19,7 @@ async function loadB2bOrders(narrow = (q) => q) {
     if (e) throw e;
     (rows || []).forEach((p) => { partners[p.id] = p; });
   }
-  return { orders: await withRejectionReasons(orders), partners };
+  return { orders: addReturned(orders, await fetchReturned()), partners };
 }
 
 /** The same, for a page. `key` null waits; a new key loads again. A failed refresh keeps what is on screen. */

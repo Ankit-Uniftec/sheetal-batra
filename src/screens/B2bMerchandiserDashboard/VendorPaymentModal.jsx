@@ -14,8 +14,8 @@ import formatDate from "../../utils/formatDate";
 // order_payments row via recordPayment — the same write as the per-order
 // "Update Payment" button — so total_paid / the balance update on every
 // dashboard through the existing trigger.
-// The partner's used credit only ever went UP for approved Buyout orders, so
-// the Buyout part of the money brings it back down.
+// The Buyout part of the money lowers the partner's used credit; recordPayment
+// does that for every screen that records a payment.
 // Consignment is shown on its own line and is not part of the outstanding
 // (client decision: paid when the piece sells).
 // ============================================================
@@ -80,6 +80,7 @@ export default function VendorPaymentModal({ vendor, orders, userEmail, onClose,
     setSaving(true);
     const done = []; const failed = []; const fresh = [];
     let buyoutPaid = 0;
+    let creditProblem = "";
     for (const o of owing) {
       if (!(o.id in picked)) continue;
       const amount = Number(picked[o.id]);
@@ -87,22 +88,15 @@ export default function VendorPaymentModal({ vendor, orders, userEmail, onClose,
         const r = await recordPayment(o, { paidAt: new Date(`${paidOn}T12:00:00`).toISOString(), rows: [{ mode, amount, proofFile: proof || undefined }] }, userEmail);
         done.push(`${o.order_no}: ${rupees(amount)}`);
         if (r.fresh) fresh.push(r.fresh);
-        if (o.b2b_order_type === "Buyout") buyoutPaid += amount;
+        if (r.creditWarning) creditProblem = r.creditWarning;
+        else if (o.b2b_order_type === "Buyout") buyoutPaid += amount;
       } catch (err) {
         failed.push(`${o.order_no}: ${err?.message || err}`);
       }
     }
-    let creditNote = "";
-    if (buyoutPaid > 0) {
-      const { data: v, error: rErr } = await supabase.from("vendors").select("current_credit_used").eq("id", vendor.id).single();
-      const next = Math.max(0, Number(v?.current_credit_used || 0) - buyoutPaid);
-      const { error: uErr } = rErr ? { error: rErr } : await supabase.from("vendors").update({ current_credit_used: next }).eq("id", vendor.id);
-      creditNote = uErr ? ` Credit used could NOT be lowered (${uErr.message}).` : ` Credit used lowered by ${rupees(buyoutPaid)}.`;
-      if (!uErr) onRecorded({ fresh, vendorPatch: { id: vendor.id, current_credit_used: next } });
-      else onRecorded({ fresh });
-    } else {
-      onRecorded({ fresh });
-    }
+    const creditNote = (buyoutPaid > 0 ? ` Credit used lowered by ${rupees(buyoutPaid)}.` : "") + (creditProblem ? ` ${creditProblem}` : "");
+    const { data: v } = buyoutPaid > 0 ? await supabase.from("vendors").select("current_credit_used").eq("id", vendor.id).single() : {};
+    onRecorded({ fresh, vendorPatch: v ? { id: vendor.id, current_credit_used: v.current_credit_used } : undefined });
     setSaving(false);
     showPopup({
       title: failed.length ? (done.length ? "Payment partly recorded" : "Payment not recorded") : "Payment recorded",
@@ -138,7 +132,7 @@ export default function VendorPaymentModal({ vendor, orders, userEmail, onClose,
                   <label key={o.id} className={`merch-pay-row ${on ? "is-on" : ""}`}>
                     <input type="checkbox" checked={on} onChange={() => toggle(o)} />
                     <span className="merch-pay-ord"><b>{o.order_no}</b><em>{o.b2b_order_type || "—"} {"·"} {formatDate(o.created_at)}</em></span>
-                    <span className="merch-pay-num">Total {rupees(s.total)}<em>Paid {rupees(s.received)}</em></span>
+                    <span className="merch-pay-num">Total {rupees(s.total)}<em>Paid {rupees(s.received)}{s.returned > 0 ? `, returned ${rupees(s.returned)}` : ""}</em></span>
                     <span className="merch-pay-num merch-pay-owes"><b>Owes {rupees(s.balance)}</b></span>
                     <input className="merch-pay-amt" inputMode="numeric" disabled={!on} value={on ? picked[o.id] : ""} placeholder="Amount"
                       onClick={(e) => e.preventDefault()}

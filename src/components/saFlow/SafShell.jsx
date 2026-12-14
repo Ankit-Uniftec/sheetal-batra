@@ -11,10 +11,10 @@ import "./saFlow.css";
 
 export const ORDER_STEPS = ["Mobile", "Verify", "Details", "Products", "Payment", "Review"];
 
-export function SafSteps({ current }) {
+export function SafSteps({ current, steps = ORDER_STEPS }) {
   return (
     <ol className="saf-steps" aria-label="Order steps">
-      {ORDER_STEPS.map((s, i) => (
+      {steps.map((s, i) => (
         <li key={s} className={i < current ? "is-done" : i === current ? "is-now" : ""} aria-current={i === current ? "step" : undefined}>
           <span className="saf-step-dot">{i < current ? "✓" : i + 1}</span>
           <span className="saf-step-name">{s}</span>

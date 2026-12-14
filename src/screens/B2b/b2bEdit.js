@@ -38,7 +38,8 @@ export function editSessionOf(order, partner) {
       grandTotal: order.grand_total || 0,
       totalQuantity: order.total_quantity || 0,
     },
-    b2bOrderDetailsData: { deliveryAddress: order.delivery_address || "", orderNotes: notes },
+    // The address saved on the order stays, as long as the order stays with this partner.
+    b2bOrderDetailsData: { deliveryAddress: order.delivery_address || "", savedAddress: { text: order.delivery_address || "", partnerId: partner.id }, orderNotes: notes },
   };
 }
 

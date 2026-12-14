@@ -1,18 +1,15 @@
 import React, { useState, useEffect } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { supabase } from "../../lib/supabaseClient";
-import "../Screen4.css";
-import "./B2bOrderDetails.css";
-import Logo from "../../images/logo.png";
-import formatIndianNumber from "../../utils/formatIndianNumber";
-import formatDate from "../../utils/formatDate";
 import { usePopup } from "../../components/Popup";
 import { checkB2bRole } from "../../utils/b2bRoleGuard";
 import { B2B_EDIT_KEY, isB2bStockOrder, B2B_STOCK_DELIVERY, isB2bGifting } from "../../utils/b2bStockOrder";
 import { STOCK_HEAD_OPTIONS } from "../../utils/stockProductionHead";
-import { lineTotalOf } from "../../utils/orderLine";
-import { CREDIT_COLUMNS, creditCounted } from "../../utils/partnerCredit";
+import { CREDIT_COLUMNS, paidOn, creditCounted } from "../../utils/partnerCredit";
 import { b2bPricing } from "../../utils/b2bPricing";
+import { Section, Field, Fact, FlowItems } from "../OrderForm/OrderFormUi";
+import { SearchableSelect } from "../OrderForm/OrderSelect";
+import { ActionsTotal, B2bTop, B2bTotals, ForWhom, rupees, useLeaveB2b } from "../B2b/B2bFormBits";
 
 const VENDOR_SESSION_KEY = "b2bVendorData";
 const PRODUCT_SESSION_KEY = "b2bProductFormData";
@@ -33,6 +30,7 @@ export default function B2bOrderDetails() {
     const [vendorData, setVendorData] = useState(null);
     const [productData, setProductData] = useState(null);
     const [orderNotes, setOrderNotes] = useState("");
+    const [savedAddress, setSavedAddress] = useState(null); // edits only: { text, partnerId }
     // Stock orders only: the Production Head this order is assigned to,
     // independent of channel. Blank = channel default (the B2B head). Picking
     // the Offline head ADDS it to their queue without removing it from here.
@@ -72,6 +70,7 @@ export default function B2bOrderDetails() {
                 try {
                     const data = JSON.parse(detailsSaved);
                     if (data.orderNotes) setOrderNotes(data.orderNotes);
+                    if (data.savedAddress) setSavedAddress(data.savedAddress);
                     if (data.productionHead) setProductionHead(data.productionHead);
                 } catch (e) { console.error("Error loading details data:", e); }
             }
@@ -95,17 +94,18 @@ export default function B2bOrderDetails() {
         checkAuthAndLoad();
     }, [navigate]);
 
+    // The partner's address; an edited order keeps the one saved on it.
+    const vendor = vendorData?.vendor;
+    const partnerAddress = vendor?.shipping_address || vendor?.location || "N/A";
+    const keepsSaved = !!savedAddress?.text && savedAddress.partnerId === vendor?.id;
+    const deliveryAddress = isStockOrder ? B2B_STOCK_DELIVERY.delivery_address : keepsSaved ? savedAddress.text : partnerAddress;
+
     // Save to session, but only after the saved details were read: saving the
     // empty first screen over them lost the delivery note on every edit.
     useEffect(() => {
         if (!loaded) return;
-        const vendor = vendorData?.vendor;
-        const deliveryAddress = isStockOrder
-            ? B2B_STOCK_DELIVERY.delivery_address
-            : (vendor?.shipping_address || vendor?.location || "N/A");
-        const data = { deliveryAddress, orderNotes, productionHead };
-        sessionStorage.setItem(DETAILS_SESSION_KEY, JSON.stringify(data));
-    }, [loaded, vendorData, orderNotes, productionHead, isStockOrder]);
+        sessionStorage.setItem(DETAILS_SESSION_KEY, JSON.stringify({ deliveryAddress, savedAddress, orderNotes, productionHead }));
+    }, [loaded, deliveryAddress, savedAddress, orderNotes, productionHead]);
 
     // Editing an approved order: what it already counts in the partner's credit.
     const [savedOrder, setSavedOrder] = useState(null);
@@ -116,7 +116,6 @@ export default function B2bOrderDetails() {
     }, []);
 
     // Derived data
-    const vendor = vendorData?.vendor;
     const items = productData?.orderItems || [];
     const subtotal = productData?.subtotal || 0;
     const taxes = productData?.taxes || 0;
@@ -126,222 +125,112 @@ export default function B2bOrderDetails() {
     const discountPercent = vendorData?.discountPercent || 0;
     const collectorDiscount = vendorData?.collectorDiscount || 0;
     // Collector code applies to the POST-markdown price, not MRP. See b2bPricing.js.
-    const { markdownAmount, collectorDiscountAmount, finalTotal } =
+    const { finalTotal } =
         b2bPricing(grandTotal, discountPercent, collectorDiscount);
 
     const availableCredit = vendorData?.availableCredit || 0;
     const orderType = vendorData?.orderType || "Buyout";
     const alreadyCounted = savedOrder?.vendor_id === vendor?.id ? creditCounted(savedOrder) : 0;
-    const projectedCredit = (vendor?.current_credit_used || 0) - alreadyCounted + (orderType === "Buyout" ? finalTotal : 0);
+    const projectedCredit = (vendor?.current_credit_used || 0) - alreadyCounted + (orderType === "Buyout" ? Math.max(0, finalTotal - paidOn(savedOrder)) : 0);
     const creditLimit = vendor?.credit_limit || 0;
     // Stock orders draw against no vendor credit at all. Without this guard the
     // check would compare against creditLimit 0 (no vendor row) and warn on any
     // non-zero total — it only stays quiet today because stock totals are zeroed.
     const exceedsCredit = !isStockOrder && !isGifting && orderType === "Buyout" && projectedCredit > creditLimit;
 
-    const deliveryAddress = isStockOrder
-        ? B2B_STOCK_DELIVERY.delivery_address
-        : (vendor?.shipping_address || vendor?.location || "N/A");
-
     const handleContinue = () => {
-        const detailsData = { deliveryAddress, orderNotes, productionHead };
+        const detailsData = { deliveryAddress, savedAddress, orderNotes, productionHead };
         sessionStorage.setItem(DETAILS_SESSION_KEY, JSON.stringify(detailsData));
         navigate("/b2b-review-order");
     };
 
     const handleBack = () => navigate("/b2b-product-form");
 
-    // A stock order has no vendorData at all, so gating the render on it would
-    // hang on "Loading..." forever — only the product data is required.
-    // PopupComponent renders even while gated — the "Missing Data" warning
-    // raised by the mount effect above fires exactly when this gate is active,
-    // so leaving it out made that warning invisible and the redirect look like
-    // an unexplained jump. Same reason as B2bReviewOrder's gate.
+    const askLeave = useLeaveB2b(showPopup);
+    const title = isStockOrder ? "Stock Order" : isGifting ? "Partner Gift" : "Order Details";
+
+    // PopupComponent renders even while data is missing: the "Missing Data"
+    // warning of the mount effect shows exactly then. A stock order has no
+    // vendorData at all, so only its product data is required.
     if (!productData || (!isStockOrder && !vendorData)) {
-        return (
-            <>
-                {PopupComponent}
-                <div className="b2b-od-loading">Loading...</div>
-            </>
-        );
+        return <div className="of of-b2b">{PopupComponent}<p className="of-loading" role="status">Loading the order</p></div>;
     }
 
     return (
-        <div className="screen4-bg">
+        <div className="of of-b2b">
             {PopupComponent}
+            <B2bTop title={title} step={2} stock={isStockOrder} onBack={handleBack} onLogo={askLeave} />
 
-            <header className="pf-header">
-                <img src={Logo} alt="logo" className="pf-header-logo" onClick={handleBack} />
-                <h1 className="pf-header-title">{isStockOrder ? "B2B Stock Order Details" : isGifting ? "B2B Partner Gifting" : "Order Details"}</h1>
-                {isStockOrder ? (
-                    <div className="b2b-vendor-badge">
-                        <span className="vendor-name">Internal Stock</span>
-                        <span className="vendor-code">{B2B_STOCK_DELIVERY.delivery_address}</span>
-                    </div>
-                ) : vendor && (
-                    <div className="b2b-vendor-badge">
-                        <span className="vendor-name">{vendor.store_brand_name}</span>
-                        <span className="vendor-code">{vendor.vendor_code}</span>
-                    </div>
-                )}
-            </header>
-
-            <div className="b2b-od-container">
-                {/* Order Summary */}
-                <div className="b2b-od-section">
-                    <h3>Order Summary</h3>
-                    {/* Stock orders have no vendor, PO, order type or markdown — the
-                        whole commercial half of this summary is meaningless for them. */}
-                    {isStockOrder ? (
-                        <div className="b2b-od-row3">
-                            <div className="b2b-od-field"><label>Order For:</label><span>Internal Stock</span></div>
-                            <div className="b2b-od-field"><label>Products:</label><span>{items.length} item(s), {totalQuantity} unit(s)</span></div>
+            <div className="of-body">
+                <div className="of-head"><ForWhom vendorData={vendorData} stock={isStockOrder} /></div>
+                <main className="of-main">
+                    <Section title="Delivery">
+                        <dl className="of-facts">
+                            <Fact label="Delivery address">{deliveryAddress === "N/A" ? "Not added for this partner" : deliveryAddress}</Fact>
+                            <Fact label="Mode of delivery">{isStockOrder ? B2B_STOCK_DELIVERY.mode_of_delivery : (productData.modeOfDelivery || "B2B Store")}</Fact>
+                        </dl>
+                        {!isStockOrder && keepsSaved && partnerAddress !== "N/A" && partnerAddress !== savedAddress.text && (
+                            <div className="of-note b2bf-address" role="status">
+                                <span><b>The partner's address is different now:</b> {partnerAddress}</span>
+                                <button type="button" className="of-btn" onClick={() => setSavedAddress(null)}>Use this address</button>
+                            </div>
+                        )}
+                        <div className="of-grid of-after-facts">
+                            {/* Stock orders only: a Production Head regardless of channel. Empty keeps it
+                                with the B2B head only. See utils/stockProductionHead.js. */}
+                            {isStockOrder && (
+                                <Field label="Production head" wide>
+                                    <SearchableSelect options={STOCK_HEAD_OPTIONS.map((h) => ({ value: h.designation, label: `${h.name} (${h.designation})` }))}
+                                        value={productionHead} onChange={setProductionHead} placeholder="Default (by channel)" />
+                                </Field>
+                            )}
+                            <Field label="Delivery notes" wide>
+                                <textarea className="of-input" rows={2} aria-label="Delivery notes" placeholder="Special delivery instructions, if any" value={orderNotes} onChange={(e) => setOrderNotes(e.target.value)} />
+                            </Field>
                         </div>
-                    ) : isGifting ? (
-                        <>
-                            <div className="b2b-od-row3">
-                                <div className="b2b-od-field"><label>Partner:</label><span>{vendor?.store_brand_name} ({vendor?.vendor_code})</span></div>
-                                <div className="b2b-od-field"><label>Order Type:</label><span className="b2b-od-badge badge-blue">Partner Gifting</span></div>
-                                <div className="b2b-od-field"><label>Merchandiser:</label><span>{vendorData?.merchandiser}</span></div>
-                            </div>
-                            <div className="b2b-od-row3">
-                                <div className="b2b-od-field"><label>Recipient:</label><span>{vendorData?.recipientName} · {vendorData?.recipientContact}</span></div>
-                                <div className="b2b-od-field"><label>Purpose:</label><span>{vendorData?.finalPurpose}</span></div>
-                                <div className="b2b-od-field"><label>Products:</label><span>{items.length} item(s), {totalQuantity} unit(s)</span></div>
-                            </div>
-                        </>
-                    ) : (
-                        <>
-                            <div className="b2b-od-row3">
-                                <div className="b2b-od-field"><label>Vendor:</label><span>{vendor?.store_brand_name} ({vendor?.vendor_code})</span></div>
-                                <div className="b2b-od-field"><label>PO Number:</label><span>{vendorData?.poNumber}</span></div>
-                                <div className="b2b-od-field"><label>Merchandiser:</label><span>{vendorData?.merchandiser}</span></div>
-                            </div>
-                            <div className="b2b-od-row3">
-                                <div className="b2b-od-field">
-                                    <label>Order Type:</label>
-                                    <span className={`b2b-od-badge ${orderType === "Consignment" ? "badge-purple" : "badge-blue"}`}>{orderType}</span>
-                                </div>
-                                <div className="b2b-od-field"><label>Products:</label><span>{items.length} item(s), {totalQuantity} unit(s)</span></div>
-                                <div className="b2b-od-field"><label>Markdown:</label><span>{discountPercent}%</span></div>
-                            </div>
-                        </>
-                    )}
-                </div>
+                    </Section>
 
-                {/* Products List */}
-                <div className="b2b-od-section">
-                    <h3>Products</h3>
-                    {items.map((item, idx) => (
-                        <div key={item._id || idx} className="b2b-od-product-item">
-                            <span className="b2b-od-product-num">{idx + 1}.</span>
-                            <div className="b2b-od-product-info">
-                                <span className="b2b-od-product-name">{item.product_name}</span>
-                                <span className="b2b-od-product-detail">
-                                    {item.top}{item.top_color?.name && ` (${item.top_color.name})`} / {item.bottom}{item.bottom_color?.name && ` (${item.bottom_color.name})`} | Size: {item.size} | Qty: {item.quantity}
-                                </span>
-                            </div>
-                            {!isStockOrder && <span className="b2b-od-product-price">₹{formatIndianNumber(lineTotalOf(item))}</span>}
-                        </div>
-                    ))}
-                </div>
-
-                {/* Delivery Details - READ ONLY */}
-                <div className="b2b-od-section">
-                    <h3>Delivery Details</h3>
-                    <div className="b2b-od-row3">
-                        <div className="b2b-od-field"><label>Delivery Address:</label><span>{deliveryAddress}</span></div>
-                        <div className="b2b-od-field"><label>Mode of Delivery:</label><span>{productData?.modeOfDelivery || "B2B Store"}</span></div>
-                    </div>
-                    {/* STOCK ONLY — assign a Production Head regardless of channel.
-                        Blank keeps the existing behaviour (this order stays with the
-                        B2B head only). Selecting the Offline head also surfaces it on
-                        the warehouse Production Head dashboard, without removing it
-                        from here. See utils/stockProductionHead.js. */}
-                    {isStockOrder && (
-                        <div className="b2b-od-row3" style={{ marginTop: 16 }}>
-                            <div className="b2b-od-field" style={{ flex: "1 1 100%" }}>
-                                <label>Production Head (Optional):</label>
-                                <select
-                                    className="input-line"
-                                    value={productionHead}
-                                    onChange={(e) => setProductionHead(e.target.value)}
-                                >
-                                    <option value="">Default (by channel)</option>
-                                    {STOCK_HEAD_OPTIONS.map((h) => (
-                                        <option key={h.designation} value={h.designation}>
-                                            {h.name} ({h.designation})
-                                        </option>
-                                    ))}
-                                </select>
-                            </div>
-                        </div>
+                    {!isStockOrder && (
+                        <Section title={isGifting ? "Gift" : "Order"}>
+                            <dl className="of-facts">
+                                <Fact label="Merchandiser">{vendorData.merchandiser}</Fact>
+                                {isGifting ? (
+                                    <>
+                                        <Fact label="Recipient">{vendorData.recipientName}</Fact>
+                                        <Fact label="Phone">{vendorData.recipientContact}</Fact>
+                                        <Fact label="Purpose">{vendorData.finalPurpose}</Fact>
+                                    </>
+                                ) : (
+                                    <>
+                                        <Fact label="PO number">{vendorData.poNumber}</Fact>
+                                        <Fact label="Order type">{orderType}</Fact>
+                                        <Fact label="Markdown">{`${discountPercent}%`}</Fact>
+                                    </>
+                                )}
+                            </dl>
+                        </Section>
                     )}
 
-                    <div className="b2b-od-row3" style={{ marginTop: 16 }}>
-                        <div className="b2b-od-field" style={{ flex: "1 1 100%" }}>
-                            <label>Additional Notes (Optional):</label>
-                            <input
-                                type="text"
-                                className="input-line"
-                                placeholder="Any special delivery instructions..."
-                                value={orderNotes}
-                                onChange={(e) => setOrderNotes(e.target.value)}
-                            />
-                        </div>
-                    </div>
-                </div>
+                    <Section title={`Products (${items.length})`}>
+                        <FlowItems items={items} showPrices={!isStockOrder} />
+                    </Section>
+                </main>
 
-                {/* Order Totals — a stock order has none (no charge, no vendor
-                    credit to draw against), so the whole block is omitted rather
-                    than rendered as a column of zeros. */}
-                {isGifting && (
-                <div className="b2b-od-section">
-                    <h3>Order Totals</h3>
-                    <div className="b2b-od-payment-rows">
-                        <div className="b2b-od-field-inline"><label>Gift value (for the record):</label><span>{"\u20B9"}{formatIndianNumber(Math.round(grandTotal))}</span></div>
-                        <div className="b2b-od-final-total-inline"><label>Order Total:</label><span>{"\u20B9"}0 · Partner Gifting</span></div>
-                    </div>
-                </div>
-                )}
-                {!isStockOrder && !isGifting && (
-                <div className="b2b-od-section">
-                    <h3>Order Totals</h3>
-                    <div className="b2b-od-payment-rows">
-                        <div className="b2b-od-field-inline"><label>Subtotal:</label><span>{"\u20B9"}{formatIndianNumber(Math.round(subtotal))}</span></div>
-                        <div className="b2b-od-field-inline"><label>GST (18%):</label><span>{"\u20B9"}{formatIndianNumber(Math.round(taxes))}</span></div>
-                        <div className="b2b-od-field-inline"><label>Gross Total:</label><span>{"\u20B9"}{formatIndianNumber(Math.round(grandTotal))}</span></div>
-                        {discountPercent > 0 && (
-                            <div className="b2b-od-field-inline"><label>Markdown ({discountPercent}%):</label><span style={{ color: "#4caf50" }}>- {"\u20B9"}{formatIndianNumber(Math.round(markdownAmount))}</span></div>
+                <aside className="of-side">
+                    <section className="of-card of-summary">
+                        <div className="of-card-head"><div><h2>Order summary</h2></div></div>
+                        <B2bTotals amounts={{ subtotal, taxes, grandTotal, pieces: totalQuantity }} vendorData={vendorData} stock={isStockOrder} gifting={isGifting} />
+                        {!isStockOrder && !isGifting && orderType === "Buyout" && <p className="of-balance">Partner's available credit: <b>{rupees(availableCredit)}</b></p>}
+                        {exceedsCredit && (
+                            <div className="of-note" role="status"><span><b>Over the credit limit.</b> This order takes the partner past the limit.</span></div>
                         )}
-                        {collectorDiscount > 0 && (
-                            <div className="b2b-od-field-inline"><label>Collector Code ({collectorDiscount}%):</label><span style={{ color: "#4caf50" }}>- {"\u20B9"}{formatIndianNumber(Math.round(collectorDiscountAmount))}</span></div>
-                        )}
-                        <div className="b2b-od-final-total-inline"><label>Final Total:</label><span>{"\u20B9"}{formatIndianNumber(Math.round(finalTotal))}</span></div>
-                        <div className="b2b-od-field-inline"><label>Available Credit:</label><span style={{ color: availableCredit <= 0 ? "#c62828" : "#2e7d32" }}>{"\u20B9"}{formatIndianNumber(availableCredit)}</span></div>
+                    </section>
+                    <div className="of-actions">
+                        <ActionsTotal grandTotal={grandTotal} vendorData={vendorData} stock={isStockOrder} gifting={isGifting} pieces={totalQuantity} />
+                        <button type="button" className="of-btn is-primary" onClick={handleContinue}>Review Order</button>
                     </div>
-                </div>
-                )}
-
-                {/* Credit Warning */}
-                {exceedsCredit && (
-                    <div className="b2b-od-warning">
-                        <span>{"⚠️"}</span>
-                        <div>
-                            <strong>Credit Limit Warning</strong>
-                            <p>This order will exceed the vendor's credit limit and will require approval.</p>
-                        </div>
-                    </div>
-                )}
-
-                {/* Footer Buttons */}
-                <div className="footer-btns">
-                    <button className="draftBtn" onClick={handleBack}>Back to Products</button>
-                    <button className="continueBtn" onClick={handleContinue}>Review Order</button>
-                </div>
+                </aside>
             </div>
-
-            <button className="back-btn" onClick={handleBack}>{"←"}</button>
         </div>
     );
 }

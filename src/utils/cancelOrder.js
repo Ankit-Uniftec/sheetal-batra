@@ -1,5 +1,6 @@
 import { supabase } from "../lib/supabaseClient";
 import { restoreOrderInventory } from "./restoreOrderInventory";
+import { CREDIT_COLUMNS, updatePartnerCredit } from "./partnerCredit";
 import { NOTIFICATION_TYPES, sendNotification } from "./notificationService";
 
 // ============================================================
@@ -17,9 +18,6 @@ import { NOTIFICATION_TYPES, sendNotification } from "./notificationService";
 // Everything after it is best-effort — a notification that doesn't send must
 // not make the caller think the cancellation failed, because it didn't.
 // ============================================================
-
-const orderAmount = (o) =>
-    Number(o?.net_total ?? o?.grand_total_after_discount ?? o?.grand_total ?? 0);
 
 // A cancel and a revoke are the same physical event — the garment is not going
 // to be delivered — so both must take the pieces off the floor. They differ
@@ -88,15 +86,14 @@ export async function cancelOrder(order, reason, opts = {}) {
     if (!wasCancelled && opts.restoreInventory !== false) await restoreOrderInventory(order);
 
     // 4. B2B Buyout credit — only an APPROVED buyout ever added to the vendor's
-    //    used credit, so only that combination reverses.
+    //    used credit, so only that combination reverses, and only the part not
+    //    yet paid: a payment already took its amount off.
     if (!wasCancelled && order.is_b2b && order.b2b_order_type === "Buyout"
         && order.vendor_id && order.approval_status === "approved") {
         try {
-            const { data: v } = await supabase
-                .from("vendors").select("current_credit_used").eq("id", order.vendor_id).single();
-            await supabase.from("vendors").update({
-                current_credit_used: Math.max(0, Number(v?.current_credit_used || 0) - orderAmount(order)),
-            }).eq("id", order.vendor_id);
+            const { data: now } = await supabase.from("orders").select(CREDIT_COLUMNS).eq("id", order.id).single();
+            const problem = await updatePartnerCredit(now || order, null);
+            if (problem) throw new Error(problem);
         } catch (creditErr) {
             console.error("cancelOrder: credit reversal failed (order still cancelled):", creditErr);
         }

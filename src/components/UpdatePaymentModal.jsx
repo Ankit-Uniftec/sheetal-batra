@@ -39,7 +39,8 @@ export default function UpdatePaymentModal({ order, onCancel, onConfirm, saving 
   // over-collection guard below reads this same figure and would not catch it.
   // Falls back to advance_payment for rows predating the total_paid backfill.
   const paidSoFar = Number(order?.total_paid ?? order?.advance_payment) || 0;
-  const balanceDue = Math.max(0, orderTotal - paidSoFar);
+  const returned = Number(order?.returned_amount) || 0; // B2B pieces that came back
+  const balanceDue = Math.max(0, orderTotal - paidSoFar - returned);
 
   const [paidAt, setPaidAt] = useState(todayISO());
   const [rows, setRows] = useState([{ id: 1, mode: "Cash", amount: "" }]);
@@ -98,7 +99,7 @@ export default function UpdatePaymentModal({ order, onCancel, onConfirm, saving 
     <div className="dpm-overlay" onClick={saving ? undefined : onCancel}>
       <div className="dpm-modal" onClick={(e) => e.stopPropagation()}>
         <h3 className="dpm-title">Update Payment</h3>
-        <p className="dpm-sub">Order {order?.order_no || ""} · {order?.delivery_name || ""}</p>
+        <p className="dpm-sub">{[`Order ${order?.order_no || ""}`, order?.delivery_name].filter(Boolean).join(" · ")}</p>
 
         <div className="dpm-summary">
           {mrp !== orderTotal && mrp > 0 && (
@@ -117,6 +118,12 @@ export default function UpdatePaymentModal({ order, onCancel, onConfirm, saving 
             <span>{paidSoFar > advancePaid ? "Paid So Far" : "Advance Paid"}</span>
             <span>₹{formatIndianNumber(paidSoFar)}</span>
           </div>
+          {returned > 0 && (
+            <div className="dpm-summary-row">
+              <span>Returned</span>
+              <span>{"\u2212"} ₹{formatIndianNumber(returned)}</span>
+            </div>
+          )}
           <div className="dpm-summary-row dpm-balance">
             <span>Balance Due</span>
             <span>₹{formatIndianNumber(balanceDue)}</span>

@@ -29,7 +29,9 @@ describe("canUpdateB2bPayment", () => {
 
 describe("b2bPaymentState", () => {
   it("reads received from total_paid and never shows a negative balance", () => {
-    expect(b2bPaymentState(b2b({ total_paid: 4000 }))).toEqual({ total: 10000, received: 4000, balance: 6000 });
+    expect(b2bPaymentState(b2b({ total_paid: 4000 }))).toEqual({ total: 10000, received: 4000, returned: 0, balance: 6000 });
+    expect(b2bPaymentState(b2b({ total_paid: 4000, returned_amount: 2500 })).balance).toBe(3500);
+    expect(canUpdateB2bPayment(b2b({ total_paid: 4000, returned_amount: 6000 }))).toBe(false);
     expect(b2bPaymentState(b2b({ total_paid: 12000 })).balance).toBe(0);
   });
   it("falls back to the advance on rows without total_paid", () => {

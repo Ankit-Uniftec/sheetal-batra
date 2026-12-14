@@ -140,7 +140,7 @@ export default function B2bExecutiveDashboard() {
   const initials = (name || "B2B").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join("");
   const store = storeByName(profile?.store_name)?.label || profile?.store_name || "";
   const toFix = orders.filter(isRejected).length;
-  const ctx = { orders, partners, period, name, openOrder, openOrders, openPartner, go, newOrder, edit, editing };
+  const ctx = { orders, partners, period, name, openOrder, openOrders, openPartner, go, newOrder, newGift, edit, editing };
 
   return (
     <>
@@ -152,7 +152,7 @@ export default function B2bExecutiveDashboard() {
           <button type="button" className="ceo-logo" onClick={() => go("dashboard")} aria-label="Home"><img src={Logo} alt="Sheetal Batra" /></button>
           <div className="sa-nav-cta">
             <button type="button" className="ceo-btn is-primary" onClick={newOrder}><Icon name="plus" />New Order</button>
-            <button type="button" className="ceo-btn" onClick={newGift}><Icon name="sale" />Partner Gift</button>
+            <button type="button" className="ceo-btn" onClick={newGift}><Icon name="gift" />Partner Gift</button>
           </div>
           {NAV.map((g) => (
             <div className="ceo-nav-group" key={g.group}>

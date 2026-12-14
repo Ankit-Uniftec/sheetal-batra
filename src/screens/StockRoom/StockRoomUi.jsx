@@ -28,6 +28,7 @@ const PATHS = {
   transfer: <path d="M4 7h13l-3.5-3.5M20 17H7l3.5 3.5" strokeLinecap="round" strokeLinejoin="round" />,
   movements: <><path d="M4 6h16M4 12h10M4 18h7" strokeLinecap="round" /><path d="m17 15 3 3-3 3" strokeLinecap="round" strokeLinejoin="round" /></>,
   plus: <path d="M12 5v14M5 12h14" strokeLinecap="round" />,
+  gift: <path d="M4 11h16v9H4zM3 7h18v4H3zM12 7v13M12 7S10.5 3 8 3.5 8 7 12 7zM12 7s1.5-4 4-3.5S16 7 12 7z" strokeLinecap="round" strokeLinejoin="round" />,
   receive: <><path d="M12 3v12m0 0 4-4m-4 4-4-4" strokeLinecap="round" strokeLinejoin="round" /><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" strokeLinecap="round" /></>,
   download: <><path d="M12 3v12m0 0 4-4m-4 4-4-4" strokeLinecap="round" strokeLinejoin="round" /><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" strokeLinecap="round" /></>,
   upload: <><path d="M12 15V3m0 0 4 4m-4-4-4 4" strokeLinecap="round" strokeLinejoin="round" /><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" strokeLinecap="round" /></>,

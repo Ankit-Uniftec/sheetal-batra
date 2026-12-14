@@ -1,6 +1,4 @@
-import {
-  isB2bDispatched, canPostDispatch, revokeBlock, validatePostDispatch, summarisePostDispatch, groupActionsByOrder, postDispatchLabel,
-} from "./postDispatch";
+import { isB2bDispatched, canPostDispatch, revokeBlock, validatePostDispatch, summarisePostDispatch, groupActionsByOrder, postDispatchLabel, returnValue, returnableLines, creditDropOf } from "./postDispatch";
 
 jest.mock("../lib/supabaseClient", () => ({ supabase: {} }));
 
@@ -49,7 +47,7 @@ test("the form needs a type and text; files are optional", () => {
   expect(validatePostDispatch({ actionType: "", note: "x" })).toMatch(/Choose/);
   expect(validatePostDispatch({ actionType: "refund", note: "x" })).toMatch(/Choose/);
   expect(validatePostDispatch({ actionType: "return", note: "   " })).toMatch(/QC failure/);
-  expect(validatePostDispatch({ actionType: "return", note: "Torn" })).toBeNull();
+  expect(validatePostDispatch({ actionType: "alteration", note: "Torn" })).toBeNull();
 });
 
 test("files must be JPEG or PDF, 5 MB each, 5 at most", () => {
@@ -91,4 +89,29 @@ test("an action whose order is not loaded still counts, with no value", () => {
 test("helpers", () => {
   expect(groupActionsByOrder([{ order_id: "a" }, { order_id: "a" }, { order_id: "b" }]).a).toHaveLength(2);
   expect(postDispatchLabel("alteration")).toBe("Alteration");
+});
+
+describe("returned pieces", () => {
+  const order = {
+    id: "o", vendor_id: "v", b2b_order_type: "Buyout", approval_status: "approved", grand_total: 1000, grand_total_after_discount: 700, total_paid: 0,
+    items: [{ product_name: "A", quantity: 3, price: 200 }, { product_name: "B", quantity: 1, price: 400 }],
+  };
+  const ret = (returned_items, returned_amount) => ({ action_type: "return", returned_items, returned_amount });
+  it("values them at what the partner pays", () => {
+    expect(returnValue(order, [{ index: 0, quantity: 1 }])).toBe(140);
+    expect(returnValue(order, [{ index: 0, quantity: 3 }, { index: 1, quantity: 1 }])).toBe(700);
+    expect(returnValue(order, [{ index: 0, quantity: 2 }, { index: 1, quantity: 1 }], [ret([{ index: 0, quantity: 1 }], 141)])).toBe(559);
+  });
+  it("knows what can still come back", () => {
+    expect(returnableLines(order, [ret([{ index: 0, quantity: 2 }], 280)]).map((l) => l.left)).toEqual([1, 1]);
+  });
+  it("lowers the credit only by what still counts in it", () => {
+    expect(creditDropOf(order, 140)).toBe(140);
+    expect(creditDropOf({ ...order, total_paid: 600 }, 140)).toBe(100);
+    expect(creditDropOf({ ...order, b2b_order_type: "Consignment" }, 140)).toBe(0);
+  });
+  it("a return needs its pieces", () => {
+    expect(validatePostDispatch({ actionType: "return", note: "x", files: [], returned: [{ quantity: 0 }] })).toMatch(/pieces/);
+    expect(validatePostDispatch({ actionType: "return", note: "x", files: [], returned: [{ quantity: 1 }] })).toBeNull();
+  });
 });

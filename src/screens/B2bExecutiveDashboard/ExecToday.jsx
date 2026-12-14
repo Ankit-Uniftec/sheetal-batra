@@ -57,7 +57,10 @@ export default function ExecToday({ ctx, openPeriod }) {
           <h1>{hello()}{name ? `, ${name.split(" ")[0]}` : ""}</h1>
           <p>{new Date().toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long" })}</p>
         </div>
-        <button type="button" className="ceo-btn is-primary sa-hello-new" onClick={ctx.newOrder}><Icon name="plus" />New Order</button>
+        <div className="b2b-hello-btns">
+          <button type="button" className="ceo-btn sa-hello-new" onClick={ctx.newGift}><Icon name="gift" />Partner Gift</button>
+          <button type="button" className="ceo-btn is-primary sa-hello-new" onClick={ctx.newOrder}><Icon name="plus" />New Order</button>
+        </div>
       </div>
 
       <div className="ceo-tiles sa-tiles">

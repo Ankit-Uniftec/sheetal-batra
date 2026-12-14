@@ -410,7 +410,7 @@ export function B2bPage({ ctx }) {
         <Tile icon="orders" label="B2B Orders" value={num(stats.current.length)} note={ctx.periodName} onClick={() => openOrders({ title: "B2B Orders", sub: ctx.periodName, orders: stats.current, b2b: true })} />
         <Tile icon="trend" label="B2B Contribution" value={`${stats.contribution.toFixed(1)}%`} note={`${shortInr(stats.revenue)} of ${shortInr(stats.allRevenue)} all-channel revenue`} onClick={() => openOrders({ title: "B2B Contribution", sub: `${fullInr(stats.revenue)} of ${fullInr(stats.allRevenue)} revenue from every channel, ${ctx.periodName}`, orders: stats.current, b2b: true })} />
         <Tile icon="receive" label="Amount Received" value={shortInr(stats.received)} title={fullInr(stats.received)} note="Recorded against these orders" onClick={() => openOrders({ title: "Amount Received", sub: `B2B orders with money recorded against them, ${ctx.periodName}`, orders: stats.current.filter((o) => b2bPaymentState(o).received > 0), b2b: true })} />
-        <Tile icon="alert" tone="warn" label="Balance Due" info="Money B2B partners still owe on these orders: order value minus amount received. Consignment orders become payable only once the partner sells the piece." value={shortInr(stats.balance)} title={fullInr(stats.balance)} note={stats.consignmentBalance > 0 ? `Includes ${shortInr(stats.consignmentBalance)} on consignment, owed only once sold` : `${num(owing.length)} partners owe money`} onClick={() => openOrders({ title: "B2B Balance Due", sub: `Order value minus amount received, ${ctx.periodName}`, orders: stats.current.filter((o) => b2bPaymentState(o).balance > 0), b2b: true })} />
+        <Tile icon="alert" tone="warn" label="Balance Due" info="Money B2B partners still owe on these orders: order value minus amount received and the value of returned pieces. Consignment orders become payable only once the partner sells the piece." value={shortInr(stats.balance)} title={fullInr(stats.balance)} note={stats.consignmentBalance > 0 ? `Includes ${shortInr(stats.consignmentBalance)} on consignment, owed only once sold` : `${num(owing.length)} partners owe money`} onClick={() => openOrders({ title: "B2B Balance Due", sub: `Order value minus amount received, ${ctx.periodName}`, orders: stats.current.filter((o) => b2bPaymentState(o).balance > 0), b2b: true })} />
       </div>
       <Insight>
         Amount Received is the money recorded against each B2B order. It goes up when you or a B2B merchandiser use <b>Update Payment</b> on an approved order: open a partner below, then the order.
@@ -1294,7 +1294,7 @@ export function OrdersList({ ctx, orders, b2b, title }) {
         onRow={ctx.openOrder}
         columns={[
           { key: "order", label: "Order", render: (o) => <OrderCell o={o} ctx={ctx} /> },
-          { key: "value", label: b2b ? "Balance" : "Value", info: b2b ? "Money still owed: order value minus amount received." : undefined, right: true, render: (o) => fullInr(b2b ? b2bPaymentState(o).balance : totalOf(o)) },
+          { key: "value", label: b2b ? "Balance" : "Value", info: b2b ? "Money still owed: order value minus amount received and the value of returned pieces." : undefined, right: true, render: (o) => fullInr(b2b ? b2bPaymentState(o).balance : totalOf(o)) },
           ...(b2b ? [{
             key: "pay", label: "", right: true,
             render: (o) => (canUpdateB2bPayment(o)

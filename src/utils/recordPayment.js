@@ -1,6 +1,7 @@
 import { supabase } from "../lib/supabaseClient";
 import { uploadPaymentProof } from "./paymentProofs";
 import formatIndianNumber from "./formatIndianNumber";
+import { updatePartnerCredit } from "./partnerCredit";
 
 // ============================================================
 // The standalone "Update Payment" — record money collected against an order's
@@ -42,14 +43,19 @@ export function canUpdateB2bPayment(order) {
     if ((order.b2b_order_type || "").toLowerCase() === "partner gifting") return false;
     const orderTotal = Number(order.net_total ?? order.grand_total_after_discount ?? order.grand_total ?? 0);
     const paidSoFar = Number(order.total_paid ?? order.advance_payment) || 0;
-    return orderTotal - paidSoFar > 0;
+    return orderTotal - paidSoFar - (Number(order.returned_amount) || 0) > 0;
 }
 
-/** What a B2B order has received and still owes, from the same columns the modal reads. */
+/**
+ * What a B2B order has received and still owes, from the same columns the modal
+ * reads. Returned pieces (`returned_amount`, see partnerCredit addReturned) are
+ * not owed any more.
+ */
 export function b2bPaymentState(order) {
     const total = Number(order?.net_total ?? order?.grand_total_after_discount ?? order?.grand_total ?? 0);
     const received = Number(order?.total_paid ?? order?.advance_payment) || 0;
-    return { total, received, balance: Math.max(0, total - received) };
+    const returned = Number(order?.returned_amount) || 0;
+    return { total, received, returned, balance: Math.max(0, total - received - returned) };
 }
 
 /**
@@ -97,7 +103,14 @@ export async function recordPayment(order, { paidAt, rows }, recordedBy) {
     const { proofsSaved, proofFailures } = await uploadRowProofs(order, rows || [], inserted || [], recordedBy);
 
     const { data: fresh } = await supabase.from("orders").select("*").eq("id", order.id).single();
-    return { collected, fresh: fresh || null, proofsSaved, proofFailures };
+    // A B2B partner's credit used goes down by what they paid, whichever screen
+    // recorded it. Worked out from the order as it is now, not from an old copy.
+    let creditWarning = "";
+    if (order.is_b2b) {
+        const after = fresh || { ...order, total_paid: (Number(order.total_paid ?? order.advance_payment) || 0) + collected };
+        creditWarning = await updatePartnerCredit({ ...after, total_paid: (Number(after.total_paid) || 0) - collected }, after);
+    }
+    return { collected, fresh: fresh || null, proofsSaved, proofFailures, creditWarning, returned: Number(order.returned_amount) || 0 };
 }
 
 /**
@@ -145,9 +158,9 @@ async function uploadRowProofs(order, rows, inserted, uploadedBy) {
  * @param {{collected:number, fresh:object|null, proofsSaved?:number, proofFailures?:string[]}} result
  * @returns {{type:string, title:string, message:string}}
  */
-export function paymentRecordedPopup({ collected, fresh, proofsSaved = 0, proofFailures = [] }) {
-    const newRemaining = Number(fresh?.remaining_payment) || 0;
-    // Quote the balance the DB computed, not one guessed here.
+export function paymentRecordedPopup({ collected, fresh, proofsSaved = 0, proofFailures = [], creditWarning = "", returned = 0 }) {
+    // Quote the balance the DB computed, not one guessed here; it does not know what a partner returned.
+    const newRemaining = Math.max(0, (Number(fresh?.remaining_payment) || 0) - returned);
     let message = newRemaining > 0
         ? `₹${formatIndianNumber(collected)} recorded. Balance now ₹${formatIndianNumber(newRemaining)}.`
         : `₹${formatIndianNumber(collected)} recorded. Order is now fully paid.`;
@@ -156,5 +169,6 @@ export function paymentRecordedPopup({ collected, fresh, proofsSaved = 0, proofF
         message += ` These proofs could not be uploaded: ${proofFailures.join(", ")}. Add them from the order details page.`;
         return { type: "warning", title: "Payment Recorded — proof not saved", message };
     }
+    if (creditWarning) return { type: "warning", title: "Payment Recorded, Credit Not Updated", message: `${message} ${creditWarning}` };
     return { type: "success", title: "Payment Recorded", message };
 }

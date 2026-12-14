@@ -6,6 +6,7 @@ import { isB2bStockOrderRow, isPartnerGiftingRow } from "../../utils/b2bStockOrd
 import { canSeeClientIdentity, canSeeOrderMoney } from "../../utils/productionPrivacy";
 import { cleanMerchandiserName } from "../../utils/merchandiserName";
 import { canUpdateB2bPayment, b2bPaymentState } from "../../utils/recordPayment";
+import { addReturned, fetchReturned } from "../../utils/partnerCredit";
 import { extrasQty } from "../../utils/orderLine";
 import { getItemCategory } from "../../utils/itemCategory";
 import { Drawer, Icon, Thumb } from "../CeoDashboard/CeoUi";
@@ -17,7 +18,6 @@ import { colourHex, colourName, dueNote, fmtDate, orderAmount, plural } from "..
 import { StatePill, dateFor } from "./B2bBits";
 import { EDIT_HOURS, approvalOf, awaitsApproval, canEditB2b, editHoursLeft, hasPrice, isRejected, typeOf } from "./b2bModel";
 import { openB2bEdit } from "./b2bEdit";
-import { withRejectionReasons } from "./useB2bOrders";
 
 // ============================================================
 // One B2B order, the same in the dashboard's side panel and on its own page:
@@ -49,7 +49,7 @@ export function useB2bOrder(id, enabled = true) {
         partner = v.data || null;
         contacts = c.data || [];
       }
-      const [full] = await withRejectionReasons([order]);
+      const [full] = addReturned([order], await fetchReturned(order.id));
       if (!off) setState({ loading: false, order: full, partner, contacts });
     })();
     return () => { off = true; };
@@ -171,6 +171,7 @@ export default function B2bOrderBody({ order: o, partner, contacts, role, showPo
                 {o.discount_percent > 0 && <Row label={`Collector code${o.discount_code ? ` ${o.discount_code}` : ""} (${o.discount_percent}%)`}>− {inr(o.discount_amount)}</Row>}
                 <Row label="Order value">{inr(orderAmount(o))}</Row>
                 {(pay.received > 0 || owes) && <Row label="Received">{inr(pay.received)}</Row>}
+                {pay.returned > 0 && <Row label="Returned">− {inr(pay.returned)}</Row>}
                 {owes && <Row label="Balance" due>{inr(pay.balance)}</Row>}
               </div>
             </>

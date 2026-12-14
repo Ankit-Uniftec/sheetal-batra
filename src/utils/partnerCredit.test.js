@@ -20,3 +20,8 @@ test("a change of partner or type moves it", () => {
   expect(creditChanges(order(), order({ vendor_id: "b" }))).toEqual([{ vendorId: "a", delta: -700 }, { vendorId: "b", delta: 700 }]);
   expect(creditChanges(order(), order({ b2b_order_type: "Consignment" }))).toEqual([{ vendorId: "a", delta: -700 }]);
 });
+test("a payment takes its amount off, and cancelling takes off only the rest", () => {
+  expect(creditChanges(order(), order({ total_paid: 300 }))).toEqual([{ vendorId: "a", delta: -300 }]);
+  expect(creditChanges(order({ total_paid: 300 }), null)).toEqual([{ vendorId: "a", delta: -400 }]);
+  expect(creditCounted(order({ total_paid: 900 }))).toBe(0);
+});

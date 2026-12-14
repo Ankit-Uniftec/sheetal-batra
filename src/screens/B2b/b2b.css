@@ -49,3 +49,7 @@
   .ceo.b2b .b2b-fix > div { flex-basis: 100%; }
   .ceo.b2b .b2b-top-title { display: none; }
 }
+
+/* dashboard: the two ways to start an order */
+.ceo.b2b .b2b-hello-btns { display: flex; gap: 10px; }
+@media (max-width: 560px) { .ceo.b2b .b2b-hello-btns > * { flex: 1; } }

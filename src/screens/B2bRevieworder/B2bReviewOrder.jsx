@@ -1,47 +1,26 @@
 import React, { useState, useEffect } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { supabase } from "../../lib/supabaseClient";
-import "../Screen4.css";
-import "./B2bReviewOrder.css";
-import Logo from "../../images/logo.png";
-import formatIndianNumber from "../../utils/formatIndianNumber";
-import formatDate from "../../utils/formatDate";
+import LogoLoader from "../../components/LogoLoader";
 import { usePopup } from "../../components/Popup";
 import { checkB2bRole } from "../../utils/b2bRoleGuard";
 import { NOTIFICATION_TYPES, sendNotification } from "../../utils/notificationService";
 import { isB2bStockOrder, clearB2bStockOrder, B2B_STOCK_DELIVERY, isB2bGifting, B2B_GIFTING_FLAG, PARTNER_GIFTING_TYPE, partnerGiftingNote } from "../../utils/b2bStockOrder";
 import { isValidStockHeadDesignation } from "../../utils/stockProductionHead";
 import { b2bPricing } from "../../utils/b2bPricing";
-import { CREDIT_COLUMNS, creditCounted, updatePartnerCredit } from "../../utils/partnerCredit";
-import { lineTotalOf, extrasQty } from "../../utils/orderLine";
+import { logB2bApproval } from "../../utils/b2bApprovalLog";
+import { CREDIT_COLUMNS, paidOn, creditCounted, updatePartnerCredit } from "../../utils/partnerCredit";
 import { cleanMerchandiserName } from "../../utils/merchandiserName";
 import { fetchLinePieces } from "../../utils/breakdownChangeApi";
 import { planPieceSync, planToRpcArgs } from "../../utils/orderPieceEdit";
+import { canEditB2b } from "../B2b/b2bModel";
+import { Section, Field, Fact } from "../OrderForm/OrderFormUi";
+import { PreviewItems } from "../OrderForm/OrderPreview";
+import { ActionsTotal, B2bTop, B2bTotals, ForWhom, useLeaveB2b } from "../B2b/B2bFormBits";
 
 const VENDOR_SESSION_KEY = "b2bVendorData";
 const PRODUCT_SESSION_KEY = "b2bProductFormData";
 const DETAILS_SESSION_KEY = "b2bOrderDetailsData";
-
-function ColorDotDisplay({ colorObject }) {
-    if (!colorObject) return null;
-    let displayColorName = "";
-    let displayColorHex = "#000000";
-    if (typeof colorObject === "string") {
-        // A bare name with no hex (dupatta_colors stores names only): show the
-        // name, no swatch. Painting it grey invented a colour that isn't real.
-        displayColorName = colorObject;
-        displayColorHex = colorObject.startsWith("#") ? colorObject : "";
-    } else if (typeof colorObject === "object" && colorObject !== null) {
-        displayColorName = colorObject.name || "";
-        displayColorHex = colorObject.hex || "";
-    }
-    return (
-        <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-            {displayColorHex && <div style={{ background: displayColorHex, height: "14px", width: "28px", borderRadius: "8px", border: "1px solid #ccc" }} />}
-            <span>{displayColorName}</span>
-        </div>
-    );
-}
 
 export default function B2bReviewOrder() {
     const navigate = useNavigate();
@@ -174,7 +153,6 @@ export default function B2bReviewOrder() {
     const collectorDiscount = vendorData?.collectorDiscount || 0;
     const collectorCode = vendorData?.collectorCode || "";
     const remarks = vendorData?.remarks || "";
-    const availableCredit = vendorData?.availableCredit || 0;
 
     const deliveryAddress = detailsData?.deliveryAddress || "";
     const orderNotes = detailsData?.orderNotes || "";
@@ -184,7 +162,7 @@ export default function B2bReviewOrder() {
         b2bPricing(grandTotal, discountPercent, collectorDiscount);
 
     const alreadyCounted = savedOrder?.vendor_id === vendor?.id ? creditCounted(savedOrder) : 0;
-    const projectedCredit = (vendor?.current_credit_used || 0) - alreadyCounted + (orderType === "Buyout" ? finalTotal : 0);
+    const projectedCredit = (vendor?.current_credit_used || 0) - alreadyCounted + (orderType === "Buyout" ? Math.max(0, finalTotal - paidOn(savedOrder)) : 0);
     const creditLimit = vendor?.credit_limit || 0;
     // Stock orders draw against no vendor credit — see the same guard in
     // B2bOrderDetails.jsx. Without it, creditLimit 0 (no vendor) would flag them.
@@ -340,8 +318,13 @@ export default function B2bReviewOrder() {
 
                 // Read before the update: the credit it counted until now.
                 const { data: orderBefore, error: beforeError } = await supabase
-                    .from("orders").select(CREDIT_COLUMNS).eq("id", editingOrderId).single();
+                    .from("orders").select("*").eq("id", editingOrderId).single();
                 if (beforeError) throw beforeError;
+                // Approved, cancelled or sent while it was being edited? The time limit is not
+                // checked again: it was open when the edit began.
+                if (!canEditB2b(orderBefore, isMerchandiser ? "merchandiser" : "executive", 0)) {
+                    throw new Error("This order was approved, cancelled or sent while you were editing it, so these changes were not saved. Open the order again to see where it stands.");
+                }
 
                 const { data: updatedOrder, error: updateError } = await supabase
                     .from("orders")
@@ -385,16 +368,7 @@ export default function B2bReviewOrder() {
                     console.warn("B2B barcode generation skipped:", compErr.message);
                 }
 
-                // Update approval record if executive re-submits
-                if (!autoApprove) {
-                    await supabase.from("b2b_approvals").upsert([{
-                        order_id: editingOrderId,
-                        status: "pending",
-                        submitted_by: user?.email || "unknown",
-                        submitted_at: new Date().toISOString(),
-                    }], { onConflict: "order_id" }).then(({ error }) => {
-                    });
-                }
+                if (!autoApprove) await logB2bApproval(editingOrderId, "resubmitted", user?.email);
             } else {
                 // ===== NEW ORDER: INSERT =====
                 // salespersonStore is guaranteed non-empty by the guard at handleSubmit entry.
@@ -481,16 +455,7 @@ export default function B2bReviewOrder() {
 
                 resultOrderNo = finalOrderNo;
 
-                if (!autoApprove) {
-                    const { error: approvalError } = await supabase
-                        .from("b2b_approvals")
-                        .insert([{
-                            order_id: insertedOrderData.id,
-                            status: "pending",
-                            submitted_by: user?.email || "unknown",
-                            submitted_at: new Date().toISOString(),
-                        }]);
-                }
+                if (!autoApprove) await logB2bApproval(insertedOrderData.id, "submitted", user?.email);
             }
 
             // Send notification for approval awaited (non-merchandiser orders).
@@ -514,13 +479,13 @@ export default function B2bReviewOrder() {
             const dashboardPath = isMerchandiser ? "/b2b-merchandiser-dashboard" : userRole?.toLowerCase().includes("production") ? "/b2b-production-dashboard" : "/b2b-executive-dashboard";
 
             showPopup({
-                title: isEdit ? "Order Updated!" : isStockOrder ? "Stock Order Created!" : isGifting ? "Partner Gifting Order Submitted!" : "Order Submitted!",
+                title: isEdit ? "Order Updated!" : isStockOrder ? "Stock Order Created!" : isGifting ? (autoApprove ? "Partner Gift Created!" : "Partner Gift Submitted!") : autoApprove ? "Order Created!" : "Order Submitted!",
                 message: (isEdit
                     ? `Order #${resultOrderNo} has been updated${autoApprove ? "." : " and resubmitted for approval."}${pieceWarning}`
                     : isStockOrder
                         ? `Stock order #${resultOrderNo} has been created.`
                         : autoApprove
-                            ? `Order #${resultOrderNo} has been created and auto-approved.`
+                            ? `Order #${resultOrderNo} has been created. No approval is needed.`
                             : `Order #${resultOrderNo} has been submitted for approval.`) + (creditWarning ? ` But ${creditWarning.charAt(0).toLowerCase()}${creditWarning.slice(1)}` : ""),
                 type: creditWarning ? "warning" : "success",
                 onConfirm: () => {
@@ -542,7 +507,7 @@ export default function B2bReviewOrder() {
             });
         } catch (err) {
             console.error("Order submission error:", err);
-            showPopup({ title: "Submission Failed", message: err.message || "Failed to submit order.", type: "error" });
+            showPopup({ title: "Order Not Saved", message: err.message || "Failed to submit order.", type: "error" });
         } finally {
             setIsSubmitting(false);
         }
@@ -550,310 +515,120 @@ export default function B2bReviewOrder() {
 
     const handleBack = () => navigate("/b2b-order-details");
 
-    // A stock order has no vendorData at all, so gating the render on it would
-    // hang on "Loading..." forever.
-    //
-    // PopupComponent renders even while gated: this screen's success and error
-    // dialogs are what tell the user an order was placed and what navigates
-    // away afterwards. Returning without it once meant a submit that had
-    // already written the order could strand the user on "Loading..." with no
-    // dialog and no way forward.
+    const askLeave = useLeaveB2b(showPopup);
+    const approvesItself = isStockOrder || !!userRole?.toLowerCase().includes("merchandiser");
+
+    // PopupComponent renders even while data is missing: the success and error
+    // messages are what tell the user an order was placed, and what navigates
+    // away afterwards. A stock order has no vendorData at all.
     if (!productData || !detailsData || (!isStockOrder && !vendorData)) {
-        return (
-            <>
-                {PopupComponent}
-                <div className="b2b-ro-loading">Loading...</div>
-            </>
-        );
+        return <div className="of of-b2b">{PopupComponent}<p className="of-loading" role="status">Loading the order</p></div>;
     }
 
+    const contact = vendorData?.primaryContact;
+    const submitText = isSubmitting ? "Saving the order"
+        : isStockOrder ? "Create Stock Order"
+            : editingOrderId ? (approvesItself ? "Update Order" : "Resubmit for Approval")
+                : approvesItself ? "Create Order" : "Submit for Approval";
+
     return (
-        <div className="screen4-bg">
+        <div className="of of-b2b">
             {PopupComponent}
-
             {isSubmitting && (
-                <div className="b2b-ro-loader">
-                    <img src={Logo} alt="Loading" className="b2b-ro-loader-logo" />
-                    <p>Submitting order...</p>
-                </div>
+                <div className="of-veil is-centre"><div className="of-busy" role="status"><LogoLoader /><p>Saving the order</p></div></div>
             )}
+            <B2bTop title={isStockOrder ? "Review Stock Order" : isGifting ? "Review Gift" : "Review Order"} step={3} stock={isStockOrder}
+                onBack={isSubmitting ? undefined : handleBack} onLogo={isSubmitting ? undefined : askLeave} />
 
-            <header className="pf-header">
-                <img src={Logo} alt="logo" className="pf-header-logo" onClick={handleBack} />
-                <h1 className="pf-header-title">{isStockOrder ? "Review Stock Order" : isGifting ? "Review Partner Gifting" : "Review Order"}</h1>
-                {isStockOrder ? (
-                    <div className="b2b-vendor-badge">
-                        <span className="vendor-name">Internal Stock</span>
-                        <span className="vendor-code">{B2B_STOCK_DELIVERY.delivery_address}</span>
-                    </div>
-                ) : vendor && (
-                    <div className="b2b-vendor-badge">
-                        <span className="vendor-name">{vendor.store_brand_name}</span>
-                        <span className="vendor-code">{vendor.vendor_code}</span>
-                    </div>
-                )}
-            </header>
-
-            <div className="b2b-ro-container">
-                {/* Editing Banner */}
-                {editingOrderId && (
-                    <div style={{ background: "#fff8e1", border: "1px solid #ffe082", borderRadius: 8, padding: "10px 16px", marginBottom: 16, textAlign: "center", fontSize: 14, color: "#f57f17", fontWeight: 500 }}>
-                        {"\u270E"} Editing existing order {!userRole?.toLowerCase().includes("merchandiser") ? "\u2014 will be resubmitted for approval" : ""}
-                    </div>
-                )}
-
-                {pieceSync?.blocked.length > 0 && (
-                    <div style={{ background: "#ffebee", border: "1px solid #ef9a9a", borderRadius: 8, padding: "10px 14px", marginBottom: 16, fontSize: 13 }}>
-                        This edit can't be saved: {pieceSync.blocked.map((b) => `${b.barcode} ${b.why}`).join(". ")}.
-                    </div>
-                )}
-                {piecesLeaving && (
-                    <div style={{ background: "#fff8e1", border: "1px solid #ffe082", borderRadius: 8, padding: "10px 14px", marginBottom: 16, fontSize: 13 }}>
-                        {pieceSync.remove.length > 0 && <div>Removes: {pieceSync.remove.map((c) => c.barcode).join(", ")}</div>}
-                        {pieceSync.relabel.length > 0 && <div>Renames: {pieceSync.relabel.map((r) => r.label).join(", ")}</div>}
-                        <label style={{ display: "block", marginTop: 8, fontWeight: 600 }}>Reason for this change *</label>
-                        <input type="text" className="input-line" value={pieceReason} onChange={(e) => setPieceReason(e.target.value)} placeholder="Why are these pieces changing?" />
-                    </div>
-                )}
-
-                {/* Vendor Details — omitted for stock orders: there is no vendor,
-                    and a section of "N/A" rows only invites the question. */}
-                {!isStockOrder && (
-                <div className="b2b-ro-section">
-                    <h3>{isGifting ? "Partner Details" : "Vendor Details"}</h3>
-                    <div className="b2b-ro-row3">
-                        <div className="b2b-ro-field"><label>Vendor:</label><span>{vendor?.store_brand_name}</span></div>
-                        <div className="b2b-ro-field"><label>Vendor Code:</label><span>{vendor?.vendor_code}</span></div>
-                        <div className="b2b-ro-field"><label>Location:</label><span>{vendor?.location || "N/A"}</span></div>
-                    </div>
-                    <div className="b2b-ro-row3">
-                        <div className="b2b-ro-field"><label>GST Number:</label><span>{vendor?.gst_number || "N/A"}</span></div>
-                        <div className="b2b-ro-field"><label>Payment Terms:</label><span>{vendor?.payment_terms || "N/A"}</span></div>
-                    </div>
-                </div>
-                )}
-
-                {/* Order Information */}
-                <div className="b2b-ro-section">
-                    <h3>Order Information</h3>
-                    {isStockOrder ? (
-                        <div className="b2b-ro-row3">
-                            <div className="b2b-ro-field"><label>Order For:</label><span>Internal Stock</span></div>
-                            <div className="b2b-ro-field"><label>Raised By:</label><span>{salespersonName || user?.email}</span></div>
-                            <div className="b2b-ro-field"><label>Mode of Delivery:</label><span>{B2B_STOCK_DELIVERY.mode_of_delivery}</span></div>
-                        </div>
-                    ) : isGifting ? (
-                    <>
-                    <div className="b2b-ro-row3">
-                        <div className="b2b-ro-field"><label>Order Type:</label><span className="b2b-ro-badge badge-blue">Partner Gifting</span></div>
-                        <div className="b2b-ro-field"><label>Merchandiser:</label><span>{merchandiser}</span></div>
-                        <div className="b2b-ro-field"><label>Mode of Delivery:</label><span>{productData?.modeOfDelivery || "B2B Store"}</span></div>
-                    </div>
-                    <div className="b2b-ro-row3">
-                        <div className="b2b-ro-field"><label>Recipient:</label><span>{vendorData?.recipientName}</span></div>
-                        <div className="b2b-ro-field"><label>Contact:</label><span>{vendorData?.recipientContact}{vendorData?.recipientEmail ? ` · ${vendorData.recipientEmail}` : ""}</span></div>
-                        <div className="b2b-ro-field"><label>Purpose:</label><span>{vendorData?.finalPurpose}{vendorData?.pocName ? ` · POC: ${vendorData.pocName}` : ""}</span></div>
-                    </div>
-                    </>
-                    ) : (
-                    <>
-                    <div className="b2b-ro-row3">
-                        <div className="b2b-ro-field"><label>PO Number:</label><span>{poNumber}</span></div>
-                        <div className="b2b-ro-field">
-                            <label>Order Type:</label>
-                            <span className={`b2b-ro-badge ${orderType === "Consignment" ? "badge-purple" : "badge-blue"}`}>{orderType}</span>
-                        </div>
-                        <div className="b2b-ro-field"><label>Merchandiser:</label><span>{merchandiser}</span></div>
-                    </div>
-                    <div className="b2b-ro-row3">
-                        <div className="b2b-ro-field"><label>Markdown:</label><span>{discountPercent}%</span></div>
-                        {collectorDiscount > 0 && (
-                            <div className="b2b-ro-field"><label>Collector Code:</label><span>{collectorCode} ({collectorDiscount}%)</span></div>
-                        )}
-                        <div className="b2b-ro-field"><label>Mode of Delivery:</label><span>{productData?.modeOfDelivery || "B2B Store"}</span></div>
-                    </div>
-                    </>
+            <div className="of-body">
+                <div className="of-head">
+                    <ForWhom vendorData={vendorData} stock={isStockOrder} />
+                    {editingOrderId && (
+                        <div className="of-note"><span><b>Editing {savedOrder?.order_no || "a saved order"}.</b> {approvesItself ? "Your changes are approved straight away." : "It goes back for approval when you save."}</span></div>
                     )}
-                    {deliveryAddress && (
-                        <div className="b2b-ro-field b2b-ro-field-wide" style={{ marginTop: 12 }}>
-                            <label>Delivery Address:</label>
-                            <span>{deliveryAddress}</span>
-                        </div>
-                    )}
-                    {!isStockOrder && vendorData?.primaryContact && (
-                        <div className="b2b-ro-field b2b-ro-field-wide" style={{ marginTop: 8 }}>
-                            <label>Vendor Contact:</label>
-                            <span>
-                                {vendorData.primaryContact.contact_name || ""}
-                                {vendorData.primaryContact.contact_phone && ` \u2022 ${vendorData.primaryContact.contact_phone}`}
-                                {vendorData.primaryContact.contact_email && ` \u2022 ${vendorData.primaryContact.contact_email}`}
-                            </span>
-                        </div>
+                    {pieceSync?.blocked.length > 0 && (
+                        <div className="of-note is-problem" role="alert"><span><b>This edit can't be saved.</b> {pieceSync.blocked.map((b) => `${b.barcode} ${b.why}`).join(". ")}.</span></div>
                     )}
                 </div>
-
-                {/* Product Details */}
-                <div className="b2b-ro-section">
-                    <h3>Product Details ({items.length} items, {totalQuantity} units)</h3>
-                    {items.map((item, i) => (
-                        <div key={item._id || i} className="b2b-ro-product-box">
-                            {item.image_url && <img src={item.image_url} className="b2b-ro-prod-img" alt="" />}
-                            <div className="b2b-ro-product-fields">
-                                <div className="b2b-ro-field b2b-ro-field-wide">
-                                    <label>Product Name:</label>
-                                    <span>{item.product_name}</span>
-                                </div>
-                                <div className="b2b-ro-product-grid">
-                                    <div className="b2b-ro-field">
-                                        <label>Top:</label>
-                                        <div style={{ display: "flex", alignItems: "center", gap: "5px" }}>
-                                            <span>{item.top || "—"}</span>
-                                            {item.top_color && <ColorDotDisplay colorObject={item.top_color} />}
-                                        </div>
-                                    </div>
-                                    <div className="b2b-ro-field">
-                                        <label>Bottom:</label>
-                                        <div style={{ display: "flex", alignItems: "center", gap: "5px" }}>
-                                            <span>{item.bottom || "—"}</span>
-                                            {item.bottom_color && <ColorDotDisplay colorObject={item.bottom_color} />}
-                                        </div>
-                                    </div>
-                                    {/* Dupatta is its own tracked piece (own barcode) — it was
-                                        captured on the form but never shown back here, so the
-                                        reviewer could not check the colour before placing. */}
-                                    {item.includes_dupatta && (
-                                        <div className="b2b-ro-field">
-                                            <label>Dupatta:</label>
-                                            <div style={{ display: "flex", alignItems: "center", gap: "5px" }}>
-                                                <span>Included</span>
-                                                {item.dupatta_color && <ColorDotDisplay colorObject={item.dupatta_color} />}
-                                            </div>
-                                        </div>
-                                    )}
-                                    <div className="b2b-ro-field"><label>Size:</label><span>{item.size}</span></div>
-                                    <div className="b2b-ro-field"><label>Qty:</label><span>{item.quantity || 1}</span></div>
-                                    <div className="b2b-ro-field"><label>Unit Price:</label><span>{"\u20B9"}{formatIndianNumber(item.price)}</span></div>
-                                    <div className="b2b-ro-field"><label>Total:</label><span style={{ fontWeight: 600 }}>{"\u20B9"}{formatIndianNumber(lineTotalOf(item))}</span></div>
-                                    {item.delivery_date && (
-                                        <div className="b2b-ro-field"><label>Delivery:</label><span>{formatDate(item.delivery_date)}</span></div>
-                                    )}
-                                </div>
-                                {Array.isArray(item.extras) && item.extras.length > 0 && (
-                                    <div className="b2b-ro-field b2b-ro-field-wide">
-                                        <label>Extras:</label>
-                                        <div className="b2b-ro-extras">
-                                            {item.extras.map((extra, idx) => (
-                                                <div key={idx} className="b2b-ro-extra-item">
-                                                    <span>{extra.name}{!isStockOrder && ` (\u20B9${formatIndianNumber(extra.price || 0)}${extrasQty(item) > 1 ? ` × ${extrasQty(item)}` : ""})`}</span>
-                                                    {extra.color && extra.color.name && <ColorDotDisplay colorObject={extra.color} />}
-                                                </div>
-                                            ))}
-                                        </div>
-                                    </div>
-                                )}
-                            </div>
-                        </div>
-                    ))}
-                </div>
-
-                {/* Payment Details \u2014 a stock order is not a sale: no charge, no
-                    GST, no vendor credit. Showing a column of zeros here reads as
-                    a pricing bug, so the block is omitted entirely. */}
-                {isStockOrder ? (
-                    <div className="b2b-ro-section">
-                        <h3>Payment Details</h3>
-                        <div className="b2b-ro-payment-rows">
-                            <div className="b2b-ro-field-inline"><label>Internal Stock</label><span>No charge</span></div>
-                        </div>
-                    </div>
-                ) : isGifting ? (
-                    <div className="b2b-ro-section">
-                        <h3>Payment Details</h3>
-                        <div className="b2b-ro-payment-rows">
-                            <div className="b2b-ro-field-inline"><label>Gift value (for the record):</label><span>{"\u20B9"}{formatIndianNumber(Math.round(grandTotal))}</span></div>
-                            <div className="b2b-ro-field-inline"><label>Partner Gifting</label><span>No charge · Order total ₹0</span></div>
-                        </div>
-                    </div>
-                ) : (
-                <div className="b2b-ro-section">
-                    <h3>Payment Details</h3>
-                    <div className="b2b-ro-payment-rows">
-                        <div className="b2b-ro-field-inline"><label>Subtotal:</label><span>{"\u20B9"}{formatIndianNumber(Math.round(subtotal))}</span></div>
-                        <div className="b2b-ro-field-inline"><label>GST (18%):</label><span>{"\u20B9"}{formatIndianNumber(Math.round(taxes))}</span></div>
-                        <div className="b2b-ro-field-inline"><label>Gross Total:</label><span>{"\u20B9"}{formatIndianNumber(Math.round(grandTotal))}</span></div>
-                        {discountPercent > 0 && (
-                            <div className="b2b-ro-field-inline"><label>Markdown ({discountPercent}%):</label><span style={{ color: "#4caf50" }}>- {"\u20B9"}{formatIndianNumber(Math.round(markdownAmount))}</span></div>
-                        )}
-                        {collectorDiscount > 0 && (
-                            <div className="b2b-ro-field-inline"><label>Collector Code ({collectorDiscount}%):</label><span style={{ color: "#4caf50" }}>- {"\u20B9"}{formatIndianNumber(Math.round(collectorDiscountAmount))}</span></div>
-                        )}
-                        <div className="b2b-ro-final-total-inline"><label>Final Total:</label><span>{"\u20B9"}{formatIndianNumber(Math.round(finalTotal))}</span></div>
-                    </div>
-                </div>
-                )}
-
-                {/* Notes */}
-                {(remarks || orderNotes) && (
-                    <div className="b2b-ro-section">
-                        <h3>Notes & Remarks</h3>
-                        {remarks && (
-                            <div className="b2b-ro-field b2b-ro-field-wide" style={{ marginBottom: 12 }}>
-                                <label>Order Remarks:</label>
-                                <span>{remarks}</span>
-                            </div>
-                        )}
-                        {orderNotes && (
-                            <div className="b2b-ro-field b2b-ro-field-wide">
-                                <label>Delivery Notes:</label>
-                                <span>{orderNotes}</span>
-                            </div>
-                        )}
-                    </div>
-                )}
-
-                {/* Credit Warning */}
-                {exceedsCredit && (
-                    <div className="b2b-ro-warning">
-                        <span>{"⚠️"}</span>
-                        <div>
-                            <strong>Credit Limit Warning</strong>
-                            <p>This order exceeds the vendor's available credit and will require approval.</p>
-                        </div>
-                    </div>
-                )}
-
-                {/* Approval Notice — internal stock has no counterparty to approve
-                    against, so it goes straight into production. */}
-                <div className="b2b-ro-approval-notice">
-                    <span>ℹ️</span>
-                    {isStockOrder ? (
-                        <div>
-                            <strong>Internal Stock Order</strong>
-                            <p>This stock order needs no approval and goes straight into production. Barcodes are generated on submit.</p>
-                        </div>
-                    ) : userRole?.toLowerCase().includes("merchandiser") ? (
-                        <div>
-                            <strong>No Approval Needed</strong>
-                            <p>An order saved by a merchandiser is approved straight away.</p>
-                        </div>
-                    ) : (
-                        <div>
-                            <strong>Approval Required</strong>
-                            <p>This order will be submitted for approval. You will be notified once it's approved.</p>
-                        </div>
+                <main className="of-main">
+                    {piecesLeaving && (
+                        <Section title="Pieces that change" hint="These pieces already have barcodes, so a reason is kept with the change.">
+                            <dl className="of-facts of-leaving">
+                                <Fact label="Removed">{pieceSync.remove.map((x) => x.barcode).join(", ")}</Fact>
+                                <Fact label="Renamed">{pieceSync.relabel.map((r) => r.label).join(", ")}</Fact>
+                            </dl>
+                            <Field label="Reason for this change" required>
+                                <input type="text" className="of-input" aria-label="Reason for this change" value={pieceReason} onChange={(e) => setPieceReason(e.target.value)} placeholder="Why are these pieces changing?" />
+                            </Field>
+                        </Section>
                     )}
-                </div>
 
-                {/* Action Buttons */}
-                <div className="footer-btns">
-                    <button className="draftBtn" onClick={handleBack} disabled={isSubmitting}>Back to Edit</button>
-                    <button className="continueBtn" onClick={handleSubmit} disabled={isSubmitting} style={{ background: isSubmitting ? "#ccc" : "#4caf50" }}>
-                        {isSubmitting ? "Submitting..." : isStockOrder ? "Create Stock Order" : editingOrderId ? (userRole?.toLowerCase().includes("merchandiser") ? "Update Order" : "Resubmit for Approval") : (userRole?.toLowerCase().includes("merchandiser") ? "Create Order (Auto-Approved)" : "Submit for Approval")}
-                    </button>
-                </div>
+                    <Section title={`Products (${items.length})`}>
+                        <PreviewItems items={items} showPrices={!isStockOrder} showEach />
+                    </Section>
+
+                    <Section title={isGifting ? "Gift and delivery" : "Order and delivery"}>
+                        <dl className="of-facts">
+                            {isStockOrder ? <Fact label="Raised by">{salespersonName || user?.email}</Fact> : <Fact label="Merchandiser">{merchandiser}</Fact>}
+                            {!isStockOrder && !isGifting && (
+                                <>
+                                    <Fact label="PO number">{poNumber}</Fact>
+                                    <Fact label="Order type">{orderType}</Fact>
+                                    <Fact label="Markdown">{`${discountPercent}%`}</Fact>
+                                    <Fact label="Collector code">{collectorDiscount > 0 ? `${collectorCode} (${collectorDiscount}%)` : null}</Fact>
+                                </>
+                            )}
+                            {isGifting && (
+                                <>
+                                    <Fact label="Recipient">{vendorData.recipientName}</Fact>
+                                    <Fact label="Recipient's phone">{vendorData.recipientContact}</Fact>
+                                    <Fact label="Recipient's email">{vendorData.recipientEmail}</Fact>
+                                    <Fact label="Purpose">{vendorData.finalPurpose}</Fact>
+                                    <Fact label="Our point of contact">{vendorData.pocName}</Fact>
+                                </>
+                            )}
+                            <Fact label="Mode of delivery">{isStockOrder ? B2B_STOCK_DELIVERY.mode_of_delivery : (productData.modeOfDelivery || "B2B Store")}</Fact>
+                            <Fact label="Delivery address">{deliveryAddress === "N/A" ? "Not added for this partner" : deliveryAddress}</Fact>
+                            <Fact label="Priority">{productData.orderFlag === "Urgent" ? `Urgent${productData.urgentReason ? `: ${productData.urgentReason}` : ""}` : null}</Fact>
+                            <Fact label="Attachments">{productData.attachments?.length || null}</Fact>
+                            {remarks && <div className="is-wide"><dt>Remarks</dt><dd>{remarks}</dd></div>}
+                            {orderNotes && <div className="is-wide"><dt>Delivery notes</dt><dd>{orderNotes}</dd></div>}
+                        </dl>
+                    </Section>
+
+                    {!isStockOrder && (
+                        <Section title="Partner">
+                            <dl className="of-facts">
+                                <Fact label="Name">{vendor?.store_brand_name}</Fact>
+                                <Fact label="Code">{vendor?.vendor_code}</Fact>
+                                <Fact label="Location">{vendor?.location}</Fact>
+                                <Fact label="GST number">{vendor?.gst_number}</Fact>
+                                <Fact label="Payment terms">{vendor?.payment_terms}</Fact>
+                                <Fact label="Contact">{contact && [contact.contact_name, contact.contact_phone, contact.contact_email].filter(Boolean).join(" · ")}</Fact>
+                            </dl>
+                        </Section>
+                    )}
+                </main>
+
+                <aside className="of-side">
+                    <section className="of-card of-summary">
+                        <div className="of-card-head"><div><h2>Order summary</h2></div></div>
+                        <B2bTotals amounts={{ subtotal, taxes, grandTotal, pieces: totalQuantity }} vendorData={vendorData} stock={isStockOrder} gifting={isGifting} />
+                        {exceedsCredit && (
+                            <div className="of-note" role="status"><span><b>Over the credit limit.</b> This order takes the partner past the limit{approvesItself ? "." : " and will need approval."}</span></div>
+                        )}
+                        <p className="of-balance">
+                            {isStockOrder ? "No approval needed. It goes straight into production and its barcodes are made when you save."
+                                : approvesItself ? "No approval needed: an order saved by a merchandiser is approved straight away."
+                                    : "A merchandiser approves this order. You are told when it is approved."}
+                        </p>
+                    </section>
+                    <div className="of-actions">
+                        <ActionsTotal grandTotal={grandTotal} vendorData={vendorData} stock={isStockOrder} gifting={isGifting} pieces={totalQuantity} />
+                        <button type="button" className="of-btn is-primary" onClick={handleSubmit} disabled={isSubmitting}>{submitText}</button>
+                    </div>
+                </aside>
             </div>
-
-            <button className="back-btn" onClick={handleBack} disabled={isSubmitting}>←</button>
         </div>
     );
 }
