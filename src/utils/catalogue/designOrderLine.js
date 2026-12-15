@@ -119,17 +119,22 @@ export function measurementsOffChart(measurements, sizeChart) {
 }
 
 /**
- * Why a choice is Custom for the advance (empty = Standard). Client rule,
- * 10 Dec 2026, the same as the old products: only a combination the design
- * does not list, or Additional Customisation. The colour does not count (any
- * colour can be made to order; ready pieces stay in the design's own colours).
- * Custom size and changed measurements make the ORDER TYPE Custom (worked out
- * in the order form, as for old products) but not the advance.
+ * Why a choice is Custom (empty = Standard): order type AND advance. Client rule,
+ * 15 Dec 2026, the four rules of the old catalogue:
+ *   1. the top is not the design's default top
+ *   2. the bottom is not the design's default bottom
+ *   3. Additional Customisation
+ *   4. Custom size, or a size-chart measurement (Bust, Waist, Hip, Length) changed
+ * plus a combination the design does not sell. Colour, dupatta and extras never count.
  */
-export function standardBreaks({ listed, additionals = [] }) {
+export function standardBreaks({ listed = true, additionals = [], topChanged = false, bottomChanged = false, customSize = false, offChart = false }) {
   const why = [];
-  if (!listed) why.push("Not a listed combination");
+  if (topChanged) why.push("Top is not the design's default");
+  if (bottomChanged) why.push("Bottom is not the design's default");
   if (additionals.length) why.push("Additional customisation");
+  if (customSize) why.push("Custom size");
+  else if (offChart) why.push("Measurements differ from the size chart");
+  if (!listed) why.push("Not a listed combination");
   return why;
 }
 
@@ -170,8 +175,15 @@ export function designLineFields(design, choice = {}, settings = null, { kidsPct
   const listed = isListedCombination(design.variations, choice);
   const variation = variationFor(design, choice);
   const colour = designColour(design, choice.colour);
-  // Client rule (10 Dec 2026, as the old products): combination and Additional Customisation.
-  const customWhy = standardBreaks({ listed, additionals: validAdds });
+  // Client rule (15 Dec 2026): the old catalogue's four rules (see standardBreaks).
+  const changed = (want, got) => !!norm(want) && !!norm(got) && !same(want, got);
+  const customWhy = standardBreaks({
+    listed, additionals: validAdds,
+    topChanged: changed(p.default_top, choice.top),
+    bottomChanged: changed(p.default_bottom, choice.bottom),
+    customSize: same(choice.size, CUSTOM_SIZE_LABEL),
+    offChart: !same(choice.size, CUSTOM_SIZE_LABEL) && measurementsOffChart(measurements, sizeChart),
+  });
   const custom = customWhy.length > 0;
 
   return {

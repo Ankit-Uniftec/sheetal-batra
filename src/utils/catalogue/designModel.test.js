@@ -98,9 +98,19 @@ describe("extras", () => {
   test("a ticked extra is optional: sold with and without it", () => {
     expect(buildCombos(withPotli().options).map(comboLabel)).toEqual(["Velvet Long Kurta with Palazzo", "Velvet Long Kurta with Palazzo + Potli"]);
   });
-  test("opening and saving a design keeps exactly the mixes that were sold", () => {
+  test("15 Dec: opening and saving switches every mix of the options that are on", () => {
     const sold = [{ top: "Kurta", extra: "" }, { top: "Dress", extra: "Slip" }].map((x) => ({ fabric: "", bottom: "", dupatta: "", active: true, ...x }));
     const back = draftFromRows({ id: "p", name: "Aamish" }, [{ colour: "Ivory" }], [...sold, { ...sold[1], colour_id: "c", active: false }]);
-    expect(rowsForSave(back).variations.filter((v) => v.active).map((v) => [v.top, v.extra])).toEqual([["Kurta", ""], ["Dress", "Slip"]]);
+    expect(back.off).toEqual([]);
+    expect(rowsForSave(back).variations.filter((v) => v.active).map((v) => [v.top, v.extra]).sort())
+      .toEqual([["Dress", ""], ["Dress", "Slip"], ["Kurta", ""], ["Kurta", "Slip"]]);
+  });
+  test("15 Dec: an option only a switched-off combination uses is not an option any more", () => {
+    const rows = [{ dupatta: "Light Dupatta", active: true }, { dupatta: "Without Dupatta", active: false }]
+      .map((x) => ({ fabric: "", top: "Kurta", bottom: "Salwar", extra: "", ...x }));
+    const back = draftFromRows({ id: "p", name: "Aabroo", default_top: "Kurta", default_bottom: "Salwar", default_color: "Ivory" }, [{ colour: "Ivory" }], rows);
+    expect(back.options.dupatta).toEqual(["Light Dupatta"]);
+    expect(back).toMatchObject({ defaultTop: "Kurta", defaultBottom: "Salwar", defaultColour: "Ivory" });
+    expect(rowsForSave({ ...back, options: { ...back.options, top: ["Choga", "Kurta"] } }).product).toMatchObject({ default_top: "Kurta", default_color: "Ivory" });
   });
 });

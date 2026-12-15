@@ -45,7 +45,7 @@ test("checkbox dropdown: select all, clear, shift-click range, search and add", 
   expect(screen.getByText("A, B +2 more")).toBeInTheDocument();
 });
 
-test("design form: steps, Next / Back, options as checkboxes, combinations tick in bulk", async () => {
+test("design form: steps, Next / Back, options as checkboxes, every combination offered", async () => {
   render(<div className="sr"><DesignEditor productId={null} user={{ email: "x" }} canSave={false} ledger={null} onClose={() => {}} onDone={() => {}} /></div>);
   await waitFor(() => expect(screen.getByRole("navigation", { name: "Design form steps" })).toBeInTheDocument());
   // a new design has 6 steps (Worn by added in r49) (stock and custom pieces come after the first save)
@@ -59,14 +59,16 @@ test("design form: steps, Next / Back, options as checkboxes, combinations tick 
   fireEvent.click(screen.getByRole("button", { name: "Top" }));
   fireEvent.click(screen.getByRole("button", { name: "Select all" }));
   fireEvent.click(screen.getByRole("button", { name: "Done" }));
-  expect(screen.getByText(/Combinations: 3 of 3 sold/)).toBeInTheDocument();
+  // 15 Dec: every combination is offered; there is nothing to untick
+  expect(screen.getByText(/Combinations: 3, all offered/)).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Untick all" })).not.toBeInTheDocument();
   // the long name is shown in full
-  expect(screen.getByText("Long Kurta With A Very Long Name That Must Wrap")).toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: "Untick all" }));
-  expect(screen.getByText(/Combinations: 0 of 3 sold/)).toBeInTheDocument();
-  fireEvent.change(screen.getByLabelText("Filter combinations"), { target: { value: "kurta" } });
-  fireEvent.click(screen.getByRole("button", { name: "Tick all 2 shown" }));
-  expect(screen.getByText(/Combinations: 2 of 3 sold/)).toBeInTheDocument();
+  expect(screen.getAllByText("Long Kurta With A Very Long Name That Must Wrap").length).toBeGreaterThan(0);
+  // extras never make combinations: no "Extra with its own stock" on a new design
+  expect(screen.queryByRole("button", { name: /Extra with its own stock/ })).not.toBeInTheDocument();
+  // default top and bottom are chosen here
+  expect(screen.getByLabelText("Default top")).toBeInTheDocument();
+  expect(screen.getByLabelText("Default bottom")).toBeInTheDocument();
 
   fireEvent.click(screen.getByRole("button", { name: /Back/ }));
   expect(screen.getByText("Step 2 of 6 · Colours")).toBeInTheDocument();

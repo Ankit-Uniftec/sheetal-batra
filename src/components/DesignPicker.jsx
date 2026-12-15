@@ -32,11 +32,10 @@ export function designColourOptions(design, colors = []) {
   const own = (design?.colours || []).filter((c) => c.active !== false).map((c) => c.colour);
   const ownLow = new Set(own.map((n) => String(n).toLowerCase()));
   const hexOf = (n) => (colors.find((c) => String(c.name).toLowerCase() === String(n).toLowerCase()) || {}).hex || "";
-  return [
-    ...own.map((n) => ({ label: n, value: n, hex: hexOf(n) })),
-    ...colors.filter((c) => !ownLow.has(String(c.name).toLowerCase()))
-      .map((c) => ({ label: c.name, value: c.name, hex: c.hex })),
-  ];
+  // Only the design's own colours (client, 15 Dec 2026): a colour taken off a design
+  // is not offered for it. A design with no colour yet offers the whole list.
+  if (own.length) return own.map((n) => ({ label: n, value: n, hex: hexOf(n) }));
+  return colors.filter((c) => !ownLow.has(String(c.name).toLowerCase())).map((c) => ({ label: c.name, value: c.name, hex: c.hex }));
 }
 
 /** Dupatta options of a design, each with its price against no dupatta ("Dupatta +₹4,500"). */
