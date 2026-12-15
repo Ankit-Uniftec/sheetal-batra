@@ -653,7 +653,7 @@ export function InventoryPage({ ctx }) {
       <div className="ceo-grid">
         <Card span={6} title="Stock vs Sales" sub="Counted designs only, last 90 days">
           <div className="ceo-tiles">
-            <Tile label="Pieces Sold" value={stockRoom.data?.salesReady === false ? "…" : num(sold)} note="Last 90 days" onClick={() => show("Pieces Sold, Last 90 Days", "Counted designs that sold, best sellers first", counted.filter((r) => r.sold90 > 0).sort((a, b) => b.sold90 - a.sold90), { label: "Sold, 90 Days", value: (r) => r.sold90 })} />
+            <Tile label="Pieces Sold" value={stockRoom.data?.salesReady === false ? "…" : num(sold)} note="Last 90 days, made to order included" onClick={() => show("Pieces Sold, Last 90 Days", "Counted designs that sold, best sellers first", counted.filter((r) => r.sold90 > 0).sort((a, b) => b.sold90 - a.sold90), { label: "Sold, 90 Days", value: (r) => r.sold90 })} />
             <Tile label="Stock-to-Sales Ratio" value={sold > 0 ? `${(t.trackedUnits / sold).toFixed(1)}×` : "–"} note={`${num(t.trackedUnits)} held ÷ ${num(sold)} sold`} onClick={() => show("Stock Held Against Sales", "Pieces held by each design; the ratio is all pieces held divided by all pieces sold in 90 days", counted.filter((r) => pcs(r) > 0).sort((a, b) => pcs(b) - pcs(a)), { label: "Pieces", value: pcs })} />
           </div>
         </Card>

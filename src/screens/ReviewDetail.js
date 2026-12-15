@@ -29,6 +29,7 @@ import { changeShopifyStock } from "../utils/shopifyInventory";
 import useStockHoldKeepAlive from "../hooks/useStockHoldKeepAlive";
 import { sellStockPieces, writeHeldCodes } from "../utils/stockPieces";
 import { shortReadyLines } from "../utils/catalogue/designData";
+import { linesOffSale, offSaleMessage } from "../utils/catalogue/salePause";
 import { holdCustomPiece, sellCustomPieces, writeCustomHolds } from "../utils/catalogue/customPieces";
 import { stockActionFor, moveDesignReadyStock } from "../utils/orderStock";
 import useOrderStep from "../hooks/useOrderStep";
@@ -544,6 +545,10 @@ export default function ReviewDetail() {
         `This order was already placed as ${alreadyNo}. It was not saved a second time. Please go back to the dashboard.`
       ), { userFacing: true });
     }
+
+    // Archived or switched off in the Stock Room since it was added.
+    const offSale = await linesOffSale(normalizedOrder.items || order.items || []);
+    if (offSale.length) throw Object.assign(new Error(offSaleMessage(offSale)), { userFacing: true });
 
     // Release 40 (catalogue step 4): ready pieces of new-style designs are
     // checked again here, just before placing. Two people can sell the last

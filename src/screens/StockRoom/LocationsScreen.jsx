@@ -1,23 +1,69 @@
 import React, { useMemo, useState } from "react";
-import {
-  Topline, ProductCell, Badge, SearchField, Icon, usePaged, FormModal,
-} from "./StockRoomUi";
+import { Topline, ProductCell, Badge, SearchField, Icon, usePaged, FormModal } from "./StockRoomUi";
 import { PField, FieldRow, Combo } from "./ProductFormUi";
-import { formatUnits, formatDay, sizeLabel, sortSizes, orderPrefix, TYPE_CUSTOM, TYPE_LABELS } from "./stockRoomModel";
-import { saveLocation, newRequestId } from "./stockRoomData";
-import { SizeChips, QtyChips } from "./StockScreen";
+import { formatUnits, formatInr } from "./stockRoomModel";
+import { valueOf } from "./designStockRows";
+import { saveLocation, newRequestId, saveGroup, deleteGroup, setLocationGroup } from "./stockRoomData";
+import { channelTree, channelOptions } from "./locationGroups";
+import LocationDrawer, { UNASSIGNED, TRANSIT, SOLD } from "./LocationDrawer";
 import WarehousesScreen from "./WarehousesScreen";
 
-const UNASSIGNED = "__unassigned__";
-const TRANSIT = "__transit__";
+// ============================================================
+// Locations: every place that keeps stock, under its channel (Stores, B2B…).
+// A card shows the units there and their value at MRP; opening it shows the
+// pieces in a side drawer.
+// ============================================================
 
-export function LocationForm({ location, existingNames = [], onClose, onDone }) {
+const plural = (n, word) => `${formatUnits(n)} ${word}${Number(n) === 1 ? "" : "s"}`;
+
+/** Add, rename, move or remove a channel. */
+export function GroupForm({ group, groups = [], onClose, onDone }) {
+  const [name, setName] = useState(group?.name || "");
+  const [parentId, setParentId] = useState(group?.parent_id || "");
+  const [sortOrder, setSortOrder] = useState(String(group?.sort_order ?? 100));
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState("");
+  const run = async (work, text) => {
+    setSubmitting(true);
+    setError("");
+    try { await work(); onDone({ text, tone: "ok" }); } catch (e) { setError(e.message); setSubmitting(false); }
+  };
+  const save = () => {
+    if (!name.trim()) { setError("Give the channel a name."); return; }
+    run(() => saveGroup({ id: group?.id, name: name.trim(), parentId, sortOrder }), `${name.trim()} saved.`);
+  };
+  return (
+    <FormModal title={group ? `Edit ${group.name}` : "New Channel"} onClose={onClose} onSubmit={save} submitLabel={group ? "Save Channel" : "Create Channel"}
+      sub="A channel groups locations, e.g. B2B, and can sit inside another one." submitting={submitting} error={error} width={560}>
+      <PField label="Channel Name" htmlFor="gf-name">
+        <input id="gf-name" className="sr-input" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. B2B" autoFocus />
+      </PField>
+      <FieldRow>
+        <PField label="Inside" htmlFor="gf-parent">
+          <Combo id="gf-parent" value={parentId} onChange={setParentId} options={[{ value: "", label: "Nothing: a main channel" }, ...channelOptions(groups, group?.id)]} />
+        </PField>
+        <PField label="Order In Lists" htmlFor="gf-sort" help="Lower numbers are listed first.">
+          <input id="gf-sort" className="sr-input is-num" type="number" value={sortOrder} onChange={(e) => setSortOrder(e.target.value)} />
+        </PField>
+      </FieldRow>
+      {group && (
+        <div className="sr-stock-hint" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+          <span>Removing a channel keeps its locations and their stock. They move up one level.</span>
+          <button type="button" className="sr-rowbtn" disabled={submitting} onClick={() => run(() => deleteGroup(group.id), `${group.name} removed.`)}>Remove Channel</button>
+        </div>
+      )}
+    </FormModal>
+  );
+}
+
+export function LocationForm({ location, existingNames = [], groups = [], groupsReady = false, onClose, onDone }) {
   const [requestId] = useState(newRequestId);
   const [name, setName] = useState(location?.name || "");
   const [kind, setKind] = useState(location?.kind || "warehouse");
   const [city, setCity] = useState(location?.city || "");
   const [prefixes, setPrefixes] = useState((location?.order_prefixes || []).join(", "));
   const [sortOrder, setSortOrder] = useState(String(location?.sort_order ?? 100));
+  const [groupId, setGroupId] = useState(location?.group_id || "");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
 
@@ -27,12 +73,13 @@ export function LocationForm({ location, existingNames = [], onClose, onDone }) 
     setSubmitting(true);
     setError("");
     try {
-      await saveLocation({
+      const saved = await saveLocation({
         requestId: isActive === false ? newRequestId() : requestId,
         id: location?.id, name, kind, city,
         orderPrefixes: prefixes.split(/[,\s]+/).map((p) => p.trim()).filter(Boolean),
         isActive: isActive !== false, sortOrder,
       });
+      if (groupsReady && isActive !== false && (location?.group_id || "") !== groupId) await setLocationGroup(location?.id || saved?.location_id, groupId);
       onDone({ text: isActive === false ? `${name.trim()} closed.` : location ? `${name.trim()} saved.` : `${name.trim()} added.`, tone: "ok" });
     } catch (e) {
       setError(e.message);
@@ -58,6 +105,11 @@ export function LocationForm({ location, existingNames = [], onClose, onDone }) 
           <input id="lf-city" className="sr-input" value={city} onChange={(e) => setCity(e.target.value)} placeholder="e.g. New Delhi" />
         </PField>
       </FieldRow>
+      {groupsReady && (
+        <PField label="Channel" htmlFor="lf-group" help="The section this location is shown under, e.g. Stores or B2B.">
+          <Combo id="lf-group" value={groupId} onChange={setGroupId} options={[{ value: "", label: "No channel" }, ...channelOptions(groups)]} />
+        </PField>
+      )}
       {kind === "store" && (
         <PField label="Order Number Codes" htmlFor="lf-prefix" help="The code in this store's order numbers, e.g. DLC for SB-DLC-…. Used to suggest where a sale came from.">
           <input id="lf-prefix" className="sr-input" value={prefixes} onChange={(e) => setPrefixes(e.target.value)} placeholder="DLC" />
@@ -76,33 +128,96 @@ export function LocationForm({ location, existingNames = [], onClose, onDone }) 
   );
 }
 
-export default function LocationsScreen({ view, warehouses, openProduct, openAction, canWrite, onEditLocation, openReceiveTransfer, go }) {
+const unitsIn = (sizes) => Object.values(sizes || {}).reduce((a, n) => a + n, 0);
+
+/** Where a design is kept, for the page search. */
+function SearchResults({ view, q, openProduct, openLocation }) {
   const ledger = view.ledger;
-  const [selected, setSelected] = useState(UNASSIGNED);
+  const rows = useMemo(() => view.tracked.map((r) => {
+    if (!`${r.product.name} ${r.product.sku_id || ""}`.toLowerCase().includes(q)) return null;
+    const p = ledger.placementById[r.id];
+    const places = ledger.locations.map((l) => ({ id: l.id, name: l.name, sizes: p?.byLocation[l.id] })).map((x) => ({ ...x, units: unitsIn(x.sizes) }));
+    places.push({ id: TRANSIT, name: "On the way", units: unitsIn(ledger.transitId && p?.byLocation[ledger.transitId]) });
+    places.push({ id: UNASSIGNED, name: "Not placed", units: p?.unassigned || 0 });
+    const here = places.filter((x) => x.units > 0);
+    return here.length ? { r, here, units: here.reduce((a, x) => a + x.units, 0), value: here.reduce((a, x) => a + valueOf(r.product, x.sizes), 0) } : null;
+  }).filter(Boolean).sort((a, b) => b.units - a.units), [view.tracked, ledger, q]);
+  const [visible, more] = usePaged(rows, 50, q);
+  return (
+    <div className="sr-card">
+      <div className="sr-card-head"><h2>Where it is</h2><Badge tone="plain">{formatUnits(rows.length)} found</Badge></div>
+      <div className="sr-scroller">
+        <table className="sr-table sr-rtable" style={{ "--sr-table-min": "760px" }}>
+          <thead><tr><th>Design</th><th>Locations</th><th className="n">Units</th><th className="n">Value in locations</th></tr></thead>
+          <tbody>
+            {visible.map(({ r, here, units, value }) => (
+              <tr key={r.id} className="is-link" onClick={() => openProduct(r.id)}>
+                <td className="is-primary"><ProductCell product={r.product} /></td>
+                <td data-label="Locations" className="is-wide" onClick={(e) => e.stopPropagation()}>
+                  <span className="sr-actions">
+                    {here.map((x) => <button key={x.id} type="button" className="sr-rowbtn" style={{ margin: 0 }} onClick={() => openLocation(x.id)}>{x.name} · {formatUnits(x.units)}</button>)}
+                  </span>
+                </td>
+                <td data-label="Units" className="n tot">{formatUnits(units)}</td>
+                <td data-label="Value in locations" className="n">{formatInr(value)}</td>
+              </tr>
+            ))}
+            {!rows.length && <tr><td colSpan={4} className="sr-empty">No ready pieces match that search.</td></tr>}
+          </tbody>
+        </table>
+      </div>
+      {more}
+    </div>
+  );
+}
+
+function Channel({ node, stats, openLocation, onEditGroup, canWrite }) {
+  const [open, setOpen] = useState(true);
+  const t = node.totals;
+  return (
+    <section className="sr-channel">
+      <div className="sr-channel-head">
+        <button type="button" className="sr-channel-toggle" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+          <Icon name="chevron" width={2} /><h2>{node.name}</h2>
+        </button>
+        <span className="sr-channel-sum">
+          {plural(t.locations, "location")} · {plural(t.units, "unit")} · {formatInr(t.value)}{t.pieces ? ` · ${plural(t.pieces, "custom piece")}` : ""}
+        </span>
+        {canWrite && node.group && <button type="button" className="sr-rowbtn" onClick={() => onEditGroup(node.group)}>Edit</button>}
+      </div>
+      {open && (
+        <>
+          {node.locations.length > 0 && (
+            <div className="sr-loc-cards">
+              {node.locations.map((l) => {
+                const s = stats[l.id] || { units: 0, value: 0, designs: 0, pieces: 0 };
+                return (
+                  <button type="button" key={l.id} className="sr-wh-card" onClick={() => openLocation(l.id)}>
+                    <span className="sr-wh-top"><span className="sr-wh-name">{l.name}</span></span>
+                    <span className="sr-wh-v">{formatUnits(s.units)}<small>unit{s.units === 1 ? "" : "s"}</small></span>
+                    <span className="sr-wh-money">{formatInr(s.value)}</span>
+                    <span className="sr-wh-meta">{s.units ? plural(s.designs, "design") : "No stock placed"}{l.city ? ` · ${l.city}` : ""}</span>
+                    {s.pieces > 0 && <span className="sr-wh-meta">+ {plural(s.pieces, "custom piece")} · {formatInr(s.pieceValue)}</span>}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          {node.children.map((c) => <Channel key={c.id} node={c} stats={stats} openLocation={openLocation} onEditGroup={onEditGroup} canWrite={canWrite} />)}
+          {!node.locations.length && !node.children.length && <p className="sr-empty">No locations in this channel yet. Edit a location and choose this channel.</p>}
+        </>
+      )}
+    </section>
+  );
+}
+
+export default function LocationsScreen({ view, warehouses, openProduct, openAction, canWrite, onEditLocation, onEditGroup, openReceiveTransfer, go, initialOpen = null }) {
+  const ledger = view.ledger;
+  const [opened, setOpened] = useState(initialOpen);
   const [search, setSearch] = useState("");
   const q = search.trim().toLowerCase();
-
-  const matches = (r) => !q || [r.product.name, r.product.sku_id].some((v) => String(v || "").toLowerCase().includes(q));
-
-  const unassignedRows = useMemo(() => {
-    if (!ledger?.installed) return [];
-    return view.tracked.filter((r) => (ledger.placementById[r.id]?.unassigned || 0) > 0).filter(matches);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [view.tracked, ledger, q]);
-
-  const locationRows = useMemo(() => {
-    if (!ledger?.installed || selected === UNASSIGNED) return [];
-    const products = ledger.index.byLocation[selected] || {};
-    return Object.entries(products)
-      .map(([pid, bySize]) => ({ row: view.rowsById[pid], bySize, units: Object.values(bySize).reduce((a, n) => a + n, 0) }))
-      .filter((x) => x.row && x.units > 0 && matches(x.row))
-      .sort((a, b) => String(a.row.product.name).localeCompare(String(b.row.product.name)));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ledger, selected, view.rowsById, q]);
-
-  const [visibleUnassigned, moreUnassigned] = usePaged(unassignedRows, 50, `${selected}|${q}`);
-  const [visibleHere, moreHere] = usePaged(locationRows, 50, `${selected}|${q}`);
-  const [visibleAssign, moreAssign] = usePaged(ledger?.toAssign || [], 10, "assign");
+  const tree = useMemo(() => (ledger?.installed
+    ? channelTree({ groups: ledger.groups, locations: ledger.locations, stats: ledger.locationStats, ready: ledger.groupsReady }) : []), [ledger]);
 
   // Location tracking not set up on this database: keep today's view.
   if (!ledger?.installed) {
@@ -121,239 +236,64 @@ export default function LocationsScreen({ view, warehouses, openProduct, openAct
     );
   }
 
-  const location = ledger.locationsById[selected];
-  const stores = ledger.locations.filter((l) => l.kind === "store");
-  const others = ledger.locations.filter((l) => l.kind !== "store");
-  const openTransfers = ledger.transfers.filter((t) => t.status === "transit");
-  const legacy = location?.warehouse_id ? (view.legacyByWarehouse[location.warehouse_id] || []) : [];
-
-  const card = (l) => {
-    const s = ledger.locationStats[l.id] || { units: 0, designs: 0 };
-    return (
-      <button type="button" key={l.id} className="sr-wh-card" aria-pressed={selected === l.id} onClick={() => setSelected(l.id)}>
-        <span className="sr-wh-top"><span className="sr-wh-name">{l.name}</span><Badge tone={l.kind === "store" ? "gold" : "plain"}>{l.kind === "store" ? "Store" : "Warehouse"}</Badge></span>
-        <span className="sr-wh-v">{formatUnits(s.units)}</span>
-        <span className="sr-wh-meta">{s.designs ? `${formatUnits(s.designs)} design${s.designs === 1 ? "" : "s"}` : "No stock placed"}{l.city ? ` · ${l.city}` : ""}</span>
-      </button>
-    );
-  };
+  const t = ledger.totals;
+  const waiting = ledger.transfers.filter((x) => x.status === "transit").length;
+  const noPlace = ledger.customPieces.filter((p) => !p.location_id).length;
+  const stats = [
+    ["Stock value", formatInr(t.placedValue), "in locations, at MRP"],
+    ["Units in locations", formatUnits(t.placedUnits), plural(ledger.locations.length, "location")],
+    ["Custom pieces", formatUnits(t.customPieces), `${formatInr(t.customPieceValue)}, not in the units${noPlace ? ` · ${noPlace} without a location` : ""}`],
+  ];
+  const channelNames = Object.fromEntries(channelOptions(ledger.groups).map((o) => [o.value, o.label]));
+  // Only what needs a person: nothing here when every piece has a place.
+  const unsettled = [
+    [UNASSIGNED, "Not placed yet", t.unassignedUnits, "in the count, but in no location"],
+    [SOLD, "Sold, location not chosen", t.toAssignUnits, "still counted at a location"],
+    [TRANSIT, "On the way", t.inTransitUnits, `${waiting ? `${plural(waiting, "transfer")} to receive` : "sent, not received"}${ledger.transitStats.pieces ? ` · + ${plural(ledger.transitStats.pieces, "custom piece")}` : ""}`],
+  ].filter((x) => x[2] > 0);
 
   return (
     <>
-      <Topline title="Locations"
-        sub={`${stores.length} stores · ${others.length} warehouses · ${formatUnits(ledger.totals.placedUnits - ledger.totals.inTransitUnits)} units placed${ledger.totals.inTransitUnits ? ` · ${formatUnits(ledger.totals.inTransitUnits)} in transit` : ""} · ${formatUnits(ledger.totals.unassignedUnits)} unassigned`}>
-        <SearchField value={search} onChange={setSearch} placeholder="Design or SKU" label="Search this location" />
+      <Topline title="Locations" sub="Open a location to see the pieces in it">
+        <SearchField value={search} onChange={setSearch} placeholder="Find a design or SKU" label="Find where a design is kept" />
         {canWrite && (
           <>
-            <button type="button" className="sr-btn" onClick={() => openAction("transfer", { fromId: location?.id })}><Icon name="transfer" width={1.7} />Transfer</button>
-            <button type="button" className="sr-btn" onClick={() => onEditLocation(null)}>+ Add location</button>
+            <button type="button" className="sr-btn" onClick={() => openAction("transfer")}><Icon name="transfer" width={1.7} />Transfer</button>
+            {ledger.groupsReady && <button type="button" className="sr-btn" onClick={() => onEditGroup(null)}><Icon name="plus" width={2} />Add channel</button>}
+            <button type="button" className="sr-btn" onClick={() => onEditLocation(null)}><Icon name="plus" width={2} />Add location</button>
           </>
         )}
       </Topline>
       <div className="sr-body">
-        {ledger.toAssign.length > 0 && (
-          <div className="sr-card" style={{ marginBottom: 16, borderColor: "var(--sr-gold-line)" }}>
-            <div className="sr-card-head">
-              <h2>Sales waiting for a location</h2>
-              <Badge tone="low">{formatUnits(ledger.totals.toAssignUnits)} unit{ledger.totals.toAssignUnits === 1 ? "" : "s"}</Badge>
+        {q ? <SearchResults view={view} q={q} openProduct={openProduct} openLocation={setOpened} /> : (
+          <>
+            <div className="sr-grid k3" style={{ marginBottom: 24 }}>
+              {stats.map(([label, value, note]) => (
+                <div key={label} className="sr-mk-item sr-stat"><span className="sr-label">{label}</span><span className="sr-mk-v">{value}</span><span className="sr-muted">{note}</span></div>
+              ))}
             </div>
-            <p className="sr-card-sub">
-              These were sold through the order form or the website, so the stock count already went down — but the units are still
-              recorded at a location. Choose where each one left from.
-            </p>
-            <div className="sr-scroller">
-              <table className="sr-table sr-rtable" style={{ "--sr-table-min": "860px" }}>
-                <thead><tr><th>Design</th><th>Size</th><th className="n">Waiting</th><th>Latest matching order</th><th>Suggested</th><th /></tr></thead>
-                <tbody>
-                  {visibleAssign.map((t) => {
-                    const c = t.candidates[0];
-                    const suggested = c?.suggestedLocationId && ledger.locationsById[c.suggestedLocationId];
-                    const holdsSuggested = suggested && (t.row.type === TYPE_CUSTOM
-                      ? Object.values(ledger.index.byLocation[suggested.id]?.[t.row.id] || {}).some((n) => n > 0)
-                      : (ledger.index.byLocation[suggested.id]?.[t.row.id]?.[t.size] || 0) > 0);
-                    return (
-                      <tr key={`${t.row.id}|${t.size}`}>
-                        <td className="is-primary"><ProductCell product={t.row.product} /></td>
-                        <td data-label="Size">{t.size ? sizeLabel(t.size) : TYPE_LABELS[t.row.type]}</td>
-                        <td data-label="Waiting" className="n tot">{formatUnits(t.qty)}</td>
-                        <td data-label="Latest matching order">{c ? <>{c.order.order_no}<span className="sr-muted"> · {formatDay(c.order.created_at)}</span></> : <span className="sr-muted">No recent order found</span>}</td>
-                        <td data-label="Suggested">{suggested ? `${suggested.name}${holdsSuggested ? "" : " (holds none)"}` : c ? <span className="sr-muted">{orderPrefix(c.order.order_no) || "—"} · choose</span> : "—"}</td>
-                        <td>
-                          {canWrite && (
-                            <button type="button" className="sr-rowbtn" onClick={() => openAction("assign", {
-                              lines: [{ productId: t.row.id, size: t.size, qty: Math.min(t.qty, c?.qty || t.qty) }],
-                              locationId: holdsSuggested ? suggested.id : "",
-                              candidateKey: c ? `${c.order.id}|${c.line}` : "",
-                            })}>Assign</button>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-            {moreAssign}
-          </div>
-        )}
-
-        <div className="sr-grid k4">
-          <button type="button" className="sr-wh-card" aria-pressed={selected === UNASSIGNED} onClick={() => setSelected(UNASSIGNED)}>
-            <span className="sr-wh-top"><span className="sr-wh-name">Unassigned</span><Badge tone="low">To place</Badge></span>
-            <span className="sr-wh-v">{formatUnits(ledger.totals.unassignedUnits)}</span>
-            <span className="sr-wh-meta">units not yet in a location</span>
-          </button>
-          {stores.map(card)}
-        </div>
-        {(others.length > 0 || openTransfers.length > 0) && (
-          <div className="sr-grid k4">
-            {others.map(card)}
-            {ledger.transitId && (
-              <button type="button" className="sr-wh-card" aria-pressed={selected === TRANSIT} onClick={() => setSelected(TRANSIT)}>
-                <span className="sr-wh-top"><span className="sr-wh-name">In transit</span><Badge tone={openTransfers.length ? "low" : "plain"}>On the way</Badge></span>
-                <span className="sr-wh-v">{formatUnits(ledger.totals.inTransitUnits)}</span>
-                <span className="sr-wh-meta">{openTransfers.length ? `${openTransfers.length} transfer${openTransfers.length === 1 ? "" : "s"} to receive` : "Nothing on the way"}</span>
-              </button>
-            )}
-          </div>
-        )}
-        {selected === TRANSIT ? (
-          <div className="sr-card">
-            <div className="sr-card-head">
-              <h2>In transit</h2>
-              <button type="button" className="sr-btn" onClick={() => go("transfers", { status: "transit" })}>All transfers</button>
-            </div>
-            <p className="sr-card-sub">Units sent from one location and not yet received at the other. They count towards neither until received.</p>
-            <div className="sr-scroller">
-              <table className="sr-table sr-rtable" style={{ "--sr-table-min": "820px" }}>
-                <thead><tr><th>Route</th><th>Sent</th><th>Designs</th><th className="n">Units</th><th /></tr></thead>
-                <tbody>
-                  {openTransfers.map((t) => (
-                    <tr key={t.id}>
-                      <td className="is-primary">{ledger.locationsById[t.from]?.name || "Closed location"} → {ledger.locationsById[t.to]?.name || "Closed location"}</td>
-                      <td data-label="Sent">{formatDay(t.occurred_at)}</td>
-                      <td data-label="Designs" className="wrap">
-                        {t.lines.map((l) => `${view.productsById[l.product_id]?.name || "Product"}${l.size ? ` (${sizeLabel(l.size)})` : ""} × ${l.qty}`).join(", ")}
-                      </td>
-                      <td data-label="Units" className="n tot">{formatUnits(t.units)}</td>
-                      <td>{canWrite && <button type="button" className="sr-rowbtn" onClick={() => openReceiveTransfer(t)}>Receive</button>}</td>
-                    </tr>
+            {tree.map((n) => <Channel key={n.id} node={n} stats={ledger.locationStats} openLocation={setOpened} onEditGroup={onEditGroup} canWrite={canWrite} />)}
+            {unsettled.length > 0 && (
+              <section className="sr-channel">
+                <div className="sr-channel-head"><h2 style={{ fontSize: "1.2rem" }}>To sort out</h2><span className="sr-channel-sum">Pieces whose place is not settled</span></div>
+                <div className="sr-loc-cards">
+                  {unsettled.map(([id, name, units, note]) => (
+                    <button type="button" key={id} className="sr-wh-card" onClick={() => setOpened(id)}>
+                      <span className="sr-wh-top"><span className="sr-wh-name">{name}</span></span>
+                      <span className="sr-wh-v">{formatUnits(units)}<small>unit{units === 1 ? "" : "s"}</small></span>
+                      <span className="sr-wh-meta">{note}</span>
+                    </button>
                   ))}
-                  {!openTransfers.length && <tr><td colSpan={5} className="sr-empty">Nothing is in transit.</td></tr>}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        ) : selected === UNASSIGNED || !location ? (
-          <div className="sr-card">
-            <div className="sr-card-head">
-              <h2>Unassigned stock</h2>
-              {canWrite && ledger.totals.unassignedUnits > 0 && (
-                <button type="button" className="sr-btn sr-btn-primary" onClick={() => openAction("place")}>Place stock</button>
-              )}
-            </div>
-            <p className="sr-card-sub">Units counted in the stock records that no location holds yet. Place them where they physically are.</p>
-            <div className="sr-scroller">
-              <table className="sr-table sr-rtable" style={{ "--sr-table-min": "820px" }}>
-                <thead><tr><th>Design</th><th>Type</th><th>Unassigned</th><th className="n">Units</th><th /></tr></thead>
-                <tbody>
-                  {visibleUnassigned.map((r) => {
-                    const p = ledger.placementById[r.id];
-                    return (
-                      <tr key={r.id} className="is-link" onClick={() => openProduct(r.id)}>
-                        <td className="is-primary"><ProductCell product={r.product} /></td>
-                        <td data-label="Type">{TYPE_LABELS[r.type]}</td>
-                        <td data-label="Unassigned" className="is-wide">
-                          {r.type === TYPE_CUSTOM ? <SizeChips stock={r.stock} compact /> : <QtyChips bySize={p.unassignedBySize} />}
-                        </td>
-                        <td data-label="Units" className="n tot">{formatUnits(p.unassigned)}</td>
-                        <td>
-                          {canWrite && (
-                            <button type="button" className="sr-rowbtn" onClick={(e) => {
-                              e.stopPropagation();
-                              const size = r.type === TYPE_CUSTOM ? (r.stock.sizes[0] || "") : Object.keys(p.unassignedBySize)[0];
-                              openAction("place", { lines: [{ productId: r.id, size, qty: 1 }] });
-                            }}>Place</button>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                  {!unassignedRows.length && <tr><td colSpan={5} className="sr-empty">{q ? "Nothing matches that search." : "Every unit is in a location."}</td></tr>}
-                </tbody>
-              </table>
-            </div>
-            {moreUnassigned}
-          </div>
-        ) : (
-          <div className="sr-card">
-            <div className="sr-card-head">
-              <div>
-                <h2>{location.name}</h2>
-                <span className="sr-sub">
-                  {location.kind === "store" ? "Store" : "Warehouse"}{location.city ? ` · ${location.city}` : ""}
-                  {location.order_prefixes?.length ? ` · orders ${location.order_prefixes.join(", ")}` : ""}
-                </span>
-              </div>
-              {canWrite && (
-                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                  <button type="button" className="sr-btn" onClick={() => openAction("place", { locationId: location.id })}>Place here</button>
-                  <button type="button" className="sr-btn" onClick={() => openAction("receive", { locationId: location.id })}>Receive</button>
-                  <button type="button" className="sr-btn" onClick={() => openAction("sell", { locationId: location.id })}>Mark sold</button>
-                  <button type="button" className="sr-btn" onClick={() => openAction("transfer", { fromId: location.id })}>Transfer out</button>
-                  <button type="button" className="sr-btn" onClick={() => onEditLocation(location)}>Edit</button>
                 </div>
-              )}
-            </div>
-            <p className="sr-card-sub" style={{ marginTop: 8 }}>
-              {formatUnits(ledger.locationStats[location.id]?.units || 0)} units across {formatUnits(locationRows.length)} designs, size by size.
-            </p>
-            <div className="sr-scroller">
-              <table className="sr-table sr-rtable" style={{ "--sr-table-min": "820px" }}>
-                <thead><tr><th>Design</th><th>Sizes here</th><th className="n">Units</th><th /></tr></thead>
-                <tbody>
-                  {visibleHere.map(({ row, bySize, units }) => {
-                    const firstSize = sortSizes(Object.keys(bySize).filter((s) => bySize[s] > 0))[0] ?? "";
-                    return (
-                      <tr key={row.id} className="is-link" onClick={() => openProduct(row.id)}>
-                        <td className="is-primary"><ProductCell product={row.product} /></td>
-                        <td data-label="Sizes here" className="is-wide"><QtyChips bySize={bySize} /></td>
-                        <td data-label="Units" className="n tot">{formatUnits(units)}</td>
-                        <td onClick={(e) => e.stopPropagation()}>
-                          {canWrite && (
-                            <span style={{ whiteSpace: "nowrap" }}>
-                              <button type="button" className="sr-rowbtn" onClick={() => openAction("sell", { locationId: location.id, lines: [{ productId: row.id, size: firstSize, qty: 1 }] })}>Sell</button>
-                              <button type="button" className="sr-rowbtn" onClick={() => openAction("transfer", { fromId: location.id, lines: [{ productId: row.id, size: firstSize, qty: 1 }] })}>Move</button>
-                              <button type="button" className="sr-rowbtn" onClick={() => openAction("adjust", { locationId: location.id, lines: [{ productId: row.id, size: firstSize }], counted: bySize[firstSize] })}>Recount</button>
-                            </span>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                  {!locationRows.length && <tr><td colSpan={4} className="sr-empty">{q ? "Nothing matches that search." : "Nothing is placed here yet."}</td></tr>}
-                </tbody>
-              </table>
-            </div>
-            {moreHere}
-            {legacy.length > 0 && (
-              <details style={{ marginTop: 16 }}>
-                <summary className="sr-linkbtn" style={{ cursor: "pointer" }}>
-                  The old Warehouses tab records {formatUnits(legacy.reduce((a, ws) => a + (Number(ws.quantity) || 0), 0))} units here, without sizes
-                </summary>
-                <p className="sr-note">For reference while placing stock. These records aren't used by the Stock Room.</p>
-                <table className="sr-table" style={{ "--sr-table-min": "0px", marginTop: 8 }}>
-                  <tbody>
-                    {legacy.map((ws) => (
-                      <tr key={ws.id}><td>{view.productsById[ws.product_id]?.name || "Product"}</td><td className="n">{formatUnits(ws.quantity)}</td></tr>
-                    ))}
-                  </tbody>
-                </table>
-              </details>
+              </section>
             )}
-          </div>
+          </>
         )}
       </div>
+      {opened && (
+        <LocationDrawer key={opened} id={opened} view={view} channelName={channelNames[ledger.locationsById[opened]?.group_id]} onClose={() => setOpened(null)}
+          openProduct={openProduct} openAction={openAction} canWrite={canWrite} onEditLocation={onEditLocation} openReceiveTransfer={openReceiveTransfer} go={go} />
+      )}
     </>
   );
 }

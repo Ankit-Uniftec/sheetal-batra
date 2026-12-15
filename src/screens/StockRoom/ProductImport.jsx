@@ -35,7 +35,7 @@ function DesignsImport({ view, user, onDone, setError, setSubmit }) {
       const parsed = parseCsv(f.text);
       const [optionRows, formOpts, skus] = await Promise.all([loadOptionValuesWithAliases(), loadDesignOptions(), loadAllSkus()]);
       const res = readDesignFile(parsed, {
-        options: optionIndex(optionRows),
+        options: optionIndex([...optionRows, ...formOpts.lists.extra.map((value) => ({ kind: "extra", value }))]),
         colours: formOpts.colors.map((c) => c.name),
         designNames: formOpts.designNames,
         skus,

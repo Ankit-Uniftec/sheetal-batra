@@ -267,6 +267,10 @@ export function salesKeyOf(item) {
   return item.product_id || null;
 }
 
+/** Units sold of a size, whichever way it was written ("XXL" or "2XL"). */
+export const soldIn = (bySize, size) => Object.entries(bySize || {})
+  .reduce((a, [s, n]) => (canonicalSize(s) === canonicalSize(size) ? a + n : a), 0);
+
 export function salesSummary(orders, { days, now = Date.now() } = {}) {
   const since = days ? now - days * 86400000 : -Infinity;
   const byProduct = {};
@@ -537,7 +541,7 @@ export function saleCandidates({ productId, size, isCustom }, orders, assignedKe
     if (String(order.status || "").toLowerCase() === "cancelled") return;
     (Array.isArray(order.items) ? order.items : []).forEach((item, line) => {
       if (!item || salesKeyOf(item) !== productId) return;
-      if (!isCustom && (item.size || "") !== size) return;
+      if (!isCustom && canonicalSize(item.size) !== canonicalSize(size)) return;
       if (assignedKeys && assignedKeys.has(`${order.id}|${line}`)) return;
       const prefix = orderPrefix(order.order_no);
       const suggested = (locations || []).find((l) => l.is_active && (l.order_prefixes || []).includes(prefix));
@@ -574,7 +578,14 @@ export function receiptsByOrder(movements) {
  */
 export function groupTransfers(movements, transitId) {
   const groups = {};
+  // What is really on the way. A piece can leave without its transfer being received
+  // (old custom pieces became custom pieces of their design): nothing is left to receive then.
+  const onWay = {};
   (movements || []).forEach((m) => {
+    if (transitId && m.location_id === transitId) {
+      const k = `${m.product_id}|${m.size || ""}`;
+      onWay[k] = (onWay[k] || 0) + m.delta;
+    }
     if (!m.transfer_id) return;
     const g = groups[m.transfer_id] || (groups[m.transfer_id] = {
       id: m.transfer_id, occurred_at: m.occurred_at, actor_email: m.actor_email, note: m.note,
@@ -598,7 +609,7 @@ export function groupTransfers(movements, transitId) {
     }
   });
   return Object.values(groups)
-    .map((g) => ({ ...g, status: g.waiting > 0 ? "transit" : "received" }))
+    .map((g) => ({ ...g, status: !(g.waiting > 0) ? "received" : g.lines.some((l) => onWay[`${l.product_id}|${l.size || ""}`] > 0) ? "transit" : "closed" }))
     .sort((a, b) => new Date(b.occurred_at) - new Date(a.occurred_at));
 }
 
@@ -755,6 +766,7 @@ export function groupDesignRows(rows, designNames = {}) {
     g.sold90 += r.sold90 || 0;
     g.value += r.value || 0;
     g.price = Math.min(g.price || r.price, r.price || g.price);
+    g.priceMax = Math.max(g.priceMax || 0, r.price || 0);
     const st = r.stock;
     g.stock.total += st.total || 0;
     Object.entries(st.bySize || {}).forEach(([size, n]) => { g.stock.bySize[size] = (g.stock.bySize[size] || 0) + (n || 0); });
@@ -765,8 +777,21 @@ export function groupDesignRows(rows, designNames = {}) {
     g.status = stockStatus(g.stock, { design: true });
     g.combos.sort((a, b) => (b.stock.total - a.stock.total) || String(a.product.name).localeCompare(String(b.product.name)));
     g.withStock = g.combos.filter((c) => c.stock.total > 0).length;
+    g.pausedCombos = g.combos.filter((c) => c.product.combo_paused).length;
   });
   return out;
+}
+
+/**
+ * Whether the order forms offer a row: "off" = switched off, "part" = some
+ * combinations are, "draft" = not on sale yet, "on" otherwise.
+ */
+export function saleState(r) {
+  const p = r?.product || {};
+  if (p.is_draft) return "draft";
+  if (p.sale_paused || p.combo_paused || p.switched_off) return "off";
+  if (r.pausedCombos) return r.pausedCombos === r.combos.length ? "off" : "part";
+  return "on";
 }
 
 /** "Emerald Green, Velvet, Long Kurta, Palazzo, Light Dupatta": a combination without the design name. */

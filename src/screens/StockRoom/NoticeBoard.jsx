@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from "react";
 import { Seg, Icon } from "./StockRoomUi";
-import { salesSummary, salesKeyOf, formatUnits, formatDay, timeAgo, TYPE_LXRTS } from "./stockRoomModel";
+import { SOLD, UNASSIGNED } from "./LocationDrawer";
+import { salesSummary, salesKeyOf, soldIn, sizeLabel, formatUnits, formatDay, timeAgo, TYPE_LXRTS } from "./stockRoomModel";
 
 const FILTERS = [
   { value: "all", label: "All" },
@@ -32,8 +33,9 @@ export function useNotices({ view, data, go, openProduct }) {
     view.tracked
       .filter((r) => r.type === TYPE_LXRTS)
       .flatMap((r) => r.sizesOut
-        .filter((s) => recent.byProduct[r.id]?.bySize[s])
-        .map((s) => ({ r, s, sold: recent.byProduct[r.id].bySize[s] })))
+        .filter((s) => !r.product.design_combo || view.ledger?.everHeld?.has(`${r.id}|${sizeLabel(s)}`))
+        .map((s) => ({ r, s, sold: soldIn(recent.byProduct[r.id]?.bySize, s) })))
+      .filter((x) => x.sold)
       .sort((a, b) => b.sold - a.sold)
       .slice(0, 4)
       .forEach(({ r, s, sold }) => out.push({
@@ -85,7 +87,7 @@ export function useNotices({ view, data, go, openProduct }) {
         key: "toassign", kind: "low", icon: "pin",
         title: `${formatUnits(ledger.totals.toAssignUnits)} sold unit${ledger.totals.toAssignUnits === 1 ? " needs" : "s need"} a location`,
         body: "Sold through the order form or website, but still recorded in a location. Say which one each left from.",
-        act: "Assign sales", run: () => go("locations"),
+        act: "Choose locations", run: () => go("locations", { open: SOLD }),
       });
       const failed = ledger.shopifyUnsent.filter((m) => m.shopify_status === "failed").length;
       const notSent = ledger.shopifyUnsent.length - failed;
@@ -104,8 +106,8 @@ export function useNotices({ view, data, go, openProduct }) {
       if (ledger.totals.unassignedUnits) out.push({
         key: "unassigned", kind: "gold", icon: "pin",
         title: `${formatUnits(ledger.totals.unassignedUnits)} units are not in a location yet`,
-        body: "Place them where they physically are — one at a time, or all at once from a CSV.",
-        act: "Open locations", run: () => go("locations"),
+        body: "Say where each one is kept.",
+        act: "Place them", run: () => go("locations", { open: UNASSIGNED }),
       });
     } else if (view.totals.trackedUnits) {
       out.push({

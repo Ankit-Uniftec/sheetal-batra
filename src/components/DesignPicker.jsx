@@ -60,11 +60,13 @@ const smallBtn = { minHeight: 40, padding: "0 12px", borderRadius: 4, border: "1
  * @param ready       true = ready piece chosen
  * @param readyHere   ready pieces for the current choice and size
  * @param line        designLineFields() for the current choice
+ * @param off         true = this combination is switched off in the Stock Room
  * @param lockReason  text when a ready piece is not possible, or null
  * @param onReady     (bool) => void; omit to hide the stock part (B2B)
  */
-export function DesignSummary({ ready, readyHere, line, lockReason, onReady }) {
+export function DesignSummary({ ready, readyHere, line, lockReason, onReady, off = false }) {
   if (!line) return null;
+  if (off) return <div className="ds-line" style={{ ...note, color: "#9a5a00" }} data-testid="design-off">This combination is switched off for now and can't be ordered. Choose another top, bottom, dupatta or colour.</div>;
   const total = (line.price_parts || []).reduce((s, p) => s + p.amount, 0);
   return (
     <div data-testid="design-summary">

@@ -2,6 +2,7 @@ import React, { useState, useEffect } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { supabase } from "../../lib/supabaseClient";
 import { placedAs, rememberPlaced } from "../../utils/placedOnce";
+import { linesOffSale, offSaleMessage } from "../../utils/catalogue/salePause";
 import LogoLoader from "../../components/LogoLoader";
 import { usePopup } from "../../components/Popup";
 import { checkB2bRole } from "../../utils/b2bRoleGuard";
@@ -376,6 +377,8 @@ export default function B2bReviewOrder() {
                 // ===== NEW ORDER: INSERT =====
                 const alreadyNo = placedAs(orderPayload.items);
                 if (alreadyNo) throw new Error(`This order was already placed as ${alreadyNo}. It was not saved a second time.`);
+                const offSale = await linesOffSale(orderPayload.items);
+                if (offSale.length) throw new Error(offSaleMessage(offSale));
                 // salespersonStore is guaranteed non-empty by the guard at handleSubmit entry.
                 //
                 // A stock order asks the RPC for the 'B2B Internal' namespace,

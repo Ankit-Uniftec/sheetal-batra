@@ -19,9 +19,15 @@ import { buildDesignName, findClashes, hasDupatta, priceOf } from "./designPrice
 export const OPTION_KINDS = ["fabric", "top", "bottom", "dupatta", "extra"];
 export const OPTION_LABELS = { fabric: "Fabric or work", top: "Top", bottom: "Bottom", dupatta: "Dupatta", extra: "Extra" };
 export const NO_DUPATTA = "Without Dupatta";
+// "Sold without this part", as an option of its own: a dress with no bottom next to a kurta with one.
+// Saved as an empty value, like every combination without that part.
+export const NO_PART = { fabric: "No fabric named", top: "No top", bottom: "No bottom", dupatta: NO_DUPATTA };
 
 const norm = (v) => String(v ?? "").trim().replace(/\s+/g, " ");
 const low = (v) => norm(v).toLowerCase();
+const isNoPart = (k, v) => k !== "dupatta" && !!NO_PART[k] && low(v) === low(NO_PART[k]);
+/** The options that are garments, without the "No bottom" kind. */
+export const realOptions = (kind, values = []) => (values || []).filter((v) => !isNoPart(kind, v));
 
 /** One key per combination, case and spaces ignored ("" parts kept). */
 export function comboKey(c) {
@@ -39,7 +45,7 @@ export function buildCombos(options = {}, off = []) {
   let combos = [{}];
   for (const k of OPTION_KINDS) {
     const vals = [...new Set((options[k] || []).map(norm).filter(Boolean))];
-    const list = !vals.length ? [""] : k === "extra" ? ["", ...vals] : vals;
+    const list = !vals.length ? [""] : k === "extra" ? ["", ...vals] : [...new Set(vals.map((v) => (isNoPart(k, v) ? "" : v)))];
     combos = combos.flatMap((c) => list.map((v) => ({ ...c, [k]: v })));
   }
   return combos.map((c) => ({ ...c, key: comboKey(c), active: !offSet.has(comboKey(c)) }));
@@ -100,9 +106,9 @@ export function priceTable(draft) {
 export function ruleChoices(draft) {
   return {
     colour: (draft.colours || []).map((c) => norm(c.colour)).filter(Boolean),
-    fabric: draft.options?.fabric || [],
-    top: draft.options?.top || [],
-    bottom: draft.options?.bottom || [],
+    fabric: realOptions("fabric", draft.options?.fabric),
+    top: realOptions("top", draft.options?.top),
+    bottom: realOptions("bottom", draft.options?.bottom),
     dupatta: draft.options?.dupatta || [],
     extra: draft.options?.extra || [],
     size: draft.sizes || [],
@@ -170,10 +176,11 @@ const pct = (v) => (v === "" || v === null || v === undefined ? null : Number(v)
  */
 export function rowsForSave(draft) {
   const opts = draft.options || {};
-  const tops = (opts.top || []).map(norm).filter(Boolean);
-  const bottoms = (opts.bottom || []).map(norm).filter(Boolean);
+  const tops = realOptions("top", opts.top).map(norm).filter(Boolean);
+  const bottoms = realOptions("bottom", opts.bottom).map(norm).filter(Boolean);
   const dupattas = (opts.dupatta || []).map(norm).filter(Boolean);
   const firstColour = (draft.colours || []).find((c) => norm(c.colour));
+  const addOns = [...new Set((draft.addOns || []).map(norm).filter(Boolean))];
   const product = {
     name: norm(draft.name),
     is_design: true,
@@ -188,6 +195,7 @@ export function rowsForSave(draft) {
     default_bottom: bottoms[0] || null,
     default_color: norm(firstColour?.colour) || null,
     has_dupatta: dupattas.some((d) => hasDupatta(d)),
+    extra_options: addOns.length ? addOns : null,
     advance_standard_pct: pct(draft.advanceStandard),
     advance_custom_pct: pct(draft.advanceCustom),
   };
@@ -217,6 +225,45 @@ export function rowsForSave(draft) {
 }
 
 /**
+ * The options behind saved combinations. A part some combinations have and
+ * others do not (a Dress with no bottom beside a Kurta with Salwar) gives the
+ * "No bottom" option too: without it, saving the design would drop those.
+ */
+export function optionsOf(variations = []) {
+  const opts = { fabric: [], top: [], bottom: [], dupatta: [], extra: [] };
+  variations.forEach((v) => OPTION_KINDS.forEach((k) => { const n = norm(v[k]); if (n && !opts[k].some((x) => low(x) === low(n))) opts[k].push(n); }));
+  Object.keys(NO_PART).forEach((k) => {
+    if (opts[k].length && variations.some((v) => !norm(v[k])) && !(k === "dupatta" && opts[k].some((d) => !hasDupatta(d)))) opts[k].push(NO_PART[k]);
+  });
+  return opts;
+}
+
+/**
+ * Combinations to add per colour. Stock, SKU and Shopify links are kept per
+ * colour, so a combination or a colour added in the form needs a row for each
+ * colour; before, only the colourless row was written and the Stock Room had
+ * nothing to count on. A gap that was there before (a colour never made in one
+ * mix) is left alone.
+ *
+ * @param combos     rowsForSave().variations
+ * @param colourIds  the design's colours that are on
+ * @param saved      design_variations rows before this save, with and without a colour
+ */
+export function colourRowsToAdd(combos, colourIds, saved = []) {
+  const coloured = saved.filter((v) => v.colour_id);
+  const have = new Set(coloured.map((v) => `${comboKey(v)}#${v.colour_id}`));
+  const keyHasColour = new Set(coloured.map(comboKey));
+  const colourHasRows = new Set(coloured.map((v) => v.colour_id));
+  const soldBefore = new Set(saved.filter((v) => v.active !== false).map(comboKey));
+  const out = [];
+  combos.filter((c) => c.active !== false).forEach(({ key, active, ...fields }) => colourIds.forEach((id) => {
+    if (have.has(`${key}#${id}`)) return;
+    if (!keyHasColour.has(key) || !colourHasRows.has(id) || !soldBefore.has(key)) out.push({ ...fields, colour_id: id, active: true });
+  }));
+  return out;
+}
+
+/**
  * A draft from saved rows (for editing).
  * @param product    products row
  * @param colours    design_colours rows
@@ -224,9 +271,7 @@ export function rowsForSave(draft) {
  * @param rules      design_price_rules rows
  */
 export function draftFromRows(product, colours = [], variations = [], rules = []) {
-  const opts = { fabric: [], top: [], bottom: [], dupatta: [], extra: [] };
-  const add = (k, v) => { const n = norm(v); if (n && !opts[k].some((x) => low(x) === low(n))) opts[k].push(n); };
-  variations.forEach((v) => OPTION_KINDS.forEach((k) => add(k, v[k])));
+  const opts = optionsOf(variations);
   // Off: every mix that is not sold now. That includes mixes never listed (a Slip
   // that goes with the dress only), or saving would put them on sale. A design
   // moved from the old catalogue also lists a combination per colour: one colour
@@ -248,6 +293,7 @@ export function draftFromRows(product, colours = [], variations = [], rules = []
       id: c.id, colour: c.colour, topColor: c.top_color, bottomColor: c.bottom_color, dupattaColor: c.dupatta_color, imageUrl: c.image_url || "",
     })),
     options: opts,
+    addOns: (product.extra_options || []).map(norm).filter(Boolean),
     off,
     rules: rules.filter((r) => r.active !== false).map((r) => ({
       id: r.id, kind: r.kind, match: r.match || {}, amount: r.amount, discountExempt: r.discount_exempt_amount ?? "", note: r.note || "",
@@ -259,5 +305,5 @@ export const blankDraft = (storeCategory = "All Stores") => ({
   id: null, sku: "", name: "", storeCategory, basePrice: "", noDiscount: 0, advanceStandard: "", advanceCustom: "",
   sizes: ["XS", "S", "M", "L", "XL", "2XL"], imageUrl: "",
   colours: [{ colour: "", topColor: null, bottomColor: null, dupattaColor: null, imageUrl: "" }],
-  options: { fabric: [], top: [], bottom: [], dupatta: [], extra: [] }, off: [], rules: [],
+  options: { fabric: [], top: [], bottom: [], dupatta: [], extra: [] }, addOns: [], off: [], rules: [],
 });

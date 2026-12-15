@@ -14,6 +14,7 @@ import { loadCatalogueSettings } from "../../utils/catalogue/catalogueSettings";
 import { lineTotalOf, patchB2bLine } from "../../utils/orderLine";
 import { designLineFields, repriceDesignLine, designColour, isDesignLine, designChoiceLists, defaultDesignColour, designPhoto, choiceOfLine } from "../../utils/catalogue/designOrderLine";
 import { combinationExtra, extraStillNeeded, extrasOnOffer, startingExtras } from "../../utils/catalogue/productExtras";
+import { isPausedChoice, pausedProductIds, PAUSED_MESSAGE } from "../../utils/catalogue/salePause";
 import { hasDupatta } from "../../utils/catalogue/designPrice";
 import { NO_DUPATTA } from "../../utils/catalogue/designModel";
 import { Section, Fold, Field, Seg, Qty, SizeChips, MeasureGrid, MeasureTabs, ExtraWork, countMeasurements, dateIn } from "../OrderForm/OrderFormUi";
@@ -301,7 +302,8 @@ export default function B2bProductForm() {
         // products were silently dropping off).
         // products_live excludes reserved-but-unfilled barcode rows (name IS NULL)
         // so they can't be picked as a blank, priceless line. See v2/74.
-        fetchAllRows("products_live", (q) => q.select("*, product_extra_prices (*)").order("name")).then(({ data }) => setProducts(data || []));
+        Promise.all([fetchAllRows("products_live", (q) => q.select("*, product_extra_prices (*)").order("name")), pausedProductIds()])
+            .then(([{ data }, paused]) => setProducts((data || []).filter((p) => !paused.has(String(p.id)))));
         supabase.from("colors").select("name, hex").order("name").then(({ data }) => setColors(data || []));
         // hex was added in migration 47; fall back to name-only if it is not
         // there yet so this keeps working before the migration runs.
@@ -668,6 +670,7 @@ export default function B2bProductForm() {
         if (!selectedSize) return { title: "Size Required", message: "Please select a size for this product." };
         if (!deliveryDate) return { title: "Delivery Date Required", message: "Please select a delivery date." };
         if (deliveryDate < dateIn(0)) return { title: "Delivery Date Has Passed", message: "Please select a new delivery date for this product." };
+        if (selectedDesign && isPausedChoice(selectedDesign, currentDesignChoice())) return PAUSED_MESSAGE;
         const noColour = extraWithoutColour(selectedExtrasWithColors);
         if (noColour) return { title: "Colour Required", message: `Please choose a colour for the extra "${noColour.name.trim()}", or remove it.` };
         if (unnamedWork(selectedAdditionals)) return { title: "Customisation Not Named", message: "Please write what is changed or added, or remove its price." };
@@ -917,7 +920,7 @@ export default function B2bProductForm() {
 
                             <Section title="Size">
                                 <SizeChips sizes={availableSizes} value={selectedSize} onPick={setSelectedSize} customLabel={CUSTOM_SIZE} onCustom={selectCustomSize} />
-                                {selectedDesign && !isStockOrder && <DesignSummary line={currentDesignLine()} />}
+                                {selectedDesign && !isStockOrder && <DesignSummary line={currentDesignLine()} off={isPausedChoice(selectedDesign, currentDesignChoice())} />}
                             </Section>
 
                             <Fold title="Measurements" testId="measurements" open={showMeasurements} onToggle={() => setShowMeasurements(!showMeasurements)}

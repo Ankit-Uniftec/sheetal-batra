@@ -21,6 +21,9 @@ const PERIODS = [
   { value: "90", label: "Last 90 days" },
 ];
 
+/** A product that is archived still has a name in the history. */
+const productOf = (view, id) => view.productsById[id] || view.ledger.archivedById[String(id).split("~")[0]] || null;
+
 const when = (iso) => `${formatDay(iso)} ${new Date(iso).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}`;
 
 export default function MovementsScreen({ view, openProduct }) {
@@ -40,16 +43,16 @@ export default function MovementsScreen({ view, openProduct }) {
     if (locationId && m.location_id !== locationId) return false;
     if (period && new Date(m.occurred_at).getTime() < now - Number(period) * 86400000) return false;
     if (!q) return true;
-    const p = view.productsById[m.product_id];
+    const p = productOf(view, m.product_id);
     return [p?.name, p?.sku_id, m.ref_id, m.note, m.actor_email].some((v) => String(v || "").toLowerCase().includes(q));
-  }), [ledger.movements, reason, locationId, period, q, now, view.productsById]);
+  }), [ledger.movements, reason, locationId, period, q, now, view]);
 
   const [visible, more] = usePaged(rows, 60, `${reason}|${locationId}|${period}|${q}`);
 
   const exportCsv = () => {
     const headers = ["when", "sku_id", "design", "size", "location", "change", "stock_count_change", "reason", "reference", "note", "by", "shopify"];
     const data = rows.map((m) => {
-      const p = view.productsById[m.product_id];
+      const p = productOf(view, m.product_id);
       return {
         when: m.occurred_at, sku_id: p?.sku_id || "", design: p?.name || m.product_id, size: m.size,
         location: locationName(m.location_id), change: m.delta, stock_count_change: m.legacy_delta,
@@ -93,10 +96,11 @@ export default function MovementsScreen({ view, openProduct }) {
               </thead>
               <tbody>
                 {visible.map((m) => {
-                  const p = view.productsById[m.product_id];
+                  const p = productOf(view, m.product_id);
+                  const live = !!view.rowsById[m.product_id];
                   return (
-                    <tr key={m.id} className={p ? "is-link" : undefined} onClick={() => p && openProduct(p.id)}>
-                      <td className="is-primary">{p ? <ProductCell product={p} /> : <span className="sr-muted">Product no longer live</span>}</td>
+                    <tr key={m.id} className={live ? "is-link" : undefined} onClick={() => live && openProduct(m.product_id)}>
+                      <td className="is-primary">{p ? <ProductCell product={p} meta={live ? undefined : "Archived product"} /> : <span className="sr-muted">Removed product</span>}</td>
                       <td data-label="When">{when(m.occurred_at)}</td>
                       <td data-label="Type"><Badge tone={REASON_TONE[m.reason] || "plain"}>{REASON_LABELS[m.reason] || m.reason}</Badge></td>
                       <td data-label="Size">{m.size ? sizeLabel(m.size) : "—"}</td>
@@ -176,9 +180,9 @@ export function TransfersScreen({ view, openReceiveTransfer, openAction, canWrit
                           {name(t.from)} → {name(t.to)}
                         </span>
                       </td>
-                      <td data-label="Status">{t.status === "transit" ? <Badge tone="low">In transit</Badge> : <Badge tone="ok">Received</Badge>}</td>
+                      <td data-label="Status">{t.status === "transit" ? <Badge tone="low">In transit</Badge> : t.status === "closed" ? <Badge tone="plain">Now a custom piece</Badge> : <Badge tone="ok">Received</Badge>}</td>
                       <td data-label="Sent">{when(t.occurred_at)}</td>
-                      <td data-label="Received">{t.status === "transit" ? <span className="sr-muted">Waiting</span> : when(t.receivedAt || t.occurred_at)}</td>
+                      <td data-label="Received">{t.status === "transit" ? <span className="sr-muted">Waiting</span> : t.status === "closed" ? "—" : when(t.receivedAt || t.occurred_at)}</td>
                       <td data-label="Designs" className="n">{new Set(t.lines.map((l) => l.product_id)).size}</td>
                       <td data-label="Units" className="n tot">{formatUnits(t.units)}</td>
                       <td data-label="By">{t.actor_email || "—"}</td>
@@ -192,10 +196,10 @@ export function TransfersScreen({ view, openReceiveTransfer, openAction, canWrit
                       </td>
                     </tr>
                     {open[t.id] && t.lines.map((l, i) => {
-                      const p = view.productsById[l.product_id];
+                      const p = productOf(view, l.product_id);
                       return (
                         <tr key={`${t.id}-${i}`} className="sr-subrow">
-                          <td colSpan={4}>{p ? `${p.name} · ${p.sku_id || ""}` : "Product no longer live"}</td>
+                          <td colSpan={4}>{p ? `${p.name} · ${p.sku_id || ""}` : "Removed product"}</td>
                           <td className="n">{l.size ? sizeLabel(l.size) : "One size"}</td>
                           <td className="n">{formatUnits(l.qty)}</td>
                           <td colSpan={3} />
@@ -250,10 +254,10 @@ export function ReceiveTransferForm({ transfer, view, onClose, onDone }) {
           <thead><tr><th>Design</th><th>Size</th><th className="n">Units</th></tr></thead>
           <tbody>
             {transfer.lines.map((l, i) => {
-              const p = view.productsById[l.product_id];
+              const p = productOf(view, l.product_id);
               return (
                 <tr key={i}>
-                  <td>{p ? <ProductCell product={p} /> : "Product no longer live"}</td>
+                  <td>{p ? <ProductCell product={p} /> : "Removed product"}</td>
                   <td>{l.size ? sizeLabel(l.size) : "One size"}</td>
                   <td className="n tot">{formatUnits(l.qty)}</td>
                 </tr>

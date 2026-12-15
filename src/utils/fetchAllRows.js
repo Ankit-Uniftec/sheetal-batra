@@ -37,3 +37,22 @@ export async function fetchAllRows(table, buildQuery) {
   }
   return { data: all, error: null };
 }
+
+/**
+ * The same for a long table, reading several pages at a time. Use it only where
+ * the query has a unique order (e.g. by id), so pages never overlap.
+ */
+export async function fetchAllRowsFast(table, buildQuery, atOnce = 8) {
+  const all = [];
+  for (let from = 0; ; from += PAGE_SIZE * atOnce) {
+    // eslint-disable-next-line no-await-in-loop, no-loop-func
+    const pages = await Promise.all(Array.from({ length: atOnce }, (_, i) =>
+      buildQuery(supabase.from(table)).range(from + i * PAGE_SIZE, from + (i + 1) * PAGE_SIZE - 1)));
+    for (const { data, error } of pages) {
+      // Past the end of the table: some servers say so instead of answering with no rows.
+      if (error && error.code !== "PGRST103") return { data: null, error };
+      all.push(...(data || []));
+      if (!data || data.length < PAGE_SIZE) return { data: all, error: null };
+    }
+  }
+}

@@ -231,6 +231,61 @@ export function Modal({ title, meta, thumb, onClose, children, labelId = "sr-mod
   );
 }
 
+/**
+ * Wide side panel for the details behind a card: `tools` under the title,
+ * `children` scroll. A window opened from it sits above; Escape closes that first.
+ */
+export function Drawer({ title, sub, tools, onClose, children }) {
+  useEscape(() => { if (!document.querySelector(".sr .sr-scrim")) onClose(); });
+  const closeRef = useRef(null);
+  useEffect(() => { closeRef.current?.focus(); }, []);
+  return (
+    <div className="sr-drawer-scrim" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <aside className="sr-drawer is-wide" role="dialog" aria-modal="true" aria-labelledby="sr-drawer-title">
+        <div className="sr-drawer-head">
+          <div>
+            <h2 id="sr-drawer-title">{title}</h2>
+            {sub && <span className="sr-sub">{sub}</span>}
+          </div>
+          <button ref={closeRef} type="button" className="sr-x" onClick={onClose} aria-label="Close"><Icon name="close" width={2} /></button>
+        </div>
+        {tools && <div className="sr-drawer-tools">{tools}</div>}
+        <div className="sr-drawer-body">{children}</div>
+      </aside>
+    </div>
+  );
+}
+
+/** Small yes/no window for a change that needs a second look. */
+export function ConfirmModal({ title, children, confirmLabel, onConfirm, onClose }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  return (
+    <FormModal title={title} onClose={onClose} submitLabel={confirmLabel} submitting={busy} error={error} width={520}
+      onSubmit={async () => {
+        setBusy(true); setError("");
+        try { await onConfirm(); } catch (e) { setError(e.message || "The change could not be saved."); setBusy(false); }
+      }}>
+      {children}
+    </FormModal>
+  );
+}
+
+/** On the order forms: yes / no. `part` = some combinations are switched off. */
+export function SaleSwitch({ state, onChange, label, disabled }) {
+  const [busy, setBusy] = useState(false);
+  const on = state === "on" || state === "part";
+  return (
+    <span className="sr-switch-row" onClick={(e) => e.stopPropagation()}>
+      <button type="button" className={`sr-switch${on ? " is-on" : ""}`} role="switch" aria-checked={on} aria-label={label} disabled={disabled || busy}
+        onClick={async () => { setBusy(true); try { await onChange(!on); } finally { setBusy(false); } }}>
+        <span className="sr-switch-knob" />
+      </button>
+      <span className={`sr-switch-label${on ? " is-on" : ""}`}>{busy ? "…" : state === "part" ? "Partly" : on ? "On" : "Off"}</span>
+    </span>
+  );
+}
+
 export function FilterDrawer({ title = "Filters", sub, onClose, onClear, children }) {
   useEscape(onClose);
   return (
@@ -387,7 +442,7 @@ export function Field({ label, hint, error, children, wide = false }) {
 /** Confirmation that fades after a few seconds. `tone` "ok" | "warn" | "crit". */
 export function Toast({ toast, onDone }) {
   useEffect(() => {
-    if (!toast) return undefined;
+    if (!toast || toast.hold) return undefined;
     const t = setTimeout(onDone, toast.tone === "ok" ? 4500 : 9000);
     return () => clearTimeout(t);
   }, [toast, onDone]);
@@ -403,14 +458,24 @@ export function Toast({ toast, onDone }) {
 /** A modal with a form footer: Cancel and one primary action. */
 // `nav` sits fixed under the title (e.g. a step bar); `foot` replaces the footer (e.g. Back / Next).
 export function FormModal({ title, sub, onClose, onSubmit, submitLabel, submitting, error, children, width = 820, disabled = false, submitInHead = false, nav, foot }) {
-  useEscape(onClose);
+  // Closing by the cross, Escape or a click outside asks first once something was changed.
+  const touched = useRef(false);
+  const [leaving, setLeaving] = useState(false);
+  const close = () => {
+    if (submitting) return;
+    if (leaving) setLeaving(false);
+    else if (touched.current) setLeaving(true);
+    else onClose();
+  };
+  useEscape(close);
+  const onTouch = (e) => { if (e.type !== "click" || e.target.closest?.("button, [role=option]")) touched.current = true; };
   const submitButton = (
     <button type="submit" className="sr-btn sr-btn-primary" disabled={submitting || disabled}>
       {submitting ? "Saving…" : submitLabel}
     </button>
   );
   return (
-    <div className="sr-scrim" onMouseDown={(e) => { if (e.target === e.currentTarget && !submitting) onClose(); }}>
+    <div className="sr-scrim" onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
       <form className="sr-modal sr-form-modal" style={{ width: `min(${width}px, 100%)` }} role="dialog" aria-modal="true" aria-labelledby="sr-form-title"
         onSubmit={(e) => { e.preventDefault(); if (!submitting && !disabled) onSubmit(); }} noValidate>
         <div className={`sr-modal-head${submitInHead ? " has-submit" : ""}`}>
@@ -419,11 +484,19 @@ export function FormModal({ title, sub, onClose, onSubmit, submitLabel, submitti
             {sub && <div className="sr-modal-meta">{sub}</div>}
           </div>
           {submitInHead && submitButton}
-          <button type="button" className="sr-x" onClick={onClose} disabled={submitting} aria-label="Close"><Icon name="close" width={2} /></button>
+          <button type="button" className="sr-x" onClick={close} disabled={submitting} aria-label="Close"><Icon name="close" width={2} /></button>
         </div>
         {nav}
-        <div className="sr-modal-body">
-          {error && <p className="sr-error" role="alert" style={{ marginBottom: 16 }}>{error}</p>}
+        {/* Outside the scrolling part, so it is seen wherever the form is scrolled to. */}
+        {error && <p className="sr-error sr-form-note" role="alert">{error}</p>}
+        {leaving && (
+          <div className="sr-form-note sr-form-leave" role="alertdialog" aria-label="Leave without saving?">
+            <span>Leave without saving? What you changed here will be lost.</span>
+            <button type="button" className="sr-btn" onClick={onClose}>Leave</button>
+            <button type="button" className="sr-btn sr-btn-primary" autoFocus onClick={() => setLeaving(false)}>Keep editing</button>
+          </div>
+        )}
+        <div className="sr-modal-body" onInput={onTouch} onClick={onTouch}>
           {children}
         </div>
         {foot && <div className="sr-form-foot">{foot}</div>}

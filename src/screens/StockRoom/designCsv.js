@@ -12,7 +12,7 @@
 // anything else not in a list is refused, so the lists stay clean.
 // ============================================================
 
-import { buildCombos, comboKey, validateDesign, OPTION_KINDS, NO_DUPATTA } from "../../utils/catalogue/designModel";
+import { buildCombos, comboKey, optionsOf, validateDesign, OPTION_KINDS, NO_DUPATTA, NO_PART } from "../../utils/catalogue/designModel";
 import { hasDupatta } from "../../utils/catalogue/designPrice";
 import { STORE_CATEGORIES, DEFAULT_STORE_CATEGORY } from "../../utils/storeCategory";
 import { SIZE_OPTIONS } from "../../components/AddProduct/csvHelpers";
@@ -23,7 +23,7 @@ export const DESIGN_COLUMNS = [
   "design_sku", "design", "store_category", "base_price", "no_discount_amount", "sizes",
   "collections", "on_sale", "advance_standard_pct", "advance_custom_pct", "design_image_url",
   "colour", "colour_image_url",
-  "fabric_options", "top_options", "bottom_options", "dupatta_options", "extra_options",
+  "fabric_options", "top_options", "bottom_options", "dupatta_options", "extra_options", "add_on_extras",
   "combinations_off", "price_rules",
 ];
 const COLOUR_COLUMNS = ["colour", "colour_image_url"];
@@ -45,7 +45,7 @@ export const DESIGN_TEMPLATE_ROWS = [
     design_sku: "", design: "Raha (EXAMPLE - DELETE BEFORE IMPORT)", store_category: "All Stores", base_price: "37500", no_discount_amount: "0",
     sizes: "XS|S|M|L|XL|2XL", collections: "", on_sale: "no", advance_standard_pct: "", advance_custom_pct: "",
     design_image_url: "", colour: "Burnt Orange", colour_image_url: "https://cdn.shopify.com/s/files/example-orange.jpg",
-    fabric_options: "", top_options: "Kurta|Long Kurta", bottom_options: "Palazzo|Salwar", dupatta_options: "Dupatta|Without Dupatta", extra_options: "",
+    fabric_options: "", top_options: "Kurta|Long Kurta", bottom_options: "Palazzo|Salwar", dupatta_options: "Dupatta|Without Dupatta", extra_options: "", add_on_extras: "",
     combinations_off: "Long Kurta, Palazzo, Without Dupatta", price_rules: "top=Long Kurta:+2000; size=2XL:+1500",
   },
   { design_sku: "", design: "Raha (EXAMPLE - DELETE BEFORE IMPORT)", colour: "Mint Green", colour_image_url: "" },
@@ -59,7 +59,9 @@ const DESIGN_GUIDE = [
   "Leave design_sku blank: new designs are numbered automatically. A design that already exists is changed in the design form, not here.",
   "Lists use | between values (sizes, collections, options). Garment values must be in the form's lists; colours in the colour list.",
   "combinations_off: combinations to switch off, separated by ; with their values separated by , (e.g. Long Kurta, Palazzo, Without Dupatta). Every other mix of the options is on.",
-  "extra_options: the only extras the order forms offer for the design. Each is optional; the outfit is also sold without it. To switch a mix off, add the extra at the end of its combinations_off entry.",
+  "extra_options: an extra that makes a combination of its own, with its own stock (e.g. a Dress with Slip). The outfit is also sold without it. To switch a mix off, add the extra at the end of its combinations_off entry.",
+  "add_on_extras: extras a client can add to any combination (e.g. Potli). The order forms offer these and the extra_options only.",
+  "bottom_options: add No bottom when one of the tops is sold on its own (e.g. a Dress).",
   "price_rules: separated by ; as values:amount. +2000 / -500 adds to the starting price, =48000 sets the price. Values: colour, fabric, top, bottom, dupatta, extra, size, joined by & (e.g. colour=Red&top=Kurta:=48000).",
   "on_sale: yes puts the design on the order form; blank or no saves it as a draft.",
 ];
@@ -181,11 +183,18 @@ export function readDesignFile(parsed, ctx) {
     const options = { fabric: [], top: [], bottom: [], dupatta: [], extra: [] };
     OPTION_KINDS.forEach((k) => {
       pipes(head[OPTION_COLUMN[k]]).forEach((v) => {
-        let hit = pick(lists[k], v);
+        let hit = pick(NO_PART[k] ? [...lists[k], NO_PART[k]] : lists[k], v);
         if (!hit && aliases[k][low(v)]) { hit = aliases[k][low(v)]; notes.push(`${k} "${v}" read as "${hit}".`); }
         if (!hit) errors.push(`${k} "${v}" is not in the ${k} list. Check the spelling, or add it in the design form first.`);
         else if (!pick(options[k], hit)) options[k].push(hit);
       });
+    });
+
+    const addOns = [];
+    pipes(head.add_on_extras).forEach((v) => {
+      const hit = pick(lists.extra, v);
+      if (!hit) errors.push(`add_on_extras "${v}" is not in the extras list. Check the spelling, or add it in the design form first.`);
+      else if (!pick(addOns, hit)) addOns.push(hit);
     });
 
     if (!isYesNo(head.on_sale)) errors.push("on_sale must be yes or no.");
@@ -217,7 +226,7 @@ export function readDesignFile(parsed, ctx) {
       id: null, sku: "", name: clean(head.design), storeCategory: store || DEFAULT_STORE_CATEGORY,
       basePrice: nums.base_price, noDiscount: nums.no_discount_amount === "" ? 0 : nums.no_discount_amount,
       advanceStandard: nums.advance_standard_pct, advanceCustom: nums.advance_custom_pct,
-      sizes: orderedSizes, imageUrl: clean(head.design_image_url), colours, options, off: [], rules: [],
+      sizes: orderedSizes, imageUrl: clean(head.design_image_url), colours, options, addOns, off: [], rules: [],
     };
 
     // combinations to switch off
@@ -259,8 +268,7 @@ const ruleText = (r) => {
 export function designExportRows(designs) {
   const out = [];
   designs.forEach(({ product: p, colours = [], variations = [], rules = [], collections = [] }) => {
-    const opts = { fabric: [], top: [], bottom: [], dupatta: [], extra: [] };
-    variations.forEach((v) => OPTION_KINDS.forEach((k) => { const x = clean(v[k]); if (x && !pick(opts[k], x)) opts[k].push(x); }));
+    const opts = optionsOf(variations);
     const onKeys = new Set(variations.filter((v) => v.active !== false).map((v) => comboKey(v)));
     const off = (variations.length ? buildCombos(opts, []) : []).filter((c) => !onKeys.has(c.key))
       .map((c) => OPTION_KINDS.map((k) => clean(c[k])).filter(Boolean).join(", "));
@@ -270,7 +278,7 @@ export function designExportRows(designs) {
       sizes: (p.available_size || []).join("|"), collections: collections.join("|"), on_sale: p.is_draft ? "no" : "yes",
       advance_standard_pct: p.advance_standard_pct ?? "", advance_custom_pct: p.advance_custom_pct ?? "", design_image_url: p.image_url || "",
       fabric_options: opts.fabric.join("|"), top_options: opts.top.join("|"), bottom_options: opts.bottom.join("|"),
-      dupatta_options: opts.dupatta.join("|"), extra_options: opts.extra.join("|"),
+      dupatta_options: opts.dupatta.join("|"), extra_options: opts.extra.join("|"), add_on_extras: (p.extra_options || []).join("|"),
       combinations_off: off.join("; "), price_rules: rules.filter((r) => r.active !== false).map(ruleText).join("; "),
     };
     const live = colours.filter((c) => c.active !== false).sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0));
@@ -281,7 +289,7 @@ export function designExportRows(designs) {
 
 export const COMBINATION_COLUMNS = [
   "sku_id", "design_sku", "design", "combination", "color", "fabric", "top", "bottom", "dupatta_type", "design_extra",
-  "sizes", "on_hand", "status",
+  "sizes", "on_hand", "mrp", "stock_value", "status",
 ];
 
 /**
@@ -298,8 +306,8 @@ export function combinationExportRows(rows) {
       combination: p.name, color: p.design_colour || (p.design_colours || []).join("|"),
       fabric: c.fabric || "", top: c.top || "", bottom: c.bottom || "",
       dupatta_type: c.dupatta || "", design_extra: c.extra || "",
-      sizes: (r.stock?.sizes || []).join("|"), on_hand: r.stock?.total ?? 0,
-      status: c.active === false ? "Switched off" : r.status || "",
+      sizes: (r.stock?.sizes || []).join("|"), on_hand: r.stock?.total ?? 0, mrp: Math.round(r.price || 0), stock_value: Math.round(r.value || 0),
+      status: c.active === false ? "Not sold any more" : p.is_draft ? "Draft" : p.sale_paused || p.combo_paused ? "Switched off" : r.status || "",
     };
   });
 }

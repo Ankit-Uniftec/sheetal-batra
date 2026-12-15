@@ -4,15 +4,15 @@ import Logo from "../../images/logo.png";
 import useTabParam from "../../hooks/useTabParam";
 import { isProdEnvironment } from "../../utils/appEnvironment";
 import {
-  loadStockRoomUser, loadStockRoomCatalogue, loadStockOrders, loadSales, loadLedger, signOutOfStockRoom,
+  loadStockRoomUser, loadStockRoomCatalogue, loadStockOrders, loadSales, loadLedger, signOutOfStockRoom, checkStockRoomLogin,
 } from "./stockRoomData";
 import { WRITES_ON, SHOPIFY_SYNC_ON, COUNT_CHANGES_ON, PRODUCT_WRITES_ON, COUNT_CHANGING_ACTIONS, syncWithShopify } from "./stockRoomShopify";
 import useStockRoomView from "./useStockRoomView";
-import { Icon, Toast } from "./StockRoomUi";
+import { ConfirmModal, Icon, Toast } from "./StockRoomUi";
 import { formatUnits, timeAgo } from "./stockRoomModel";
 import OverviewScreen from "./OverviewScreen";
 import StockScreen from "./StockScreen";
-import LocationsScreen, { LocationForm } from "./LocationsScreen";
+import LocationsScreen, { GroupForm, LocationForm } from "./LocationsScreen";
 import StockOrdersScreen from "./StockOrdersScreen";
 import ProductsScreen from "./ProductsScreen";
 import IntegrityScreen from "./IntegrityScreen";
@@ -23,6 +23,8 @@ import PieceLabels from "./PieceLabels";
 import StockActionForm from "./StockActionForm";
 import ProductEditor from "./ProductEditor";
 import { comboParts } from "./designStockRows";
+import { setProductPaused, setCombinationPaused, setProductArchived } from "../../utils/catalogue/salePause";
+import { setDesignOnSale } from "../../utils/catalogue/designData";
 import DesignEditor from "./DesignEditor";
 import DesignDetail from "./DesignDetail";
 import ProductImport from "./ProductImport";
@@ -69,6 +71,17 @@ const NAV = [
 const SCREENS = NAV.flatMap((g) => g.items.map((i) => i.id));
 // Links saved before Warehouses became Locations still work.
 const SCREEN_ALIASES = { warehouses: "locations" };
+
+/** Pieces recorded on a product or a design, in any way: stock count, a location, on the way, one-off pieces. */
+const unitsHeld = (view, id) => {
+  const rows = view.rows.filter((r) => r.id === id || r.product.design_product_id === id);
+  const placement = view.ledger?.placementById || {};
+  const counted = rows.reduce((a, r) => {
+    const placed = Object.values(placement[r.id]?.byLocation || {}).reduce((x, sizes) => x + Object.values(sizes).reduce((y, n) => y + n, 0), 0);
+    return a + Math.max(r.stock.tracked && !r.stock.unlimited ? r.stock.total : 0, placed);
+  }, 0);
+  return counted + (view.ledger?.customPieces || []).filter((p) => p.product_id === id).length;
+};
 
 const initials = (name) => String(name || "?").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join("");
 
@@ -117,7 +130,7 @@ export default function StockRoom() {
       const since = syncSinceRef.current || new Date().toISOString();
       syncSinceRef.current = new Date().toISOString();
       const result = await syncWithShopify(cat.products, cat.variants, since);
-      if (result?.updated) setCatalogue(await loadStockRoomCatalogue());
+      if (result?.updated) setCatalogue(await loadStockRoomCatalogue({ drafts: true }));
       setShopifySync({ running: false, result });
     } catch (err) {
       console.error("Shopify sync failed:", err);
@@ -136,7 +149,7 @@ export default function StockRoom() {
     const recent = loadSales(days).then((rows) => setSales({ days, rows })).catch(fail);
     const places = loadLedger().then(setLedger).catch((err) => { setLedger({ installed: false }); fail(err); });
     try {
-      const cat = await loadStockRoomCatalogue();
+      const cat = await loadStockRoomCatalogue({ drafts: true });
       setCatalogue(cat);
       // Not awaited: the screen shows at once, and Shopify's counts land a few seconds later.
       syncFromShopify(cat);
@@ -149,7 +162,7 @@ export default function StockRoom() {
   // After a change: stock totals and locations, not a year of orders.
   const reloadStock = useCallback(async () => {
     try {
-      const [cat, led] = await Promise.all([loadStockRoomCatalogue(), loadLedger()]);
+      const [cat, led] = await Promise.all([loadStockRoomCatalogue({ drafts: true }), loadLedger()]);
       setCatalogue(cat);
       setLedger(led);
     } catch (err) {
@@ -252,14 +265,33 @@ export default function StockRoom() {
   const openImport = useCallback((mode = "products") => setDialog({ kind: "import", mode }), []);
   const openBulkOrders = useCallback(() => setDialog({ kind: "bulkOrders" }), []);
   const editLocation = useCallback((location) => setDialog({ kind: "location", location }), []);
+  const editGroup = useCallback((group) => setDialog({ kind: "group", group }), []);
   const openReceiveTransfer = useCallback((transfer) => { setProductId(null); setDialog({ kind: "receiveTransfer", transfer }); }, []);
 
   // Every dialog reports back the same way: say what happened, close, reload stock.
   const finishDialog = useCallback(async (result) => {
     setDialog(null);
-    if (result?.text) setToast(result);
+    // Says so while the tables still show the numbers from before the save.
+    if (result?.text) setToast({ ...result, text: `${result.text} Updating the lists…`, hold: true });
     await reloadStock();
+    if (result?.text) setToast((t) => (t?.hold ? result : t));
   }, [reloadStock]);
+
+  // On / off the order forms: a whole product, or one combination and/or colour
+  // of a design ({ designId, combo, colourId }). Stock is never touched.
+  const setSale = useCallback(async ({ id, name, pick, draft }, on) => {
+    try {
+      await checkStockRoomLogin(user?.email);
+      if (draft) await setDesignOnSale(id, on);
+      else if (pick) await setCombinationPaused(id, pick, !on);
+      else await setProductPaused(id, !on);
+      setCatalogue(await loadStockRoomCatalogue({ drafts: true }));
+      setToast({ text: on ? `${name} is on the order forms.` : `${name} is switched off: it is not on the order forms. Its stock is unchanged.`, tone: "ok" });
+    } catch (err) {
+      setToast({ text: err.message || "The change could not be saved.", tone: "crit" });
+    }
+  }, [user]);
+  const openArchive = useCallback((product, archive) => { setProductId(null); setDialog({ kind: "archive", product, archive }); }, []);
 
   const notices = useNotices({ view, data, go, openProduct });
   // Stable, so the toast's timer is not restarted by every re-render.
@@ -342,7 +374,7 @@ export default function StockRoom() {
   const productRow = productId ? view.rowsById[productId] : null;
   const screenProps = {
     view, openProduct, go, salesReady: data.salesReady,
-    openAction, canWrite: canWriteStock, canEditProducts, openEditor, openImport, openReceiveTransfer, user,
+    openAction, canWrite: canWriteStock, canEditProducts, openEditor, openImport, openReceiveTransfer, user, setSale, openArchive,
   };
 
   return (
@@ -421,7 +453,7 @@ export default function StockRoom() {
           <StockScreen key={screenOpts.nonce} {...screenProps} warehousesById={warehousesById} initialStatus={screenOpts.status} />
         )}
         {screen === "locations" && (
-          <LocationsScreen {...screenProps} warehouses={data.warehouses} onEditLocation={editLocation} />
+          <LocationsScreen key={screenOpts.nonce} {...screenProps} warehouses={data.warehouses} onEditLocation={editLocation} onEditGroup={editGroup} initialOpen={screenOpts.open} />
         )}
         {screen === "stockorders" && (
           <StockOrdersScreen orders={data.stockOrders} ready={data.ordersReady} view={view} openAction={openAction} canWrite={canWriteStock}
@@ -430,7 +462,7 @@ export default function StockRoom() {
         {screen === "movements" && <MovementsScreen {...screenProps} />}
         {screen === "transfers" && <TransfersScreen key={screenOpts.nonce} {...screenProps} initialStatus={screenOpts.status} />}
         {screen === "halfmade" && <div className="sr-body"><HalfMadeTab /></div>}
-        {screen === "products" && <ProductsScreen {...screenProps} openDesign={openDesign} openDesignView={openDesignView} onBulkDone={finishDialog} />}
+        {screen === "products" && <ProductsScreen key={screenOpts.nonce} {...screenProps} initialShow={screenOpts.show} openDesign={openDesign} openDesignView={openDesignView} onBulkDone={finishDialog} />}
         {screen === "integrity" && <IntegrityScreen {...screenProps} onShopifyRetried={finishDialog} />}
       </main>
 
@@ -442,7 +474,7 @@ export default function StockRoom() {
         <ProductDetail row={productRow} view={view} warehousesById={warehousesById} salesDays={salesDays} onClose={() => setProductId(null)}
           openAction={(mode, initial) => { setProductId(null); openAction(mode, initial); }}
           canWrite={canWriteStock} canEditProducts={canEditProducts} openEditor={openEditor}
-          openDesignView={openDesignView}
+          openDesignView={openDesignView} setSale={setSale} openArchive={openArchive}
           openLabels={(id) => { setProductId(null); setDialog({ kind: "labels", productId: id }); }} />
       )}
       {dialog?.kind === "designView" && (() => {
@@ -452,7 +484,7 @@ export default function StockRoom() {
           <DesignDetail group={group} view={view} onClose={() => setDialog(null)}
             openAction={(mode, initial) => openAction(mode, initial)}
             openProduct={(id) => { setDialog(null); setProductId(id); }}
-            openEditor={openDesign}
+            openEditor={openDesign} setSale={setSale} openArchive={openArchive}
             openLabels={(id) => setDialog({ kind: "labels", productId: id, designId: group.id })}
             canWrite={canWriteStock} canEditProducts={canEditProducts} />
         );
@@ -483,7 +515,34 @@ export default function StockRoom() {
         <ReceiveTransferForm transfer={dialog.transfer} view={view} onClose={() => setDialog(null)} onDone={finishDialog} />
       )}
       {dialog?.kind === "location" && (
-        <LocationForm location={dialog.location} existingNames={(view.ledger?.locations || []).map((l) => l.name.trim().toLowerCase())} onClose={() => setDialog(null)} onDone={finishDialog} />
+        <LocationForm location={dialog.location} existingNames={(view.ledger?.locations || []).map((l) => l.name.trim().toLowerCase())}
+          groups={view.ledger?.groups} groupsReady={view.ledger?.groupsReady} onClose={() => setDialog(null)} onDone={finishDialog} />
+      )}
+
+      {dialog?.kind === "archive" && (() => {
+        const { product, archive } = dialog;
+        const held = archive ? unitsHeld(view, product.id) : 0;
+        return (
+          <ConfirmModal title={archive ? `Archive ${product.name}?` : `Unarchive ${product.name}?`} onClose={() => setDialog(null)}
+            confirmLabel={held ? "Switch off instead" : archive ? "Archive" : "Unarchive"}
+            onConfirm={async () => {
+              if (held) { setDialog(null); await setSale({ id: product.id, name: product.name }, false); return; }
+              await checkStockRoomLogin(user?.email);
+              await setProductArchived(product.id, archive);
+              await finishDialog({ text: archive ? `${product.name} archived. It is under Products, Archived.` : `${product.name} is back in the catalogue and on the order forms.`, tone: "ok" });
+            }}>
+            <p className="sr-help" style={{ fontSize: 14.5 }}>
+              {held
+                ? `${formatUnits(held)} piece${held === 1 ? " is" : "s are"} still recorded on this product, so it can't be archived: they would disappear from every list. Sell, move or recount them first. Switching it off takes it off the order forms now and keeps its stock here.`
+                : archive
+                  ? "It leaves the order forms and these lists. Old orders keep it, and you can bring it back at any time. The website is not changed."
+                  : product.sale_paused ? "It comes back to these lists. It stays off the order forms until you switch it on." : "It comes back to these lists and to the order forms straight away. The website is not changed."}
+            </p>
+          </ConfirmModal>
+        );
+      })()}
+      {dialog?.kind === "group" && (
+        <GroupForm group={dialog.group} groups={view.ledger?.groups} onClose={() => setDialog(null)} onDone={finishDialog} />
       )}
 
       <Toast toast={toast} onDone={dismissToast} />
