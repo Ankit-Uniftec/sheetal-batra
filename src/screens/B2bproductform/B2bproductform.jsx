@@ -317,16 +317,29 @@ export default function B2bProductForm() {
             setDupattaColors(data || []);
         });
         supabase.from("extras").select("name, price, sort_order").order("sort_order").then(({ data }) => setGlobalExtras(data || []));
+        readDesigns();
+    }, []);
+
+    // Designs: read on opening and again when the user comes back to this tab (at
+    // most once a minute), so a combination or extra just added in the Stock Room shows.
+    const designsReadAt = useRef(0);
+    const readDesigns = () => {
+        designsReadAt.current = Date.now();
         Promise.all([loadSellableDesigns(), loadCatalogueSettings()]).then(([d, settings]) => {
             setDesigns(d);
             setCatalogueSettings(settings);
             const extra = Object.values(d).map((x) => x.product);
             if (extra.length) setProducts((prev) => {
-                const ids = new Set(prev.map((x) => String(x.id)));
-                const add = extra.filter((x) => !ids.has(String(x.id)));
-                return add.length ? [...prev, ...add].sort((a, b) => String(a.name || "").localeCompare(String(b.name || ""))) : prev;
+                const keep = prev.filter((x) => !d[x.id]);
+                return [...keep, ...extra].sort((a, b) => String(a.name || "").localeCompare(String(b.name || "")));
             });
         }).catch((e) => console.warn("Designs not loaded:", e.message)).finally(() => setDesignsLoaded(true));
+    };
+    useEffect(() => {
+        const onBack = () => { if (document.visibilityState === "visible" && Date.now() - designsReadAt.current > 60000) readDesigns(); };
+        document.addEventListener("visibilitychange", onBack);
+        return () => document.removeEventListener("visibilitychange", onBack);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
     // ── Release 40: design option picker ──
