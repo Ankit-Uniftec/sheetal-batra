@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-**Read `docs/CLAUDE-WORKING-GUIDE.md` first**: how the owner wants work done (approvals, SQL rules, staging then live) and the catalogue rules agreed so far. The current state of work is kept locally in `../meeting-points/HANDOFF-NOW.md`.
+**Read `CLAUDE-WORKING-GUIDE.md` first**: how the owner wants work done (approvals, SQL rules, staging then live) and the catalogue rules agreed so far. The current state of work is kept locally in `../meeting-points/HANDOFF-NOW.md`.
 
 ## What this is
 
