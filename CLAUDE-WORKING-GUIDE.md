@@ -147,3 +147,67 @@ Rules agreed with the owner (15 Dec 2026), in force:
 - When the owner pastes a SQL result, check it against what you expected and say
   plainly what it means.
 - Verify claims from code before stating them (e.g. what the order form shows).
+
+---
+
+## 9. Meeting the owner's expectations: the working loop
+
+Every request — a feature, a fix, a data change — goes through the same loop. Skipping
+a step is what has caused confusion before.
+
+1. **Understand the business meaning first.** Restate the request in the owner's own
+   terms ("a combination is one way the outfit is put together: top + bottom +
+   dupatta"). If the request touches a business rule (prices, advance, dupatta,
+   colours, stock), write back your understanding as short numbered points and wait
+   for "proceed". Offer a recommended option when you ask, and say why.
+2. **Find the facts before planning.** Read the code path that the screen really uses
+   (don't assume), and check the data: the catalogue sheet, the Shopify export, the
+   SQL dump/tables. Quote what you found in plain words ("the sheet says only Dupatta
+   or Odhni, never Light/Heavy").
+3. **Plan in plain words**: what changes in the app, what SQL runs (staging first),
+   what stays as it is, what you can't decide and will list for the owner.
+4. **Build carefully.** Small, focused edits. Keep old data working. Every SQL change
+   is logged and has an undo. Never silently guess a value the owner cares about
+   (price, dupatta type, default): use the agreed rule, and list what it can't settle.
+5. **Check it yourself.** Lint, related tests (update tests whose old rules changed,
+   add a test for each new rule), production build, and a browser check on the
+   stand-in data or staging when possible. Compare SQL results with what you expected.
+   If something could not be checked, say so explicitly.
+6. **Report** (format below), then ask the one approval question.
+7. **Follow through**: when the owner pastes results, read every row, explain what it
+   means, spot anomalies (duplicates, odd counts, rows that went down) and fix them
+   with a small follow-up script. Confirm the live site version after merges. Update
+   `meeting-points\HANDOFF-NOW.md` and the plan files when a piece of work finishes.
+
+Messages that arrive mid-task are part of the same request: fold them in, say how,
+and keep going. Give a one-line status update when work runs long.
+
+### Report format the owner is used to
+
+- First line: what is done / where it is (staging or live, version number).
+- **What changed** — bullets in owner language (what they'll see on screen).
+- **What to run** — numbered steps: which SQL file, which project (staging/live),
+  in which order, what the result should look like.
+- **What to check** — 3-5 concrete things to look at, with a named example
+  (e.g. "open Zaryab: the Dupatta field shows Without / Light / Heavy").
+- **Anything not checked or uncertain**, and things to watch.
+- Last paragraph: one plain approval question naming the action and target.
+
+## 10. Lessons learned (don't repeat these)
+
+- Adding all extras to every design put dupattas in two places (Dupatta field and
+  Extras) and confused everyone. Always explain where a choice appears on the order
+  form before changing data that feeds it.
+- "Combinations" meant nothing to the owner until explained as the Top/Bottom/Dupatta
+  choices. Use their words, not the data model's.
+- A without-dupatta combination saved with an empty value made "Without Dupatta"
+  disappear from the order form: check how values are actually stored.
+- The Supabase SQL editor shows only the last result; a preview that ends in
+  `rollback` shows nothing. End scripts with one result table.
+- An order form left open keeps old designs; tell the owner to refresh (now it
+  reloads when the tab is revisited).
+- Colour on the order form: verify which field the owner means before claiming
+  "it already shows all colours".
+- `docs/` is gitignored; repo documents go at the repo root.
+- Old products used the catalogue's default top/bottom/colour: take values from the
+  existing data instead of inventing a default.
