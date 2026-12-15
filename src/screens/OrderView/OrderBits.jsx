@@ -74,6 +74,7 @@ export function ItemFacts({ item }) {
       {item.custom_piece_id && (
         <div className="is-wide"><dt>Custom piece {item.custom_piece_code}, from stock, sold as it is</dt><dd>{pieceText || "—"}</dd></div>
       )}
+      {item.worn_by && <div className="is-wide"><dt>Celebrity look</dt><dd>Worn by {item.worn_by}</dd></div>}
       {item.notes && <div className="is-wide"><dt>Notes</dt><dd>{item.notes}</dd></div>}
     </dl>
   );

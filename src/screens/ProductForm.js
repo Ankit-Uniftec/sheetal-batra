@@ -50,6 +50,7 @@ import { designLineFields, isDesignLine, repriceDesignLine, readyCount, designCo
 import { hasDupatta } from "../utils/catalogue/designPrice";
 import { combinationExtra, extraStillNeeded, extrasOnOffer, startingExtras } from "../utils/catalogue/productExtras";
 import { isPausedChoice, pausedProductIds, PAUSED_MESSAGE } from "../utils/catalogue/salePause";
+import { allCelebs, wornByText } from "../utils/catalogue/celebrities";
 import { NO_DUPATTA } from "../utils/catalogue/designModel";
 import useOrderStep from "../hooks/useOrderStep";
 
@@ -2802,11 +2803,11 @@ export default function ProductForm() {
     .map((p) => ({
       label: p.name,
       value: p.id,
-      search: p.sku_id || "",
+      search: `${p.sku_id || ""} ${allCelebs(designs[p.id]).join(" ")}`,
       image: p.image_url || "",
-      note: p.sync_enabled ? "Ready stock (LXRTS)" : p.is_custom_piece ? (Number(p.inventory) > 0 ? "One-off piece" : "One-off piece, none in stock") : "",
+      note: allCelebs(designs[p.id]).length ? wornByText(allCelebs(designs[p.id])) : p.sync_enabled ? "Ready stock (LXRTS)" : p.is_custom_piece ? (Number(p.inventory) > 0 ? "One-off piece" : "One-off piece, none in stock") : "",
       meta: isPrivateSA || !Number(p.base_price) ? "" : `₹${formatIndianNumber(p.base_price)}`,
-      badge: p.new_catalogue ? "NEW" : designs[p.id]?.product.is_draft ? "DRAFT" : null,
+      badge: designs[p.id]?.product.is_draft ? "DRAFT" : allCelebs(designs[p.id]).length ? "★ CELEB" : p.new_catalogue ? "NEW" : null,
     }));
 
   const measureKey = getCategoryKeyFromDisplayName(activeCategory) || activeCategory;

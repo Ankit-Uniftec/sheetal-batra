@@ -1,3 +1,4 @@
+import { celebsFor } from "./celebrities";
 import { buildDesignName, priceOf, isListedCombination, advancePctFor, hasDupatta } from "./designPrice";
 import { cleanMatch, NO_DUPATTA } from "./designModel";
 import { combinationExtra } from "./productExtras";
@@ -187,6 +188,8 @@ export function designLineFields(design, choice = {}, settings = null, { kidsPct
     payment_order_type: custom ? "Custom" : "Standard",
     custom_why: customWhy,
     advance_pct: advancePctFor(p, settings, !custom),
+    // "Worn by" names of this look (r49_01), kept on the order for staff and production
+    worn_by: celebsFor(design, choice).join(", ") || null,
   };
 }
 

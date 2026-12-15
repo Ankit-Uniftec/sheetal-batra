@@ -4,6 +4,7 @@ import { getOrderChannelKey } from "../../utils/barcodeService";
 import { STOCK_HEAD_OPTIONS } from "../../utils/stockProductionHead";
 import { expandDesignCatalogue, comboLedgerRows, comboParts } from "./designStockRows";
 import { withLinkedSales } from "./salesLinks";
+import { loadCelebrities } from "../../utils/catalogue/celebrities";
 import { pausedProductIds } from "../../utils/catalogue/salePause";
 
 // ============================================================
@@ -97,7 +98,7 @@ export async function loadStockRoomCatalogue({ drafts: withDrafts = false } = {}
     pausedProductIds(),
   ]);
   const rawProducts = [...liveProducts, ...drafts.map((p) => ({ ...p, is_draft: true }))]
-    .map((p) => ({ ...p, sale_paused: paused.has(String(p.id)), price_rules: designs.rulesByDesign?.[p.id] }));
+    .map((p) => ({ ...p, sale_paused: paused.has(String(p.id)), price_rules: designs.rulesByDesign?.[p.id], celebs: designs.celebsByDesign?.[p.id] || [] }));
   // Release 40: each combination of a design is a row of its own (designStockRows.js).
   const { products, variants } = expandDesignCatalogue({ products: rawProducts, variants: rawVariants, ...designs });
   return {
@@ -198,17 +199,18 @@ async function loadDesignCombos() {
   const designIds = ids.data.map((r) => r.id);
   // Paged (fetchAllRows): there are more than 1000 combinations, and an unpaged read stops at 1000
   // (before 11 Dec 2026 about half the designs were missing from the Stock Room).
-  const [vars, cols, rules] = await Promise.all([
+  const [vars, cols, rules, celebsByDesign] = await Promise.all([
     // "*": sale_paused is there only after r48_01
     fetchAllRows("design_variations", (q) => q.select("*").in("product_id", designIds).order("id")),
     fetchAllRows("design_colours", (q) => q.select("id, product_id, colour, image_url, active").in("product_id", designIds).order("id")),
     fetchAllRows("design_price_rules", (q) => q.select("*").in("product_id", designIds).eq("active", true).order("id")),
+    loadCelebrities(designIds),
   ]);
   if (rules.error) throw new Error(`Could not load price rules: ${rules.error.message}`);
   const rulesByDesign = {};
   (rules.data || []).forEach((r) => { (rulesByDesign[r.product_id] || (rulesByDesign[r.product_id] = [])).push(r); });
   if (vars.error) throw new Error(`Could not load design combinations: ${vars.error.message}`);
-  return { designIds, designVariations: vars.data || [], designColours: cols.data || [], rulesByDesign };
+  return { designIds, designVariations: vars.data || [], designColours: cols.data || [], rulesByDesign, celebsByDesign };
 }
 
 async function callStockFunction(name, args) {

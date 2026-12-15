@@ -15,6 +15,7 @@ import { lineTotalOf, patchB2bLine } from "../../utils/orderLine";
 import { designLineFields, repriceDesignLine, designColour, isDesignLine, designChoiceLists, defaultDesignColour, designPhoto, choiceOfLine } from "../../utils/catalogue/designOrderLine";
 import { combinationExtra, extraStillNeeded, extrasOnOffer, startingExtras } from "../../utils/catalogue/productExtras";
 import { isPausedChoice, pausedProductIds, PAUSED_MESSAGE } from "../../utils/catalogue/salePause";
+import { allCelebs, wornByText } from "../../utils/catalogue/celebrities";
 import { hasDupatta } from "../../utils/catalogue/designPrice";
 import { NO_DUPATTA } from "../../utils/catalogue/designModel";
 import { Section, Fold, Field, Seg, Qty, SizeChips, MeasureGrid, MeasureTabs, ExtraWork, countMeasurements, dateIn } from "../OrderForm/OrderFormUi";
@@ -808,8 +809,9 @@ export default function B2bProductForm() {
     const choiceLists = selectedDesign ? designChoiceLists(selectedDesign) : { dupattas: [], fabrics: [] };
     const photo = (selectedDesign && designPhoto(selectedDesign, currentDesignChoice())) || selectedProduct?.image_url || null;
     const productOptions = products.map((p) => ({
-        label: p.name, value: p.id, search: p.sku_id || "", image: p.image_url || "", note: p.sku_id || "",
-        meta: isStockOrder || !Number(p.base_price) ? "" : rupees(p.base_price), badge: p.new_catalogue ? "NEW" : null,
+        label: p.name, value: p.id, search: `${p.sku_id || ""} ${allCelebs(designs[p.id]).join(" ")}`, image: p.image_url || "",
+        note: allCelebs(designs[p.id]).length ? `${p.sku_id || ""} · ${wornByText(allCelebs(designs[p.id]))}` : p.sku_id || "",
+        meta: isStockOrder || !Number(p.base_price) ? "" : rupees(p.base_price), badge: allCelebs(designs[p.id]).length ? "★ CELEB" : p.new_catalogue ? "NEW" : null,
     }));
     const groupNames = getRelevantMeasurementCategories();
     const groupName = groupNames.includes(activeCategory) ? activeCategory : groupNames[1] || groupNames[0];

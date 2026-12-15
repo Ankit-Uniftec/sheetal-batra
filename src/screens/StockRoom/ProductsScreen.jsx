@@ -12,6 +12,7 @@ import { loadProductsForExport } from "./stockRoomData";
 import { CSV_COLUMNS, buildCsv, downloadCsv } from "../../components/AddProduct/csvHelpers";
 import { shopifyNumber } from "../../utils/shopifyInventory";
 import NoDiscountBulk from "./NoDiscountBulk";
+import { allCelebs, celebsFor } from "../../utils/catalogue/celebrities";
 
 // The Shopify ID moved into the product's detail view: a 34-character GID in
 // every row pushed the useful columns off-screen on anything but a wide monitor.
@@ -45,6 +46,13 @@ const SALE_OPTIONS = [
   { value: "draft", label: "Draft" },
 ];
 const isDesign = (r) => r.isDesignGroup || isDesignRow(r);
+// "Worn by" names (r49_01): every name of a design, or the names of one combination's look.
+const rowCelebs = (r) => {
+  const p = r.product || {};
+  if (!p.celebs?.length) return [];
+  if (r.isDesignGroup || !p.combo) return allCelebs(p);
+  return celebsFor(p, { ...p.combo, colour: p.design_colour });
+};
 const rowColours = (r) => (r.isDesignGroup ? r.combos.map((c) => c.product.design_colour) : [r.product.design_colour || r.product.default_color])
   .map((c) => String(c || "").trim()).filter(Boolean);
 
@@ -295,6 +303,7 @@ export default function ProductsScreen({ view, openProduct, openDesign, openDesi
   const [hasStock, setHasStock] = useState("");
   const [dupatta, setDupatta] = useState("");
   const [dataState, setDataState] = useState("");
+  const [celeb, setCeleb] = useState("");
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState("");
 
@@ -329,19 +338,20 @@ export default function ProductsScreen({ view, openProduct, openDesign, openDesi
     if (dataState === "noCollection" && (ledger?.collectionsByProduct?.[r.id] || []).length) return false;
     if (dataState === "noDiscount" && !(Number(r.product.discount_exempt_amount) > 0)) return false;
     if (sale && saleState(r) !== sale) return false;
+    if (celeb && (celeb === "yes") !== (rowCelebs(r).length > 0)) return false;
     if (store && ((r.product.store_category || "").trim() || "All Stores") !== store) return false;
     if (status && r.status !== status) return false;
     if (collection && !(ledger?.collectionsByProduct?.[r.id] || []).includes(collection)) return false;
     if (collectionYear && !inCollectionYear(ledger, r.id, collectionYear)) return false;
     if (!q) return true;
     const hit = (p) => [p.name, p.sku_id, p.shopify_product_id].some((v) => String(v || "").toLowerCase().includes(q));
-    return hit(r.product) || (r.isDesignGroup && r.combos.some((c) => hit(c.product)));
-  }), [source, type, store, status, collection, collectionYear, color, size, heldAt, hasStock, dupatta, dataState, sale, flagged, ledger, q]);
+    return hit(r.product) || (r.isDesignGroup && r.combos.some((c) => hit(c.product))) || rowCelebs(r).some((n) => n.toLowerCase().includes(q));
+  }), [source, type, store, status, collection, collectionYear, color, size, heldAt, hasStock, dupatta, dataState, sale, celeb, flagged, ledger, q]);
 
-  const filterKey = [type, store, status, collection, collectionYear, color, size, heldAt, hasStock, dupatta, dataState, sale].join("|");
+  const filterKey = [type, store, status, collection, collectionYear, color, size, heldAt, hasStock, dupatta, dataState, sale, celeb].join("|");
   const [visible, more] = usePaged(rows, 50, `${show}|${filterKey}|${q}`);
-  const activeCount = [type, store, status, collection, collectionYear, color, size, heldAt, hasStock, dupatta, dataState, sale].filter(Boolean).length;
-  const clearAll = () => { setType(""); setStore(""); setStatus(""); setCollection(""); setCollectionYear(""); setColor(""); setSize(""); setHeldAt(""); setHasStock(""); setDupatta(""); setDataState(""); setSaleFilter(""); };
+  const activeCount = [type, store, status, collection, collectionYear, color, size, heldAt, hasStock, dupatta, dataState, sale, celeb].filter(Boolean).length;
+  const clearAll = () => { setCeleb(""); setType(""); setStore(""); setStatus(""); setCollection(""); setCollectionYear(""); setColor(""); setSize(""); setHeldAt(""); setHasStock(""); setDupatta(""); setDataState(""); setSaleFilter(""); };
   const locationOptions = (ledger?.installed ? ledger.locations : []).map((l) => ({ value: l.id, label: l.name }));
   const dataStateOptions = DATA_STATES.filter((d) => d.value !== "noCollection" || ledger?.installed);
   const { totals } = view;
@@ -425,7 +435,7 @@ export default function ProductsScreen({ view, openProduct, openDesign, openDesi
                   return (
                     <tr key={r.id} className={`is-link${state === "off" ? " is-off" : ""}`} onClick={open}>
                       <td className="is-primary"><ProductCell product={cellProduct} /></td>
-                      <td data-label="Type">{typeCell}<div className="sr-muted" style={{ fontSize: 12 }}>{(p.store_category || "").trim() || "All Stores"}</div></td>
+                      <td data-label="Type">{typeCell}{rowCelebs(r).length > 0 && <span className="sr-celeb-badge" title={`Worn by ${rowCelebs(r).join(", ")}`}>★ Celeb</span>}<div className="sr-muted" style={{ fontSize: 12 }}>{(p.store_category || "").trim() || "All Stores"}</div></td>
                       <td data-label="Order forms" onClick={(e) => e.stopPropagation()}>
                         {draft
                           ? (r.isDesignGroup && canEditProducts && <button type="button" className="sr-rowbtn" style={{ margin: 0 }} onClick={() => setSale({ ...target, draft: true }, true)}>Put on sale</button>)
@@ -470,6 +480,7 @@ export default function ProductsScreen({ view, openProduct, openDesign, openDesi
             <SearchSelect options={colorOptions} value={color} onChange={setColor} placeholder="Any colour" label="Colour" />
           </div>
           <Facet label="Dupatta" options={YES_NO} value={dupatta} onChange={setDupatta} />
+          <Facet label="Celebrity looks" options={YES_NO} value={celeb} onChange={setCeleb} />
           <Facet label="Data to check" options={dataStateOptions} value={dataState} onChange={setDataState} />
           {collectionOptions.length > 0 && (
             <div className="sr-facet">

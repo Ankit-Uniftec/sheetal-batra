@@ -48,11 +48,11 @@ test("checkbox dropdown: select all, clear, shift-click range, search and add", 
 test("design form: steps, Next / Back, options as checkboxes, combinations tick in bulk", async () => {
   render(<div className="sr"><DesignEditor productId={null} user={{ email: "x" }} canSave={false} ledger={null} onClose={() => {}} onDone={() => {}} /></div>);
   await waitFor(() => expect(screen.getByRole("navigation", { name: "Design form steps" })).toBeInTheDocument());
-  // a new design has 5 steps (stock and custom pieces come after the first save)
-  expect(screen.getAllByRole("button", { name: /Design|Colours|Options|Prices|Advance/ }).filter((b) => b.className.includes("sr-step"))).toHaveLength(5);
-  expect(screen.getByText("Step 1 of 5 · Design")).toBeInTheDocument();
+  // a new design has 6 steps (Worn by added in r49) (stock and custom pieces come after the first save)
+  expect(screen.getAllByRole("button", { name: /Design|Colours|Options|Prices|Worn by|Advance/ }).filter((b) => b.className.includes("sr-step"))).toHaveLength(6);
+  expect(screen.getByText("Step 1 of 6 · Design")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: /Next: Colours/ }));
-  expect(screen.getByText("Step 2 of 5 · Colours")).toBeInTheDocument();
+  expect(screen.getByText("Step 2 of 6 · Colours")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: /Next: Options/ }));
 
   // Tops: Select all ticks every top
@@ -69,10 +69,10 @@ test("design form: steps, Next / Back, options as checkboxes, combinations tick 
   expect(screen.getByText(/Combinations: 2 of 3 sold/)).toBeInTheDocument();
 
   fireEvent.click(screen.getByRole("button", { name: /Back/ }));
-  expect(screen.getByText("Step 2 of 5 · Colours")).toBeInTheDocument();
+  expect(screen.getByText("Step 2 of 6 · Colours")).toBeInTheDocument();
 
   // Save with errors jumps to the step that needs a fix (the name, on step 1)
   fireEvent.click(screen.getByRole("button", { name: "Save design" }));
-  expect(screen.getByText("Step 1 of 5 · Design")).toBeInTheDocument();
+  expect(screen.getByText("Step 1 of 6 · Design")).toBeInTheDocument();
   expect(screen.getAllByText("needs a fix").length).toBeGreaterThan(0);
 });

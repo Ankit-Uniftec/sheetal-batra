@@ -14,6 +14,7 @@ import { loadCatalogueSettings } from "../../utils/catalogue/catalogueSettings";
 import { loadDesign, loadDesignOptions, saveDesign, setDesignOnSale } from "../../utils/catalogue/designData";
 import CustomPiecesPanel from "./CustomPiecesPanel";
 import DesignShopifyPanel from "./DesignShopifyPanel";
+import { lookValue, lookOf, lookLabel } from "../../utils/catalogue/celebrities";
 
 // ============================================================
 // Stock Room — the new-style design editor (catalogue upgrade, step 3).
@@ -25,7 +26,8 @@ import DesignShopifyPanel from "./DesignShopifyPanel";
 // new-style designs go on sale (steps 4 and 5). Old products are untouched.
 // ============================================================
 
-const SIZES = SIZE_OPTIONS.filter((s) => s !== "7XL" && s !== "8XL" && s !== "XXL");
+// "Free Size": accessories (odhnis, scarves, belts) made as designs (r49_02).
+const SIZES = [...SIZE_OPTIONS.filter((s) => s !== "7XL" && s !== "8XL" && s !== "XXL"), "Free Size"];
 const RULE_KEYS = ["colour", "fabric", "top", "bottom", "dupatta", "extra", "size"];
 const RULE_KEY_LABELS = { colour: "Colour", fabric: "Fabric", top: "Top", bottom: "Bottom", dupatta: "Dupatta", extra: "Extra", size: "Size" };
 const TABLE_LIMIT = 150;
@@ -39,6 +41,7 @@ const STEPS = [
   { id: "colours", label: "Colours", intro: <>Each colour of this design. Picking a colour fills the <b>top, bottom and dupatta</b> colours; change any of them if they differ.</> },
   { id: "options", label: "Options", intro: <>Tick what this design is sold in. Every <b>combination</b> is then listed: untick any that is not sold.</> },
   { id: "prices", label: "Prices", intro: <>Optional. <b>Add</b> rules add to the starting price (all matching ones add up); a <b>Fixed</b> rule sets an exact price. The table shows every resulting price.</> },
+  { id: "celebs", label: "Worn by", intro: <>Optional. <b>Celebrities</b> who wore this design. A name on the whole design shows on every combination; a name on one look shows only there. The order forms show a <b>Celeb</b> badge, find the design by the name and say who wore the chosen look.</> },
   { id: "advance", label: "Advance", intro: <>Optional. Leave empty to use the setting; fill in only if this design needs its own minimum advance.</> },
   { id: "stock", label: "Stock & Shopify", intro: <>Ready pieces per combination and size, and each colour's <b>Shopify product</b>. Receive, move, sell and recount pieces in the Stock Room.</> },
   { id: "custom", label: "Custom pieces", intro: <>Ready pieces made in a combination that is not listed (a client's custom order kept as stock).</> },
@@ -96,7 +99,8 @@ export default function DesignEditor({ productId, user, canSave, ledger, onClose
         setDesignNames(opts.designNames);
         setSettings(s);
         if (saved) {
-          setDraft(draftFromRows(saved.product, saved.colours, saved.variations, saved.rules));
+          setDraft({ ...draftFromRows(saved.product, saved.colours, saved.variations, saved.rules),
+            celebs: (saved.celebs || []).map((r) => ({ name: r.name, look: lookValue(r.colour, r.combo_key) })) });
           setOnSale(saved.product.is_draft !== true);
           setSavedOnSale(saved.product.is_draft !== true);
         }
@@ -167,6 +171,12 @@ export default function DesignEditor({ productId, user, canSave, ledger, onClose
     set({ off: [...off] });
   };
 
+  // ── worn by ──
+  const celebRows = draft.celebs || [];
+  const setCeleb = (i, patch) => set({ celebs: celebRows.map((r, j) => (j === i ? { ...r, ...patch } : r)) });
+  const addCeleb = (look = "") => set({ celebs: [...celebRows, { name: "", look }] });
+  const removeCeleb = (i) => set({ celebs: celebRows.filter((_, j) => j !== i) });
+
   // ── rules ──
   const setRule = (i, patch) => set({ rules: draft.rules.map((r, j) => (j === i ? { ...r, ...patch } : r)) });
   const setRuleValue = (i, key, value) => {
@@ -225,6 +235,7 @@ export default function DesignEditor({ productId, user, canSave, ledger, onClose
     colours: { done: namedColours > 0, note: namedColours ? `${namedColours} colour${namedColours === 1 ? "" : "s"}` : "add colours" },
     options: { done: draft.options.top.length > 0 && activeCombos > 0, note: draft.options.top.length ? `${activeCombos} of ${combos.length} sold` : "tick options" },
     prices: { optional: true, note: priceRange },
+    celebs: { optional: true, note: celebRows.filter((r) => r.name?.trim()).length ? `${celebRows.filter((r) => r.name?.trim()).length} name${celebRows.filter((r) => r.name?.trim()).length === 1 ? "" : "s"}` : "optional" },
     advance: { optional: true, note: draft.advanceStandard || draft.advanceCustom ? "own %" : "setting" },
     stock: { optional: true, note: "per colour" },
     custom: { optional: true, note: "optional" },
@@ -333,7 +344,7 @@ export default function DesignEditor({ productId, user, canSave, ledger, onClose
             </PField>
           </FieldRow>
           <PField label={`Sizes offered (${draft.sizes.length} of ${SIZES.length})`}
-            actions={<SelectAllLink all={SIZES} values={draft.sizes} onChange={(v) => set({ sizes: v })} />}>
+            actions={<SelectAllLink all={SIZES.filter((s) => s !== "Free Size")} values={draft.sizes} onChange={(v) => set({ sizes: v })} />}>
             <Pills options={SIZES} values={draft.sizes}
               onToggle={(sz) => set({ sizes: draft.sizes.includes(sz) ? draft.sizes.filter((x) => x !== sz) : SIZES.filter((x) => x === sz || draft.sizes.includes(x)) })} />
           </PField>
@@ -472,6 +483,38 @@ export default function DesignEditor({ productId, user, canSave, ledger, onClose
           </PField>
         </>
       )}
+
+      {current.id === "celebs" && (() => {
+        const colourNames = draft.colours.map((c) => String(c.colour || "").trim()).filter(Boolean);
+        const sold = combos.filter((c) => c.active);
+        const looks = [
+          { value: "", label: "Whole design (every colour and combination)" },
+          ...colourNames.map((c) => ({ value: lookValue(c, ""), label: `${c}, every combination` })),
+          ...(sold.length > 1 ? sold.map((c) => ({ value: lookValue("", c.key), label: `${comboLabel(c)}, any colour` })) : []),
+          ...colourNames.flatMap((col) => sold.map((c) => ({ value: lookValue(col, c.key), label: `${col} · ${comboLabel(c)}` }))),
+        ];
+        const known = new Set(looks.map((l) => l.value));
+        return (
+          <>
+            {celebRows.map((r, i) => (
+              <div key={i} className="sr-celeb-row">
+                <PField label={`Name ${i + 1}`} htmlFor={`de-celeb-${i}`}>
+                  <input id={`de-celeb-${i}`} className="sr-input" value={r.name} onChange={(e) => setCeleb(i, { name: e.target.value })} placeholder="e.g. Aakriti Ahuja" />
+                </PField>
+                <PField label="Worn in" htmlFor={`de-celeb-look-${i}`}>
+                  <select id={`de-celeb-look-${i}`} className="sr-input" value={r.look} onChange={(e) => setCeleb(i, { look: e.target.value })}>
+                    {!known.has(r.look) && <option value={r.look}>{lookLabel(lookOf(r.look), combos)}</option>}
+                    {looks.map((l) => <option key={l.value || "all"} value={l.value}>{l.label}</option>)}
+                  </select>
+                </PField>
+                <button type="button" className="sr-linkbtn sr-celeb-x" onClick={() => removeCeleb(i)} aria-label={`Remove name ${i + 1}`}>Remove</button>
+              </div>
+            ))}
+            {!celebRows.length && <p className="sr-help">No celebrity names yet.</p>}
+            <button type="button" className="sr-btn" onClick={() => addCeleb("")}>＋ Add a name</button>
+          </>
+        );
+      })()}
 
       {current.id === "advance" && (
         <FieldRow>
