@@ -3,6 +3,7 @@ import { Modal, StockBadge, Badge, Icon, SizeSummary, Thumb, SaleSwitch, Seg } f
 import { formatUnits, formatInr, sizeLabel, sortSizes, comboLabel, collectionLabel, saleState } from "./stockRoomModel";
 import { valueOf } from "./designStockRows";
 import { SaleBadge } from "./StockScreen";
+import { allCelebs, wornByText } from "../../utils/catalogue/celebrities";
 
 // ============================================================
 // A design's overview (11 Dec 2026), the counterpart of ProductDetail for an
@@ -82,6 +83,7 @@ export default function DesignDetail({ group, view, onClose, openAction, openPro
       <SaleBadge row={group} />
       <span className="sr-muted">{colourCount} colour{colourCount === 1 ? "" : "s"} · {combos.length} combination{combos.length === 1 ? "" : "s"}</span>
       {collections.map((c) => <Badge key={c.id} tone="gold">{collectionLabel(c)}</Badge>)}
+      {allCelebs(p).length > 0 && <span className="sr-celeb-badge" title={allCelebs(p).join(", ")}>★ {wornByText(allCelebs(p), 3)}</span>}
     </>
   );
 

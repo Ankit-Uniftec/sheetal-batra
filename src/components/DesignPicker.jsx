@@ -64,12 +64,19 @@ const smallBtn = { minHeight: 40, padding: "0 12px", borderRadius: 4, border: "1
  * @param lockReason  text when a ready piece is not possible, or null
  * @param onReady     (bool) => void; omit to hide the stock part (B2B)
  */
+const celebBadge = { display: "inline-block", padding: "2px 8px", borderRadius: 999, background: "#f6ecd2", color: "#6a4f0c", fontSize: 12, fontWeight: 600, letterSpacing: ".02em" };
+
 export function DesignSummary({ ready, readyHere, line, lockReason, onReady, off = false }) {
   if (!line) return null;
   if (off) return <div className="ds-line" style={{ ...note, color: "#9a5a00" }} data-testid="design-off">This combination is switched off for now and can't be ordered. Choose another top, bottom, dupatta or colour.</div>;
   const total = (line.price_parts || []).reduce((s, p) => s + p.amount, 0);
   return (
     <div data-testid="design-summary">
+      {line.worn_by && (
+        <div className="ds-line" style={{ ...note, color: "#6a4f0c" }} data-testid="design-worn-by">
+          <span style={celebBadge}>★ Celeb</span><span>Worn by <b>{line.worn_by}</b></span>
+        </div>
+      )}
       {onReady && (
         <div className="ds-line" style={note}>
           {ready ? (

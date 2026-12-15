@@ -4,6 +4,7 @@ import { UNLIMITED_SENTINEL } from "../../screens/StockRoom/stockRoomModel";
 import { colourRowsToAdd, comboKey, realOptions, rowsForSave } from "./designModel";
 import { loadCustomPieces, isFreePiece } from "./customPieces";
 import { withoutPaused } from "./salePause";
+import { loadCelebrities, saveCelebrities } from "./celebrities";
 
 // ============================================================
 // Catalogue upgrade (Release 40), step 3: reading and saving new-style designs.
@@ -44,12 +45,13 @@ export async function listDesigns() {
 export async function loadDesign(productId) {
   const { data: product, error } = await supabase.from("products").select("*").eq("id", productId).single();
   if (error) throw new Error(`Could not open this design: ${error.message}`);
-  const [colours, variations, rules] = await Promise.all([
+  const [colours, variations, rules, celebs] = await Promise.all([
     must("colours", supabase.from("design_colours").select("*").eq("product_id", productId)),
     must("combinations", supabase.from("design_variations").select("*").eq("product_id", productId)),
     must("price rules", supabase.from("design_price_rules").select("*").eq("product_id", productId)),
+    loadCelebrities([productId]),
   ]);
-  return { product, colours, variations, rules };
+  return { product, colours, variations, rules, celebs: celebs[productId] || [] };
 }
 
 /** Pick-lists: managed values first, then values already used by old products. */
@@ -225,6 +227,9 @@ export async function saveDesign(draft, userEmail) {
     if (error) throw new Error(error.message);
   }
 
+  // 5. "Worn by" names (r49_01); left alone when the form did not load them
+  if (Array.isArray(draft.celebs)) await saveCelebrities(productId, draft.celebs, userEmail);
+
   return { id: productId, sku };
 }
 
@@ -291,14 +296,15 @@ async function assembleDesigns(products) {
   const ids = products.map((p) => p.id);
   // Paged (fetchAllRows): every design together has more than 1000 combinations and size rows, and an
   // unpaged read stops at 1000 (before 11 Dec 2026 half the designs lost their combinations and ready stock here).
-  const [colours, variations, rules, stock] = await Promise.all([
+  const [colours, variations, rules, stock, celebs] = await Promise.all([
     must("colours", fetchAllRows("design_colours", (q) => q.select("*").in("product_id", ids).eq("active", true).order("sort_order").order("id"))),
     must("combinations", fetchAllRows("design_variations", (q) => q.select("*").in("product_id", ids).eq("active", true).order("id"))),
     must("price rules", fetchAllRows("design_price_rules", (q) => q.select("*").in("product_id", ids).eq("active", true).order("id"))),
     must("stock", fetchAllRows("product_variants", (q) => q.select("id, product_id, variation_id, size, inventory, price").in("product_id", ids).not("variation_id", "is", null).order("id"))),
+    loadCelebrities(ids),
   ]);
   const out = {};
-  products.forEach((p) => { out[p.id] = { product: p, colours: [], variations: [], rules: [], stock: [] }; });
+  products.forEach((p) => { out[p.id] = { product: p, colours: [], variations: [], rules: [], stock: [], celebs: celebs[p.id] || [] }; });
   colours.forEach((r) => out[r.product_id]?.colours.push(r));
   variations.forEach((r) => out[r.product_id]?.variations.push(r));
   rules.forEach((r) => out[r.product_id]?.rules.push(r));

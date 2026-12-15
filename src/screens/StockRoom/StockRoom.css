@@ -986,3 +986,9 @@
 .sr .sr-form-note { margin: 12px 24px 0; flex: none; }
 .sr .sr-form-leave { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 12px 14px; border-radius: 9px; background: var(--sr-gold-soft); border: 1px solid var(--sr-gold-line); font-size: 14px; }
 .sr .sr-form-leave > span { flex: 1; min-width: 200px; }
+
+/* Design form, Worn by: name, look, remove (r49) */
+.sr .sr-celeb-row { display: grid; grid-template-columns: minmax(160px, 1fr) minmax(200px, 1.6fr) auto; gap: 12px; align-items: end; border: 1px solid var(--sr-border-2); border-radius: 12px; padding: 12px 14px 2px; margin-bottom: 10px; }
+.sr .sr-celeb-x { margin-bottom: 18px; min-height: 40px; }
+@media (max-width: 640px) { .sr .sr-celeb-row { grid-template-columns: 1fr; } .sr .sr-celeb-x { margin-bottom: 10px; justify-self: start; } }
+.sr .sr-celeb-badge { display: inline-block; margin-left: 6px; padding: 1px 8px; border-radius: 999px; background: var(--sr-gold-soft, #f6ecd2); color: #6a4f0c; font-size: 11.5px; font-weight: 600; white-space: nowrap; vertical-align: middle; }

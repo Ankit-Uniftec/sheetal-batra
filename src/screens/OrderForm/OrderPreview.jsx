@@ -60,6 +60,7 @@ export function PreviewItems({ items = [], hexFor, showPrices = true, showEach =
                 <div><dt>Ready by</dt><dd>{it.delivery_date ? formatDate(it.delivery_date) : "Not chosen yet"}</dd></div>
                 {it.mode_of_delivery && <div><dt>Deliver to</dt><dd>{it.mode_of_delivery}</dd></div>}
                 {work.length > 0 && <div className="is-wide"><dt>Customisation</dt><dd>{work.map((a) => `${a.name.trim()}${showPrices && Number(a.price) > 0 ? ` (${inr(a.price)}, included)` : ""}`).join(", ")}</dd></div>}
+                {it.worn_by && <div className="is-wide"><dt>Celebrity look</dt><dd>Worn by {it.worn_by}</dd></div>}
                 {it.customised && <div className="is-wide"><dt>Customised piece</dt><dd>{it.customised}</dd></div>}
                 {it.notes && <div className="is-wide"><dt>Notes</dt><dd>{it.notes}</dd></div>}
               </dl>
