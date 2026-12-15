@@ -36,7 +36,12 @@ export function designChoiceLists(design) {
     vars.forEach((v) => { const n = norm(v[k]); if (n && !out.some((x) => same(x, n))) out.push(n); });
     return out;
   };
-  const dupattas = uniq("dupatta").map((d) => (hasDupatta(d) ? d : NO_DUPATTA));
+  // A combination sold without a dupatta may be saved with an empty dupatta (designs
+  // moved from the old catalogue): it still makes "Without Dupatta" a choice, next to
+  // top and bottom, whenever the design is also sold with one.
+  const withOne = vars.some((v) => hasDupatta(v.dupatta));
+  const dupattas = vars.map((v) => (hasDupatta(v.dupatta) ? norm(v.dupatta) : withOne ? NO_DUPATTA : ""))
+    .filter(Boolean).filter((d, i, all) => all.findIndex((x) => same(x, d)) === i);
   return {
     fabrics: uniq("fabric"),
     dupattas: dupattas.filter((d, i) => dupattas.findIndex((x) => same(x, d)) === i),

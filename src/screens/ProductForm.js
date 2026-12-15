@@ -1037,18 +1037,28 @@ export default function ProductForm() {
   // Release 40: new-style designs and the advance setting. Designs that are
   // not drafts are already in products_live; drafts are added only when
   // REACT_APP_CATALOGUE_DRAFT_DESIGNS=on (local testing).
+  // Read again when the associate comes back to this tab (at most once a minute),
+  // so a combination or extra just added in the Stock Room shows without a refresh.
   useEffect(() => {
     let alive = true;
-    Promise.all([loadSellableDesigns(), loadCatalogueSettings()]).then(([d, settings]) => {
-      if (!alive) return;
-      lastDesigns = { designs: d, settings };
-      setDesigns(d);
-      setDesignsLoaded(true);
-      setCatalogueSettings(settings);
-      const extra = Object.values(d).map((x) => x.product);
-      if (extra.length) setProducts((prev) => withDesignProducts(prev, extra));
-    }).catch((e) => { console.warn("Designs not loaded:", e.message); if (alive) setDesignsLoaded(true); });
-    return () => { alive = false; };
+    let lastRead = 0;
+    const read = () => {
+      lastRead = Date.now();
+      Promise.all([loadSellableDesigns(), loadCatalogueSettings()]).then(([d, settings]) => {
+        if (!alive) return;
+        lastDesigns = { designs: d, settings };
+        setDesigns(d);
+        setDesignsLoaded(true);
+        setCatalogueSettings(settings);
+        const extra = Object.values(d).map((x) => x.product);
+        // fresh design rows replace the old ones (their add-on extras may have changed)
+        if (extra.length) setProducts((prev) => withDesignProducts(prev.filter((p) => !d[p.id]), extra));
+      }).catch((e) => { console.warn("Designs not loaded:", e.message); if (alive) setDesignsLoaded(true); });
+    };
+    read();
+    const onBack = () => { if (document.visibilityState === "visible" && Date.now() - lastRead > 60000) read(); };
+    document.addEventListener("visibilitychange", onBack);
+    return () => { alive = false; document.removeEventListener("visibilitychange", onBack); };
   }, []);
 
   // FETCH COLORS (ONE TIME)
