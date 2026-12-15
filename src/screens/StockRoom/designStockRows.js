@@ -14,7 +14,8 @@
 // (comboParts) — see stockRoomData.js toLines / adjustStock / assignSale.
 // ============================================================
 
-import { SIZE_SCALE } from "./stockRoomModel";
+import { SIZE_SCALE, canonicalSize } from "./stockRoomModel";
+import { priceOf } from "../../utils/catalogue/designPrice";
 
 const SEP = "~";
 
@@ -28,6 +29,18 @@ export function comboParts(id) {
 }
 
 const clean = (v) => String(v ?? "").trim();
+
+/** MRP of one piece of a row: a design combination follows its price rules (top, dupatta, size…). */
+export function unitPrice(product, size = "") {
+  const base = Number(product?.base_price) || 0;
+  if (!product?.design_combo || !product.price_rules?.length) return base;
+  const c = product.combo || {};
+  return priceOf({ basePrice: base, rules: product.price_rules },
+    { colour: product.design_colour, fabric: c.fabric, top: c.top, bottom: c.bottom, dupatta: c.dupatta, extra: c.extra, size }).price;
+}
+
+/** Value at MRP of { size: units }. */
+export const valueOf = (product, bySize) => Object.entries(bySize || {}).reduce((a, [size, n]) => a + (Number(n) || 0) * unitPrice(product, size), 0);
 
 /** "Raha - Emerald Green, Velvet, Long Kurta, Palazzo, Light Dupatta" */
 export function comboName(designName, variation, colourName) {
@@ -74,6 +87,8 @@ export function expandDesignCatalogue({ products = [], variants = [], designIds 
     if (coloured.size) combosByDesign[pid] = combosByDesign[pid].filter((v) => v.colour_id || !coloured.has(optionKey(v)) || holding.has(String(v.id)));
   });
 
+  const pausedKeys = new Set((designVariations || []).filter((v) => v && v.sale_paused === true && !v.colour_id).map((v) => `${v.product_id}#${optionKey(v)}`));
+
   const outProducts = [];
   const comboOf = {}; // variation id → row id
   (products || []).forEach((p) => {
@@ -95,6 +110,9 @@ export function expandDesignCatalogue({ products = [], variants = [], designIds 
         design_image: p.image_url,
         image_url: colourPhoto[String(v.colour_id)] || p.image_url,  // each combination shows its colour's photo
         variation_id: v.id,
+        // switched off for now: in this colour, or the combination in every colour
+        combo_paused: v.sale_paused === true || pausedKeys.has(`${p.id}#${optionKey(v)}`),
+        variation_paused: v.sale_paused === true,
         // the combination itself (bulk files name it by these values)
         combo: { colour_id: v.colour_id || null, fabric: clean(v.fabric), top: clean(v.top), bottom: clean(v.bottom), dupatta: clean(v.dupatta), extra: clean(v.extra), sku: clean(v.sku), active: v.active !== false },
         design_colours: coloursOf[p.id] || [],
@@ -111,16 +129,27 @@ export function expandDesignCatalogue({ products = [], variants = [], designIds 
     if (!isDesign.has(String(r.product_id))) { outVariants.push(r); return; }
     const id = r.variation_id && comboOf[r.variation_id];
     if (!id) return; // a design size row without a (live) combination: not stock of any row
-    outVariants.push({ ...r, product_id: id });
-    (seen[id] || (seen[id] = new Set())).add(r.size);
+    // One size can have two records ("XXL" and "2XL"): the empty copy is left out, so it is one column.
+    const own = seen[id] || (seen[id] = new Map());
+    const key = canonicalSize(r.size) === "CUSTOM" ? r.size : canonicalSize(r.size);
+    const other = own.get(key);
+    if (other && !Number(r.inventory)) return;
+    if (other && !Number(other.inventory)) outVariants.splice(outVariants.indexOf(other), 1);
+    const line = { ...r, product_id: id };
+    outVariants.push(line);
+    own.set(key, line);
   });
   // Every size a combination can be received in, at 0 until stock arrives (the
   // database creates the real row on the first receipt).
   outProducts.forEach((p) => {
     if (!p.design_combo) return;
     const sizes = Array.isArray(p.available_size) && p.available_size.length ? p.available_size : SIZE_SCALE;
+    const own = seen[p.id];
+    const made = new Set([...(own?.keys() || [])].map(canonicalSize));
     sizes.forEach((size) => {
-      if (!(seen[p.id] && seen[p.id].has(size))) outVariants.push({ id: null, product_id: p.id, size, inventory: 0, shopify_variant_id: null });
+      if (made.has(canonicalSize(size))) return;
+      made.add(canonicalSize(size));
+      outVariants.push({ id: null, product_id: p.id, size, inventory: 0, shopify_variant_id: null });
     });
   });
   return { products: outProducts, variants: outVariants };

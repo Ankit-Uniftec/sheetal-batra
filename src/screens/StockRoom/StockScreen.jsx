@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from "react";
 import { Topline, Seg, SearchField, StockBadge, ProductCell, Icon, Badge, usePaged, SearchSelect } from "./StockRoomUi";
-import { formatUnits, formatInr, sortSizes, sizeLabel, TYPE_LXRTS, TYPE_CUSTOM, isDesignRow, comboLabel } from "./stockRoomModel";
+import { formatUnits, formatInr, sortSizes, sizeLabel, TYPE_LXRTS, TYPE_CUSTOM, isDesignRow, comboLabel, saleState } from "./stockRoomModel";
 
 const TYPE_DESIGN = "design";
 const TYPE_OPTIONS = [
@@ -26,6 +26,12 @@ const STATUS_OPTIONS = [
 
 /** Type label of a row: Design, LXRTS or Custom piece. */
 const typeLabel = (r) => (r.isDesignGroup || isDesignRow(r) ? "Design" : r.type === TYPE_CUSTOM ? "Custom piece" : "LXRTS");
+
+/** Not on the order forms: said next to the stock level. */
+export function SaleBadge({ row }) {
+  const s = saleState(row);
+  return s === "on" ? null : <Badge tone={s === "off" ? "crit" : "low"}>{{ off: row.product.switched_off ? "Not sold any more" : "Switched off", part: "Partly off", draft: "Draft" }[s]}</Badge>;
+}
 
 /** Placement of a row; a design row adds up its combinations. */
 function placementOf(r, ledger) {
@@ -56,9 +62,9 @@ function DesignCombos({ group, view, warehousesById, openProduct, openAction, ca
             <span className="sr-prodcell-text"><b title={c.product.name}>{comboLabel(c)}</b><em>{c.product.sku_id || "No SKU"}</em></span>
             <span className="sr-sl-meta">
               <SizeChips stock={c.stock} compact />
-              <span className="sr-sl-status"><StockBadge status={c.status} /></span>
+              <span className="sr-sl-status"><StockBadge status={c.status} /><SaleBadge row={c} /></span>
             </span>
-            <span className="n sr-sl-total">{formatUnits(c.stock.total)}</span>
+            <span className="n sr-sl-total">{formatUnits(c.stock.total)}{c.value > 0 && <em>{formatInr(c.value)}</em>}</span>
           </button>
           {open === c.id && <StockDetail row={c} view={view} warehousesById={warehousesById} openProduct={openProduct} openAction={openAction} canWrite={canWrite} />}
         </div>
@@ -147,7 +153,7 @@ function StockDetail({ row, view, warehousesById, openProduct, openAction, canWr
       <div className="sr-sl-detail">
         {p?.toAssign > 0 && (
           <div className="sr-sl-loc" style={{ borderColor: "var(--sr-warn)", background: "var(--sr-warn-bg)" }}>
-            <span className="sr-sl-loc-name">Sold elsewhere<em>Order form or website — no location chosen yet</em></span>
+            <span className="sr-sl-loc-name">Sold, location not chosen<em>Order form or website</em></span>
             {row.type === TYPE_CUSTOM ? <span className="sr-szc-list" /> : <QtyChips bySize={p.toAssignBySize} />}
             <span className="sr-sl-loc-v">{formatUnits(p.toAssign)}</span>
             {canWrite && (
@@ -242,7 +248,7 @@ export default function StockScreen({ view, warehousesById, initialStatus, openP
   const q = search.trim().toLowerCase();
 
   const statusOptions = ledger?.installed
-    ? [...STATUS_OPTIONS, { value: "unassigned", label: "Has unassigned" }, { value: "toassign", label: "Sold elsewhere" }]
+    ? [...STATUS_OPTIONS, { value: "unassigned", label: "Has unassigned" }, { value: "toassign", label: "Sold, location not chosen" }]
     : STATUS_OPTIONS;
 
   const source = show === "designs" ? view.trackedGrouped : view.tracked;
@@ -281,7 +287,7 @@ export default function StockScreen({ view, warehousesById, initialStatus, openP
   const toggle = (id) => setOpen((o) => ({ ...o, [id]: !o[id] }));
 
   const sub = ledger?.installed
-    ? `${formatUnits(view.totals.trackedUnits)} units · ${formatUnits(ledger.totals.placedUnits)} placed · ${formatUnits(ledger.totals.unassignedUnits)} unassigned${ledger.totals.toAssignUnits ? ` · ${formatUnits(ledger.totals.toAssignUnits)} sold elsewhere` : ""}`
+    ? `${formatUnits(view.totals.trackedUnits)} units · ${formatUnits(ledger.totals.placedUnits)} placed · ${formatUnits(ledger.totals.unassignedUnits)} unassigned${ledger.totals.toAssignUnits ? ` · ${formatUnits(ledger.totals.toAssignUnits)} sold, location not chosen` : ""}`
     : `${formatUnits(view.totals.trackedUnits)} units across ${formatUnits(view.trackedGrouped.length)} designs · Made to order is not tracked`;
   const noun = show === "designs" ? "designs" : "rows";
 
@@ -302,7 +308,7 @@ export default function StockScreen({ view, warehousesById, initialStatus, openP
       <div className="sr-body">
         <div className="sr-card">
           <div className="sr-card-head" style={{ marginBottom: 14 }}>
-            <h2>Stock by design</h2>
+            <h2>Stock by design</h2><span className="sr-sub" style={{ marginRight: "auto" }}>{formatUnits(summary.units)} units · {formatInr(summary.value)} at MRP</span>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
               <Seg label="Show" options={SHOW_OPTIONS} value={show} onChange={setShow} />
               <Seg label="Product type" options={TYPE_OPTIONS} value={type} onChange={setType} />
@@ -330,7 +336,7 @@ export default function StockScreen({ view, warehousesById, initialStatus, openP
               <span>Design</span>
               <span>Sizes</span>
               <span>Status</span>
-              <span className="n">Units</span>
+              <span className="n">Units · value</span>
             </div>
             {visible.map((r) => {
               const isOpen = !!open[r.id];
@@ -344,9 +350,9 @@ export default function StockScreen({ view, warehousesById, initialStatus, openP
                     {/* One group on narrow screens, two columns on wide ones (display: contents). */}
                     <span className="sr-sl-meta">
                       <SizeChips stock={r.stock} compact />
-                      <span className="sr-sl-status"><StockBadge status={r.status} /></span>
+                      <span className="sr-sl-status"><StockBadge status={r.status} /><SaleBadge row={r} /></span>
                     </span>
-                    <span className="n sr-sl-total">{r.stock.unlimited ? "∞" : formatUnits(r.stock.total)}</span>
+                    <span className="n sr-sl-total">{r.stock.unlimited ? "∞" : formatUnits(r.stock.total)}{r.value > 0 && <em>{formatInr(r.value)}</em>}</span>
                   </button>
                   {isOpen && (r.isDesignGroup
                     ? <DesignCombos group={r} view={view} warehousesById={warehousesById} openProduct={openProduct} openAction={openAction} canWrite={canWrite} />

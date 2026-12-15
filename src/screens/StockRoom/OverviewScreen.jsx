@@ -1,8 +1,10 @@
 import React, { useMemo, useState } from "react";
 import { Topline, Seg, KpiCard, StockBadge, ProductCell, Badge, SizeSummary, Icon } from "./StockRoomUi";
 import {
-  formatUnits, formatInr, TYPE_LABELS, TYPE_LXRTS, sortSizes, sizeLabel, rebalanceSuggestions, stockAgeing,
+  formatUnits, formatInr, TYPE_LABELS, TYPE_LXRTS, sortSizes, sizeLabel, rebalanceSuggestions, stockAgeing, soldIn,
 } from "./stockRoomModel";
+import { TRANSIT, UNASSIGNED } from "./LocationDrawer";
+import { valueOf } from "./designStockRows";
 import { buildCsv, downloadCsv } from "../../components/AddProduct/csvHelpers";
 
 const AGE_COLOR = { ok: "var(--sr-ok)", gold: "var(--sr-gold)", low: "var(--sr-warn)", crit: "var(--sr-crit)" };
@@ -28,25 +30,28 @@ export default function OverviewScreen({ view, days, setDays, go, openProduct, o
 
   // Stock by location and size: one row per design, size and place, unassigned included.
   const exportCsv = () => {
-    const headers = ["sku_id", "design", "type", "size", "location", "location_type", "units"];
+    const headers = ["sku_id", "design", "type", "size", "location", "location_type", "units", "stock_value"];
     const out = [];
     view.tracked.forEach((r) => {
       if (r.stock.unlimited) return;
-      const base = { sku_id: r.product.sku_id || "", design: r.product.name, type: TYPE_LABELS[r.type] };
+      const base = { sku_id: r.product.sku_id || "", design: r.product.name, type: r.product.design_combo ? "Design" : TYPE_LABELS[r.type] };
+      const add = (size, location, location_type, units) => out.push({
+        ...base, size: size ? sizeLabel(size) : "", location, location_type, units, stock_value: Math.round(valueOf(r.product, { [size]: units })),
+      });
       const p = ledger?.installed ? ledger.placementById[r.id] : null;
       if (!p) {
-        if (r.stock.bySize) Object.entries(r.stock.bySize).forEach(([size, units]) => out.push({ ...base, size: sizeLabel(size), location: "All", location_type: "", units }));
-        else out.push({ ...base, size: "", location: "All", location_type: "", units: r.stock.total });
+        if (r.stock.bySize) Object.entries(r.stock.bySize).forEach(([size, units]) => add(size, "All", "", units));
+        else add("", "All", "", r.stock.total);
         return;
       }
       Object.entries(p.byLocation).forEach(([loc, bySize]) => {
         const l = ledger.locationsById[loc];
         Object.entries(bySize).forEach(([size, units]) => {
-          if (units) out.push({ ...base, size: size ? sizeLabel(size) : "", location: l?.name || "Closed location", location_type: l?.kind || "", units });
+          if (units) add(size, l?.name || "Closed location", l?.kind || "", units);
         });
       });
-      if (r.stock.bySize) Object.entries(p.unassignedBySize).forEach(([size, units]) => out.push({ ...base, size: sizeLabel(size), location: "Unassigned", location_type: "", units }));
-      else if (p.unassigned) out.push({ ...base, size: "", location: "Unassigned", location_type: "", units: p.unassigned });
+      if (r.stock.bySize) Object.entries(p.unassignedBySize).forEach(([size, units]) => { if (units) add(size, "Unassigned", "", units); });
+      else if (p.unassigned) add("", "Unassigned", "", p.unassigned);
     });
     downloadCsv(`stock-by-location-${new Date().toISOString().slice(0, 10)}.csv`, buildCsv(headers, out));
   };
@@ -82,11 +87,17 @@ export default function OverviewScreen({ view, days, setDays, go, openProduct, o
     const out = [];
     view.tracked.forEach((r) => {
       if (r.type !== TYPE_LXRTS) return;
-      const soldBySize = sales.byProduct[r.id]?.bySize || {};
-      r.sizesOut.forEach((s) => { if (soldBySize[s]) out.push({ r, size: s, sold: soldBySize[s] }); });
+      const bySize = sales.byProduct[r.id]?.bySize;
+      if (!bySize) return;
+      r.sizesOut.forEach((s) => {
+        // A design is also made to order: only sizes that were kept ready can sell out.
+        if (r.product.design_combo && !ledger?.everHeld?.has(`${r.id}|${sizeLabel(s)}`)) return;
+        const sold = soldIn(bySize, s);
+        if (sold) out.push({ r, size: s, sold });
+      });
     });
     return out.sort((a, b) => b.sold - a.sold).slice(0, 6);
-  }, [view.tracked, sales.byProduct]);
+  }, [view.tracked, sales.byProduct, ledger]);
 
   // Out of stock designs, the ones that were selling first: an empty design
   // nobody buys matters less than one that sold last week.
@@ -98,7 +109,7 @@ export default function OverviewScreen({ view, days, setDays, go, openProduct, o
 
   return (
     <>
-      <Topline title="Overview" sub="LXRTS and custom piece stock across the catalogue">
+      <Topline title="Overview" sub="Ready stock across the catalogue, with its value at MRP">
         <Seg label="Sales period" options={RANGES} value={days} onChange={setDays} />
         <button type="button" className="sr-btn" onClick={exportCsv}><Icon name="download" width={1.7} />Export CSV</button>
       </Topline>
@@ -107,14 +118,15 @@ export default function OverviewScreen({ view, days, setDays, go, openProduct, o
           <KpiCard icon="stock" label="Units on hand" value={formatUnits(totals.trackedUnits)}
             note={`${formatUnits(totals.designUnits)} designs · ${formatUnits(totals.lxrtsUnits)} LXRTS · ${formatUnits(totals.customUnits)} custom`}
             onClick={() => go("stock")} />
-          <KpiCard icon="inr" label="Stock value" value={formatInr(totals.value)} note="at current list price"
+          <KpiCard icon="inr" label="Stock value" value={formatInr(totals.value)}
+            note={`at MRP${ledger?.totals?.customPieces ? ` · plus ${formatUnits(ledger.totals.customPieces)} one-off pieces, ${formatInr(ledger.totals.customPieceValue)}` : ""}`}
             onClick={() => go("products")} />
           <KpiCard icon="trend" label={`Sold, ${rangeLabel}`} value={salesReady ? formatUnits(sales.trackedUnits) : "…"}
-            note={salesReady ? "LXRTS and custom pieces" : "Loading sales…"} onClick={() => go("products")} />
+            note={salesReady ? "units, made to order included" : "Loading sales…"} onClick={() => go("products")} />
           {/* Out of stock leads: "below 5" covers most LXRTS designs, which
               usually hold one or two of each size, so it can't lead as a number. */}
           <KpiCard icon="alert" label="Out of stock" value={formatUnits(totals.out)}
-            note={`LXRTS and custom pieces · ${formatUnits(totals.low)} more below 5 units · designs with no ready piece are made to order`} onClick={() => go("stock", { status: "out" })} />
+            note={`${formatUnits(totals.low)} more below 5 units · designs with no ready piece are made to order`} onClick={() => go("stock", { status: "out" })} />
         </div>
 
         <div className="sr-grid split">
@@ -127,7 +139,7 @@ export default function OverviewScreen({ view, days, setDays, go, openProduct, o
               </div>
             </div>
             <p className="sr-card-sub">
-              LXRTS units on hand against units sold, by size. Custom pieces have no size split, so they are not on this chart.
+              Units on hand against units sold, by size. Sold includes made to order. Custom pieces have no size split, so they are not on this chart.
               {!salesReady && " Sales are still loading."}
             </p>
             {curve.rows.length ? (
@@ -160,7 +172,7 @@ export default function OverviewScreen({ view, days, setDays, go, openProduct, o
                   const total = bars.reduce((a, b) => a + b.units, 0);
                   if (!bars.length) return <p className="sr-empty">No tracked units yet.</p>;
                   return bars.map((b) => (
-                    <button type="button" className="sr-hbar-row" key={b.id} onClick={() => (b.id === "transit" ? go("transfers", { status: "transit" }) : go("locations"))}>
+                    <button type="button" className="sr-hbar-row" key={b.id} onClick={() => go("locations", { open: { transit: TRANSIT, unassigned: UNASSIGNED }[b.id] || b.id })}>
                       <div className="sr-hbar-l">{b.name}<em>{b.note} · {Math.round((b.units / Math.max(1, total)) * 100)}%</em></div>
                       <div className="sr-hbar-t"><div className="sr-hbar-f" style={{ width: `${Math.max(2, (b.units / max) * 100)}%`, opacity: b.id === "unassigned" || b.id === "transit" ? 0.45 : 1 }} /></div>
                       <div className="sr-hbar-v">{formatUnits(b.units)}</div>
@@ -247,7 +259,7 @@ export default function OverviewScreen({ view, days, setDays, go, openProduct, o
 
           <div className="sr-card">
             <div className="sr-card-head"><h2>Sold out after selling</h2><Badge tone={soldOut.length ? "crit" : "ok"}>{soldOut.length ? `${soldOut.length} sizes` : "none"}</Badge></div>
-            <p className="sr-card-sub">LXRTS sizes that sold in this period and now hold nothing.</p>
+            <p className="sr-card-sub">Sizes kept ready that sold in this period and now hold nothing.</p>
             <div className="sr-hbars" style={{ justifyContent: "flex-start", gap: 4 }}>
               {soldOut.map(({ r, size, sold }) => (
                 <button type="button" key={`${r.id}-${size}`} className="sr-sl-row sr-soldout" onClick={() => openProduct(r.id)}>

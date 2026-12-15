@@ -1,8 +1,10 @@
 import { supabase } from "../../lib/supabaseClient";
-import { fetchAllRows } from "../../utils/fetchAllRows";
+import { fetchAllRows, fetchAllRowsFast } from "../../utils/fetchAllRows";
 import { getOrderChannelKey } from "../../utils/barcodeService";
 import { STOCK_HEAD_OPTIONS } from "../../utils/stockProductionHead";
 import { expandDesignCatalogue, comboLedgerRows, comboParts } from "./designStockRows";
+import { withLinkedSales } from "./salesLinks";
+import { pausedProductIds } from "../../utils/catalogue/salePause";
 
 // ============================================================
 // Stock Room — data access.
@@ -33,7 +35,7 @@ export const STOCK_ROOM_ROLES = ["inventory", "admin", "assistant_cmo", "gm", "c
 // these are confirmed present on both staging and production.
 const PRODUCT_COLUMNS =
   "id, name, sku_id, image_url, base_price, store_category, sync_enabled, is_custom_piece, inventory, available_size, shopify_product_id, " +
-  "top_options, bottom_options, default_top, default_bottom, default_color, has_dupatta, default_dupatta_color, discount_exempt_amount";
+  "top_options, bottom_options, extra_options, default_top, default_bottom, default_color, has_dupatta, default_dupatta_color, discount_exempt_amount";
 // Stock order cards need these (StockOrdersTab.jsx shows the same fields);
 // order_no is enough for getOrderChannelKey on a stock order.
 const STOCK_ORDER_COLUMNS =
@@ -77,20 +79,30 @@ async function must(label, promise) {
 // as soon as the catalogue arrives, instead of waiting on a year of orders.
 
 /** Catalogue and stock: everything the Stock, Warehouses, Products and Integrity screens need. */
-export async function loadStockRoomCatalogue() {
-  const [rawProducts, rawVariants, warehouses, warehouseStock, designs] = await Promise.all([
+// `drafts`: only the Stock Room itself shows designs that are not on sale yet.
+export async function loadStockRoomCatalogue({ drafts: withDrafts = false } = {}) {
+  const [liveProducts, rawVariants, warehouses, warehouseStock, designs, drafts, archived, paused] = await Promise.all([
     must("products", fetchAllRows("products_live", (q) => q.select(PRODUCT_COLUMNS).order("id"))),
-    must("size stock", fetchAllRows("product_variants", (q) =>
+    must("size stock", fetchAllRowsFast("product_variants", (q) =>
       q.select("id, product_id, size, inventory, shopify_variant_id, variation_id").order("id"))),
     must("warehouses", supabase.from("warehouses").select("id, name, location").eq("is_active", true).order("name")),
     must("warehouse stock", fetchAllRows("warehouse_stock", (q) =>
       q.select("id, warehouse_id, product_id, quantity").order("id"))),
     loadDesignCombos(),
+    // Designs saved but not on sale yet: shown with a Draft badge, so a product is seen as soon as it is saved.
+    // (The other drafts are SKU numbers kept for printed labels, not products.)
+    withDrafts ? must("draft designs", supabase.from("products").select(PRODUCT_COLUMNS).eq("is_design", true).eq("is_draft", true).not("is_archived", "is", true).order("id")) : [],
+    !withDrafts ? [] : must("archived products", fetchAllRows("products", (q) =>
+      q.select("id, name, sku_id, image_url, base_price, store_category, is_design, sync_enabled, is_custom_piece, archived_at, merged_into").eq("is_archived", true).order("id"))),
+    pausedProductIds(),
   ]);
+  const rawProducts = [...liveProducts, ...drafts.map((p) => ({ ...p, is_draft: true }))]
+    .map((p) => ({ ...p, sale_paused: paused.has(String(p.id)), price_rules: designs.rulesByDesign?.[p.id] }));
   // Release 40: each combination of a design is a row of its own (designStockRows.js).
   const { products, variants } = expandDesignCatalogue({ products: rawProducts, variants: rawVariants, ...designs });
   return {
     products: products.filter((p) => p && p.name),
+    archived: archived.filter((p) => p.name),
     variants,
     warehouses,
     warehouseStock,
@@ -113,8 +125,8 @@ export async function loadSales(days) {
   const since = new Date(Date.now() - days * 86400000).toISOString();
   // `not is true` rather than `eq false`: legacy rows carry is_stock_order
   // NULL, which an equality filter would silently drop.
-  return must("sales", fetchAllRows("orders", (q) =>
-    q.select(SALES_COLUMNS).gte("created_at", since).not("is_stock_order", "is", true).order("id")));
+  return withLinkedSales(await must("sales", fetchAllRowsFast("orders", (q) =>
+    q.select(SALES_COLUMNS).gte("created_at", since).not("is_stock_order", "is", true).order("id"), 4)));
 }
 
 export async function signOutOfStockRoom() {
@@ -141,14 +153,19 @@ export async function loadLedger() {
     if (isMissingTable(locations.error)) return { installed: false };
     throw new Error(`Could not load locations: ${locations.error.message}`);
   }
-  const [placed, movements, collections, productCollections] = await Promise.all([
+  const [placed, movements, collections, productCollections, groups, pieces] = await Promise.all([
     must("placed stock", fetchAllRows("stock_room_placed", (q) =>
       q.select("*").order("product_id").order("size").order("location_id"))),
     must("stock movements", fetchAllRows("stock_room_movement", (q) => q.select("*").order("id", { ascending: false }))),
     must("collections", supabase.from("stock_room_collection").select("*").order("name")),
     must("product collections", fetchAllRows("stock_room_product_collection", (q) =>
       q.select("product_id, collection_id").order("product_id").order("collection_id"))),
+    supabase.from("stock_room_group").select("*").order("sort_order").order("name"),
+    // One-off pieces kept on a design, not sold yet. They are not in the size counts.
+    supabase.from("design_custom_pieces").select("*").in("status", ["available", "held"]).order("created_at", { ascending: false }),
   ]);
+  if (groups.error && !isMissingTable(groups.error)) throw new Error(`Could not load channels: ${groups.error.message}`);
+  if (pieces.error && !isMissingTable(pieces.error)) throw new Error(`Could not load custom pieces: ${pieces.error.message}`);
   return {
     installed: true,
     locations: locations.data || [],
@@ -157,6 +174,9 @@ export async function loadLedger() {
     movements: comboLedgerRows(movements),
     collections,
     productCollections,
+    groups: groups.data || [],
+    groupsReady: !groups.error,
+    customPieces: pieces.data || [],
     loadedAt: new Date().toISOString(),
   };
 }
@@ -178,12 +198,17 @@ async function loadDesignCombos() {
   const designIds = ids.data.map((r) => r.id);
   // Paged (fetchAllRows): there are more than 1000 combinations, and an unpaged read stops at 1000
   // (before 11 Dec 2026 about half the designs were missing from the Stock Room).
-  const [vars, cols] = await Promise.all([
-    fetchAllRows("design_variations", (q) => q.select("id, product_id, colour_id, fabric, top, bottom, dupatta, extra, sku, active").in("product_id", designIds).order("id")),
+  const [vars, cols, rules] = await Promise.all([
+    // "*": sale_paused is there only after r48_01
+    fetchAllRows("design_variations", (q) => q.select("*").in("product_id", designIds).order("id")),
     fetchAllRows("design_colours", (q) => q.select("id, product_id, colour, image_url, active").in("product_id", designIds).order("id")),
+    fetchAllRows("design_price_rules", (q) => q.select("*").in("product_id", designIds).eq("active", true).order("id")),
   ]);
+  if (rules.error) throw new Error(`Could not load price rules: ${rules.error.message}`);
+  const rulesByDesign = {};
+  (rules.data || []).forEach((r) => { (rulesByDesign[r.product_id] || (rulesByDesign[r.product_id] = [])).push(r); });
   if (vars.error) throw new Error(`Could not load design combinations: ${vars.error.message}`);
-  return { designIds, designVariations: vars.data || [], designColours: cols.data || [] };
+  return { designIds, designVariations: vars.data || [], designColours: cols.data || [], rulesByDesign };
 }
 
 async function callStockFunction(name, args) {
@@ -246,6 +271,16 @@ export const saveLocation = ({ requestId, id, name, kind, city, orderPrefixes, i
     p_request: requestId, p_id: id || null, p_name: name, p_kind: kind, p_city: city || null,
     p_order_prefixes: orderPrefixes || [], p_is_active: isActive !== false, p_sort_order: Number(sortOrder) || 100,
   });
+
+/** Channels: B2B, its partners, the stores. A channel can sit inside another. */
+export const saveGroup = ({ id, name, parentId, sortOrder }) =>
+  callStockFunction("stock_room_save_group", {
+    p_id: id || null, p_name: name, p_parent: parentId || null, p_sort_order: Number(sortOrder) || 100,
+  });
+/** Its locations and inner channels move up one level; no stock is touched. */
+export const deleteGroup = (id) => callStockFunction("stock_room_delete_group", { p_id: id });
+export const setLocationGroup = (locationId, groupId) =>
+  callStockFunction("stock_room_set_location_group", { p_location: locationId, p_group: groupId || null });
 
 // ============================================================
 // Products — written the same way AddProduct.jsx writes them, so a product

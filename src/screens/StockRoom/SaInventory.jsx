@@ -86,9 +86,11 @@ export default function SaInventory() {
     try {
       const piece = await findPiece(code);
       if (!piece) { setScanMsg(`No piece has the code ${code}.`); setScanBox(true); return; }
-      if (!view?.rowsById[piece.product_id]) { setScanMsg(`${code} belongs to a design that is not live.`); setScanBox(true); return; }
+      // A design's piece belongs to its combination's row.
+      const rowId = piece.variation_id ? comboId(piece.product_id, piece.variation_id) : piece.product_id;
+      if (!view?.rowsById[rowId]) { setScanMsg(`${code} belongs to a design that is not live.`); setScanBox(true); return; }
       setScanBox(false);
-      setOpen({ productId: piece.product_id, piece });
+      setOpen({ productId: rowId, piece });
     } catch (e) {
       setScanMsg(e.message);
       setScanBox(true);

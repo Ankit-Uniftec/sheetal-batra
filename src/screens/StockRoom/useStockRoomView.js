@@ -5,6 +5,7 @@ import {
   buildPlacementIndex, placementFor, saleCandidates, assignedOrderLines, groupTransfers, receiptsByOrder,
   TYPE_LXRTS, TYPE_CUSTOM, TYPE_MTO, isDesignRow, groupDesignRows,
 } from "./stockRoomModel";
+import { unitPrice, valueOf } from "./designStockRows";
 
 // ============================================================
 // One memoised view over the loaded rows, shared by every screen so the
@@ -21,7 +22,7 @@ export default function useStockRoomView(data, salesDays, ledger) {
     const rows = data.products.map((product) => {
       productsById[product.id] = product;
       const stock = stockFor(product, variantIndex);
-      const price = Number(product.base_price) || 0;
+      const price = unitPrice(product);
       return {
         id: product.id,
         product,
@@ -31,7 +32,7 @@ export default function useStockRoomView(data, salesDays, ledger) {
         sizesOut: sizesOut(stock),
         sold90: sales90.byProduct[product.id]?.units || 0,
         price,
-        value: stock.tracked && !stock.unlimited ? stock.total * price : 0,
+        value: !stock.tracked || stock.unlimited ? 0 : stock.bySize ? valueOf(product, stock.bySize) : stock.total * price,
       };
     }).sort((a, b) => String(a.product.name).localeCompare(String(b.product.name)));
 
@@ -69,16 +70,30 @@ export default function useStockRoomView(data, salesDays, ledger) {
 
     // Design combinations count per size like LXRTS, but are reported as designs.
     const count = (type) => rows.filter((r) => r.type === type && !isDesignRow(r)).length;
+    // Sales of a design whose combination is not known, or is not listed any more, count on the design.
+    const designSales = {};
+    Object.entries(sales90.byProduct).forEach(([key, p]) => {
+      if (rowsById[key]) return;
+      const id = key.split("~")[0];
+      designSales[id] = (designSales[id] || 0) + p.units;
+    });
+    const grouped = (list) => {
+      const out = groupDesignRows(list);
+      out.forEach((g) => { if (g.isDesignGroup) g.sold90 += designSales[g.id] || 0; });
+      return out;
+    };
     const designRows = rows.filter(isDesignRow);
-    const designGroups = groupDesignRows(rows).filter((r) => r.isDesignGroup);
-    const trackedGrouped = groupDesignRows(tracked);
+    const rowsGrouped = grouped(rows);
+    const designGroups = rowsGrouped.filter((r) => r.isDesignGroup);
+    const trackedGrouped = grouped(tracked);
 
     return {
       rows,
       rowsById,
+      archived: data.archived || [],
       tracked,
       trackedGrouped,
-      rowsGrouped: groupDesignRows(rows),
+      rowsGrouped,
       productsById,
       variantIndex,
       variantsByProduct,
@@ -99,6 +114,7 @@ export default function useStockRoomView(data, salesDays, ledger) {
         designCombos: designRows.length,
         designUnits: designRows.reduce((a, r) => a + r.stock.total, 0),
         designsWithStock: designGroups.filter((g) => g.stock.total > 0).length,
+        drafts: designGroups.filter((g) => g.product.is_draft).length,
         customUnits: counted.filter((r) => r.type === TYPE_CUSTOM).reduce((a, r) => a + r.stock.total, 0),
         value: counted.reduce((a, r) => a + r.value, 0),
         out: counted.filter((r) => r.status === "out").length,
@@ -115,8 +131,12 @@ export default function useStockRoomView(data, salesDays, ledger) {
     const trackedIds = new Set(base.tracked.map((r) => r.id));
     let trackedUnits = 0;
     const trackedBySize = {};
+    const designIds = new Set(base.trackedGrouped.filter((g) => g.isDesignGroup).map((g) => g.id));
     Object.entries(summary.byProduct).forEach(([pid, p]) => {
-      if (!trackedIds.has(pid)) return;
+      if (!trackedIds.has(pid)) {
+        if (designIds.has(pid.split("~")[0])) trackedUnits += p.units;
+        return;
+      }
       trackedUnits += p.units;
       if (productType(base.productsById[pid]) !== TYPE_LXRTS) return;
       Object.entries(p.bySize).forEach(([s, q]) => { const l = sizeLabel(s); trackedBySize[l] = (trackedBySize[l] || 0) + q; });
@@ -164,13 +184,30 @@ export default function useStockRoomView(data, salesDays, ledger) {
       });
     });
 
+    // What each place holds: pieces, their value at MRP, designs, and one-off
+    // pieces. `hidden` are units recorded on a product that was archived since.
+    const archivedById = {};
+    (data.archived || []).forEach((p) => { archivedById[p.id] = p; });
+    const designOf = (id) => base.productsById[id]?.design_product_id || String(id).split("~")[0];
+    const statsAt = (loc) => {
+      const designs = new Set();
+      let units = 0; let value = 0; let hidden = 0;
+      Object.entries(index.byLocation[loc] || {}).forEach(([pid, sizes]) => {
+        const n = Object.values(sizes).reduce((a, q) => a + q, 0);
+        if (!n) return;
+        units += n;
+        designs.add(designOf(pid));
+        const row = base.rowsById[pid];
+        if (!row) hidden += n;
+        value += row ? valueOf(row.product, sizes) : n * (Number(archivedById[String(pid).split("~")[0]]?.base_price) || 0);
+      });
+      const pieces = (ledger.customPieces || []).filter((p) => p.location_id === loc);
+      return { units, value, hidden, designs: designs.size, pieces: pieces.length, pieceValue: pieces.reduce((a, p) => a + (Number(p.price) || 0), 0) };
+    };
     const locationStats = {};
-    locations.forEach((l) => {
-      const products = index.byLocation[l.id] || {};
-      let units = 0;
-      Object.values(products).forEach((sizes) => Object.values(sizes).forEach((q) => { units += q; }));
-      locationStats[l.id] = { units, designs: Object.keys(products).length };
-    });
+    locations.forEach((l) => { locationStats[l.id] = statsAt(l.id); });
+    const transitStats = transitId ? statsAt(transitId) : { units: 0, value: 0, hidden: 0, designs: 0, pieces: 0, pieceValue: 0 };
+    const customPieces = ledger.customPieces || [];
 
     const collectionsById = {};
     (ledger.collections || []).forEach((c) => { collectionsById[c.id] = c; });
@@ -196,11 +233,18 @@ export default function useStockRoomView(data, salesDays, ledger) {
       locations,
       locationsById,
       locationStats,
+      transitStats,
+      archivedById,
+      customPieces,
+      groups: ledger.groups || [],
+      groupsReady: ledger.groupsReady === true,
       placementById,
       toAssign: toAssign.sort((a, b) => (b.candidates[0] ? new Date(b.candidates[0].order.created_at) : 0)
         - (a.candidates[0] ? new Date(a.candidates[0].order.created_at) : 0)),
       assignedKeys,
       movements: ledger.movements,
+      // Sizes that were ever kept ready: "row|size".
+      everHeld: new Set(ledger.movements.filter((m) => m.delta > 0).map((m) => `${m.product_id}|${sizeLabel(m.size)}`)),
       transfers: groupTransfers(ledger.movements, transitId),
       receipts: receiptsByOrder(ledger.movements),
       shopifyUnsent: ledger.movements.filter((m) => ["pending", "not_sent", "failed"].includes(m.shopify_status)),
@@ -212,6 +256,9 @@ export default function useStockRoomView(data, salesDays, ledger) {
         inTransitUnits,
         unassignedUnits,
         toAssignUnits,
+        placedValue: Object.values(locationStats).reduce((a, s) => a + s.value, 0),
+        customPieces: customPieces.length,
+        customPieceValue: customPieces.reduce((a, p) => a + (Number(p.price) || 0), 0),
       },
       loadedAt: ledger.loadedAt,
     };

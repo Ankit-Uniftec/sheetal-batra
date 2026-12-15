@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo, useRef } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { supabase } from "../../lib/supabaseClient";
 import { placedAs, rememberPlaced } from "../../utils/placedOnce";
+import { linesOffSale, offSaleMessage } from "../../utils/catalogue/salePause";
 import "./CommsReviewOrder.css";
 import Logo from "../../images/logo.png";
 import { lineTotalOf } from "../../utils/orderLine";
@@ -268,6 +269,8 @@ export default function CommsReviewOrder() {
 
       const alreadyNo = placedAs(orderRow.items);
       if (alreadyNo) throw new Error(`This order was already placed as ${alreadyNo}. It was not saved a second time.`);
+      const offSale = await linesOffSale(orderRow.items);
+      if (offSale.length) throw new Error(offSaleMessage(offSale));
 
       const { data: orderNo, error: rpcError } = await supabase.rpc("generate_order_no", { p_store: "COMMS" });
       if (rpcError) throw rpcError;

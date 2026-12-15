@@ -7,7 +7,7 @@ import { SIZE_OPTIONS } from "../../components/AddProduct/csvHelpers";
 import { STORE_CATEGORIES } from "../../utils/storeCategory";
 import { formatIndianNumber } from "../../utils/formatIndianNumber";
 import {
-  OPTION_KINDS, OPTION_LABELS, blankDraft, buildCombos, comboLabel, draftFromRows, priceTable, ruleChoices, validateDesign,
+  NO_PART, OPTION_KINDS, OPTION_LABELS, blankDraft, buildCombos, comboLabel, draftFromRows, priceTable, ruleChoices, validateDesign,
 } from "../../utils/catalogue/designModel";
 import { advancePctFor } from "../../utils/catalogue/designPrice";
 import { loadCatalogueSettings } from "../../utils/catalogue/catalogueSettings";
@@ -76,8 +76,9 @@ export default function DesignEditor({ productId, user, canSave, ledger, onClose
   const [saving, setSaving] = useState(false);
   const [showAllPrices, setShowAllPrices] = useState(false);
   const [step, setStep] = useState("design");
-  // On sale = offered on the order form (products.is_draft false). A new design starts as a draft.
-  const [onSale, setOnSale] = useState(false);
+  // On sale = offered on the order form (products.is_draft false).
+  // A new product goes on the order forms when saved, unless this is switched off.
+  const [onSale, setOnSale] = useState(!isEdit);
   const [savedOnSale, setSavedOnSale] = useState(false);
   const [comboQuery, setComboQuery] = useState("");
   const [lastCombo, setLastCombo] = useState(null);
@@ -149,6 +150,8 @@ export default function DesignEditor({ productId, user, canSave, ledger, onClose
   };
 
   // ── options ──
+  // "No bottom" is always on offer; "No top" and "No fabric named" only where a saved design has it.
+  const optionList = (k) => (NO_PART[k] && k !== "dupatta" && (k === "bottom" || draft.options[k].includes(NO_PART[k])) ? [...lists[k], NO_PART[k]] : lists[k]);
   const setOption = (kind, values) => set({ options: { ...draft.options, [kind]: values } });
   const createOption = (kind, text) => {
     const v = String(text || "").trim();
@@ -215,7 +218,7 @@ export default function DesignEditor({ productId, user, canSave, ledger, onClose
 
   const activeCombos = combos.filter((c) => c.active).length;
   const namedColours = draft.colours.filter((c) => String(c.colour || "").trim()).length;
-  const errorSteps = new Set(errors.map(stepOfError));
+  const errorSteps = new Set(errors.filter((e) => !/^Nothing was saved/.test(e)).map(stepOfError));
   const steps = STEPS.filter((st) => isEdit || (st.id !== "stock" && st.id !== "custom"));
   const stepState = {
     design: { done: !!draft.name.trim() && Number(draft.basePrice) > 0 && draft.sizes.length > 0, note: draft.sizes.length ? `${draft.sizes.length} sizes` : "name, price, sizes" },
@@ -372,12 +375,16 @@ export default function DesignEditor({ productId, user, canSave, ledger, onClose
         <>
           <FieldRow three>
             {OPTION_KINDS.map((k) => (
-              <MultiSelect key={k} id={`de-opt-${k}`} label={OPTION_LABELS[k]} options={lists[k].map((v) => ({ value: v, label: v }))}
+              <MultiSelect key={k} id={`de-opt-${k}`} label={k === "extra" ? "Extra with its own stock" : OPTION_LABELS[k]} options={optionList(k).map((v) => ({ value: v, label: v }))}
                 values={draft.options[k]} onChange={(v) => setOption(k, v)} placeholder={`Choose ${OPTION_LABELS[k].toLowerCase()}`}
                 createLabel={k === "dupatta" ? undefined : `Add ${OPTION_LABELS[k].toLowerCase()}`} onCreate={k === "dupatta" ? undefined : (t) => createOption(k, t)}
-                help={k === "dupatta" ? "Also tick Without Dupatta if it is sold without." : k === "extra" ? "Only these show on the order forms. Each is optional: the outfit is sold with and without it." : undefined} />
+                help={k === "dupatta" ? "Also tick Without Dupatta if it is sold without." : k === "extra" ? "Doubles the combinations. Only for an extra kept as ready stock with the outfit, e.g. a Dress with Slip."
+                  : k === "bottom" ? "Also tick No bottom if a top is sold on its own, e.g. a Dress." : undefined} />
             ))}
           </FieldRow>
+          <MultiSelect id="de-addons" label="Extras clients can add" options={lists.extra.map((v) => ({ value: v, label: v }))}
+            values={draft.addOns || []} onChange={(v) => set({ addOns: v })} placeholder="Choose extras, e.g. Potli"
+            help="The order forms offer these with any combination, at the price in the extras list." />
           <PField label={`Combinations: ${activeCombos} of ${combos.length} sold`}
             help="A ticked combination takes the standard advance; anything else a client asks for takes the custom advance. Shift-click to tick or untick a range.">
             {combos.length ? (

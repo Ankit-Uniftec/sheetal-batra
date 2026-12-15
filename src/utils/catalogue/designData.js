@@ -1,8 +1,9 @@
 import { supabase } from "../../lib/supabaseClient";
 import { fetchAllRows } from "../fetchAllRows";
 import { UNLIMITED_SENTINEL } from "../../screens/StockRoom/stockRoomModel";
-import { comboKey, rowsForSave } from "./designModel";
+import { colourRowsToAdd, comboKey, realOptions, rowsForSave } from "./designModel";
 import { loadCustomPieces, isFreePiece } from "./customPieces";
+import { withoutPaused } from "./salePause";
 
 // ============================================================
 // Catalogue upgrade (Release 40), step 3: reading and saving new-style designs.
@@ -83,7 +84,7 @@ async function nextSku() {
 /** New option values typed in the editor become managed values (ignored if already there). */
 async function rememberOptionValues(draft, userEmail) {
   const rows = [];
-  ["fabric", "top", "bottom", "extra"].forEach((kind) => (draft.options?.[kind] || []).forEach((value) => {
+  ["fabric", "top", "bottom", "extra"].forEach((kind) => realOptions(kind, [...(draft.options?.[kind] || []), ...(kind === "extra" ? draft.addOns || [] : [])]).forEach((value) => {
     if (String(value || "").trim()) rows.push({ kind, value: String(value).trim(), created_by: userEmail || null });
   }));
   for (const row of rows) {
@@ -128,11 +129,17 @@ export async function saveDesign(draft, userEmail) {
   }
 
   // 2. colours
-  const { data: oldColours, error: cErr } = await supabase.from("design_colours").select("id").eq("product_id", productId);
+  const { data: oldColours, error: cErr } = await supabase.from("design_colours").select("id, colour, active").eq("product_id", productId);
   if (cErr) throw new Error(cErr.message);
   const keepColour = new Set();
+  // Removed earlier and chosen again: the same row is switched back on (a name can be there once).
+  const backOn = new Set();
+  const sameName = (a, b) => String(a || "").trim().toLowerCase() === String(b || "").trim().toLowerCase();
   for (const c of colours) {
-    const { id, ...fields } = c;
+    const { id: draftId, ...fields } = c;
+    const earlier = draftId ? null : (oldColours || []).find((o) => o.active === false && sameName(o.colour, c.colour));
+    if (earlier) backOn.add(earlier.id);
+    const id = draftId || earlier?.id;
     if (id) {
       keepColour.add(id);
       const { error } = await supabase.from("design_colours").update(fields).eq("id", id);
@@ -149,7 +156,8 @@ export async function saveDesign(draft, userEmail) {
     if (error) throw new Error(error.message);
   }
 
-  // 3. combinations (one row per combination, all colours)
+  // 3. combinations (one row per combination for all colours, and one per colour for its stock)
+  const fresh = [];
   const { data: oldVars, error: vErr } = await supabase.from("design_variations").select("id, fabric, top, bottom, dupatta, extra, active").eq("product_id", productId).is("colour_id", null);
   if (vErr) throw new Error(vErr.message);
   const byKey = new Map((oldVars || []).map((v) => [comboKey(v), v]));
@@ -164,8 +172,7 @@ export async function saveDesign(draft, userEmail) {
         if (error) throw new Error(error.message);
       }
     } else {
-      const { error } = await supabase.from("design_variations").insert({ ...fields, product_id: productId, created_by: userEmail || null });
-      if (error) throw new Error(`Combination ${key}: ${error.message}`);
+      fresh.push({ ...fields, colour_id: null });
     }
   }
   const dropVars = (oldVars || []).filter((v) => !seen.has(comboKey(v)) && v.active).map((v) => v.id);
@@ -175,21 +182,26 @@ export async function saveDesign(draft, userEmail) {
   }
   // 3b. a design moved from the old catalogue (r41) also lists each combination
   // per colour (stock, SKU, Shopify link): those follow the combination's on/off.
-  const { data: colourVars, error: cvErr } = await supabase.from("design_variations").select("id, fabric, top, bottom, dupatta, extra, active").eq("product_id", productId).not("colour_id", "is", null);
+  const { data: colourVars, error: cvErr } = await supabase.from("design_variations").select("id, colour_id, fabric, top, bottom, dupatta, extra, active").eq("product_id", productId).not("colour_id", "is", null);
   if (cvErr) throw new Error(cvErr.message);
   const activeByKey = new Map(variations.map((v) => [v.key, v.active !== false]));
   // Only a combination switched on now turns its colours on: one colour switched off on its own stays off.
   const soldBefore = new Set([...(oldVars || []), ...(colourVars || [])].filter((v) => v.active !== false).map((v) => comboKey(v)));
   const turnOn = []; const turnOff = [];
   (colourVars || []).forEach((v) => {
-    const want = activeByKey.get(comboKey(v)) === true;
-    if (want && v.active === false && !soldBefore.has(comboKey(v))) turnOn.push(v.id);
+    const want = activeByKey.get(comboKey(v)) === true && keepColour.has(v.colour_id);
+    if (want && v.active === false && (backOn.has(v.colour_id) || !soldBefore.has(comboKey(v)))) turnOn.push(v.id);
     if (!want && v.active !== false) turnOff.push(v.id);
   });
   for (const [ids, active] of [[turnOn, true], [turnOff, false]]) {
     if (!ids.length) continue;
     const { error } = await supabase.from("design_variations").update({ active }).in("id", ids);
     if (error) throw new Error(error.message);
+  }
+  fresh.push(...colourRowsToAdd(variations, [...keepColour], [...(oldVars || []), ...(colourVars || [])]));
+  for (let i = 0; i < fresh.length; i += 400) {
+    const { error } = await supabase.from("design_variations").insert(fresh.slice(i, i + 400).map((v) => ({ ...v, product_id: productId, created_by: userEmail || null })));
+    if (error) throw new Error(`The new combinations could not be saved: ${error.message}`);
   }
 
   // 4. price rules
@@ -246,7 +258,7 @@ export async function loadSellableDesigns() {
     if (!showDraftDesigns()) q = q.not("is_draft", "is", true);
     const { data: products, error } = await q;
     if (error) { if (!isMissingTable(error) && !/is_design/.test(error.message || "")) console.warn("Designs not loaded:", error.message); return {}; }
-    return await assembleDesigns(products);
+    return withoutPaused(await assembleDesigns((products || []).filter((p) => p.sale_paused !== true)));
   } catch (e) {
     console.warn("Designs not loaded:", e.message);
     return {};
@@ -393,18 +405,6 @@ export async function findCustomPieceByCode(code) {
 export async function setDesignOnSale(productId, onSale) {
   const { error } = await supabase.from("products").update({ is_draft: !onSale }).eq("id", productId);
   if (error) throw new Error(`Could not ${onSale ? "put the design on sale" : "set the design back to draft"}: ${error.message}`);
-}
-
-/** Draft designs (not on the order form, so not in the Stock Room's live catalogue). */
-export async function listDraftDesigns() {
-  try {
-    const { data, error } = await supabase.from("products")
-      .select("id, sku_id, name, store_category, base_price, image_url, created_at")
-      .eq("is_design", true).eq("is_draft", true).not("is_archived", "is", true).order("created_at", { ascending: false });
-    return error ? [] : data || [];
-  } catch (e) {
-    return [];
-  }
 }
 
 /** Designs with their colours, combinations and price rules, for the designs export (100 at a time). */

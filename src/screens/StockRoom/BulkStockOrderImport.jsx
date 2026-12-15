@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { FormModal, Badge } from "./StockRoomUi";
 import { DropZone } from "./ProductFormUi";
 import { loadBulkOrderOptions, bulkCreateStockOrders, newRequestId } from "./stockRoomData";
+import { saleState } from "./stockRoomModel";
 import { parseCsv, buildCsv, downloadCsv } from "../../components/AddProduct/csvHelpers";
 import {
   BULK_COLUMNS, ERROR_COLUMNS, SUMMARY_COLUMNS, REFERENCE_COLUMNS,
@@ -64,7 +65,8 @@ export default function BulkStockOrderImport({ view, user, onClose, onDone }) {
   // The catalogue rows already on screen, plus each LXRTS design's real sizes.
   const ctx = useMemo(() => {
     if (!options) return null;
-    const rows = (view?.rows || []).map((r) => ({
+    // drafts and switched-off products cannot be ordered
+    const rows = (view?.rows || []).filter((r) => !["draft", "off"].includes(saleState(r)) || r.product.switched_off).map((r) => ({
       product: r.product,
       variantSizes: (view.variantsByProduct?.[r.id] || []).map((v) => v.size).filter(Boolean),
     }));

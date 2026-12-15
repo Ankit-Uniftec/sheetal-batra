@@ -507,7 +507,7 @@ export default function StockActionForm({ mode, initial = {}, view, onClose, onD
           </PField>
         )}
         <FieldRow>
-          <PField label="Left From" htmlFor="sa-left" help={assignLocationOptions.length ? null : "No location holds this design and size."}>
+          <PField label="Left From" htmlFor="sa-left" help={assignLocationOptions.length ? null : "No location holds this design and size. If it is still on the way, receive that transfer first."}>
             <Combo id="sa-left" value={locationId} onChange={setLocationId} placeholder="Choose a location"
               options={assignLocationOptions.map((o) => ({ value: o.value, label: o.label }))} />
           </PField>

@@ -1,13 +1,13 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import {
   Topline, SearchField, FilterButton, FilterDrawer, Facet, ActiveFilters, ProductCell, StockBadge, usePaged, SizeSummary,
-  Icon, SearchSelect, FormModal, Seg, Modal,
+  Icon, SearchSelect, FormModal, Seg, Modal, Badge, SaleSwitch,
 } from "./StockRoomUi";
 import { AdvanceSettingsCard } from "./DesignsScreen";
-import { listDraftDesigns, loadDesignsForExport } from "../../utils/catalogue/designData";
+import { loadDesignsForExport } from "../../utils/catalogue/designData";
 import { DESIGN_COLUMNS, COMBINATION_COLUMNS, designExportRows, combinationExportRows } from "./designCsv";
 import { FormSection, PField, FieldRow, Combo } from "./ProductFormUi";
-import { formatUnits, formatInr, sizeLabel, SIZE_SCALE, CUSTOM_SIZE, TYPE_LABELS, TYPE_LXRTS, TYPE_CUSTOM, TYPE_MTO, collectionLabel, isDesignRow, comboLabel } from "./stockRoomModel";
+import { formatUnits, formatInr, sizeLabel, SIZE_SCALE, CUSTOM_SIZE, TYPE_LABELS, TYPE_LXRTS, TYPE_CUSTOM, TYPE_MTO, collectionLabel, isDesignRow, comboLabel, saleState, formatDay } from "./stockRoomModel";
 import { loadProductsForExport } from "./stockRoomData";
 import { CSV_COLUMNS, buildCsv, downloadCsv } from "../../components/AddProduct/csvHelpers";
 import { shopifyNumber } from "../../utils/shopifyInventory";
@@ -36,6 +36,13 @@ const STATUS_OPTIONS = [
 const SHOW_OPTIONS = [
   { value: "designs", label: "Designs" },
   { value: "combos", label: "All combinations" },
+  { value: "archived", label: "Archived" },
+];
+const SALE_OPTIONS = [
+  { value: "on", label: "On" },
+  { value: "part", label: "Partly off" },
+  { value: "off", label: "Switched off" },
+  { value: "draft", label: "Draft" },
 ];
 const isDesign = (r) => r.isDesignGroup || isDesignRow(r);
 const rowColours = (r) => (r.isDesignGroup ? r.combos.map((c) => c.product.design_colour) : [r.product.design_colour || r.product.default_color])
@@ -76,7 +83,7 @@ const inCollectionYear = (ledger, id, year) => {
 async function downloadProductsCsv(view, rows) {
   const shown = new Set(rows.map((r) => r.id));
   const full = (await loadProductsForExport()).filter((p) => shown.has(p.id));
-  const headers = [...CSV_COLUMNS, "type", "on_hand", "shopify_product_id", "no_discount_amount", "collection", "collection_year"];
+  const headers = [...CSV_COLUMNS, "type", "on_hand", "stock_value", "shopify_product_id", "no_discount_amount", "collection", "collection_year"];
   const data = full.map((p) => {
     const r = view.rowsById[p.id];
     return {
@@ -87,7 +94,7 @@ async function downloadProductsCsv(view, rows) {
       default_dupatta_color: p.default_dupatta_color, is_custom_piece: p.is_custom_piece ? "yes" : "no",
       available_size: (p.available_size || []).join("|"),
       inventory: r?.type === TYPE_MTO || Number(p.inventory) >= 9999 ? "MTO" : p.inventory,
-      type: r ? TYPE_LABELS[r.type] : "", on_hand: r?.stock.tracked && !r.stock.unlimited ? r.stock.total : "",
+      type: r ? TYPE_LABELS[r.type] : "", on_hand: r?.stock.tracked && !r.stock.unlimited ? r.stock.total : "", stock_value: r ? Math.round(r.value) : "",
       shopify_product_id: p.shopify_product_id || "",
       no_discount_amount: Math.round(Number(p.discount_exempt_amount) || 0),
       collection: collectionsOf(view.ledger, p.id).map((c) => c.name).join("|"),
@@ -231,12 +238,48 @@ function ExportProductsForm({ view, onClose, onDone }) {
   );
 }
 
-export default function ProductsScreen({ view, openProduct, openDesign, openDesignView, canEditProducts, openImport, onBulkDone, user }) {
-  const [show, setShow] = useState("designs");
+/** Products put away. One merged into a design can't come back: the design has replaced it. */
+function ArchivedList({ view, q, canEditProducts, openArchive }) {
+  const rows = useMemo(() => view.archived
+    .filter((p) => !p.merged_into && (!q || `${p.name} ${p.sku_id || ""}`.toLowerCase().includes(q)))
+    .sort((a, b) => String(b.archived_at || "").localeCompare(String(a.archived_at || "")) || String(a.name).localeCompare(String(b.name))), [view.archived, q]);
+  const merged = view.archived.filter((p) => p.merged_into).length;
+  const [visible, more] = usePaged(rows, 50, q);
+  return (
+    <>
+      <p className="sr-card-sub">
+        {formatUnits(rows.length)} archived product{rows.length === 1 ? "" : "s"}, not on the order forms.
+        {merged > 0 && ` ${formatUnits(merged)} more were replaced by a design in the new catalogue and are not listed.`}
+      </p>
+      <div className="sr-scroller">
+        <table className="sr-table sr-rtable" style={{ "--sr-table-min": "640px" }}>
+          <thead><tr><th>Product</th><th>Type</th><th>Archived on</th><th className="n">MRP</th><th /></tr></thead>
+          <tbody>
+            {visible.map((p) => (
+              <tr key={p.id}>
+                <td className="is-primary"><ProductCell product={p} /></td>
+                <td data-label="Type">{p.is_design ? "Design" : p.is_custom_piece ? "Custom piece" : p.sync_enabled ? "LXRTS" : "Made to order"}</td>
+                <td data-label="Archived on">{p.archived_at ? formatDay(p.archived_at) : "—"}</td>
+                <td data-label="MRP" className="n">{Number(p.base_price) ? formatInr(p.base_price) : "—"}</td>
+                <td>{canEditProducts && <button type="button" className="sr-rowbtn" onClick={() => openArchive(p, false)}>Unarchive</button>}</td>
+              </tr>
+            ))}
+            {!rows.length && <tr><td colSpan={5} className="sr-empty">{q ? "Nothing matches that search." : "Nothing is archived."}</td></tr>}
+          </tbody>
+        </table>
+      </div>
+      {more}
+    </>
+  );
+}
+
+const cellName = (r) => `${r.product.design_name || ""} - ${comboLabel(r)}`;
+const priceText = (r) => (!r.price ? "—" : r.priceMax > r.price ? `${formatInr(r.price)} to ${formatInr(r.priceMax)}` : formatInr(r.price));
+
+export default function ProductsScreen({ view, openProduct, openDesign, openDesignView, canEditProducts, openImport, onBulkDone, user, setSale, openArchive, initialShow }) {
+  const [show, setShow] = useState(initialShow || "designs");
+  const [sale, setSaleFilter] = useState("");
   const [advance, setAdvance] = useState(false);
-  // Draft designs are not in the live catalogue (not on the order form yet): listed here so they can be finished.
-  const [drafts, setDrafts] = useState([]);
-  useEffect(() => { let off = false; listDraftDesigns().then((d) => { if (!off) setDrafts(d); }); return () => { off = true; }; }, [view]);
   const [bulkNoDiscount, setBulkNoDiscount] = useState(false);
   const ledger = view.ledger;
   const [search, setSearch] = useState("");
@@ -267,7 +310,7 @@ export default function ProductsScreen({ view, openProduct, openDesign, openDesi
   }), [view.findings]);
 
   const q = search.trim().toLowerCase();
-  const source = show === "designs" ? view.rowsGrouped : view.rows;
+  const source = show !== "combos" ? view.rowsGrouped : view.rows;
   const rows = useMemo(() => source.filter((r) => {
     if (type === TYPE_DESIGN && !isDesign(r)) return false;
     if (type && type !== TYPE_DESIGN && (isDesign(r) || r.type !== type)) return false;
@@ -285,6 +328,7 @@ export default function ProductsScreen({ view, openProduct, openDesign, openDesi
     if (dataState === "noSizes" && r.stock.sizes.length) return false;
     if (dataState === "noCollection" && (ledger?.collectionsByProduct?.[r.id] || []).length) return false;
     if (dataState === "noDiscount" && !(Number(r.product.discount_exempt_amount) > 0)) return false;
+    if (sale && saleState(r) !== sale) return false;
     if (store && ((r.product.store_category || "").trim() || "All Stores") !== store) return false;
     if (status && r.status !== status) return false;
     if (collection && !(ledger?.collectionsByProduct?.[r.id] || []).includes(collection)) return false;
@@ -292,12 +336,12 @@ export default function ProductsScreen({ view, openProduct, openDesign, openDesi
     if (!q) return true;
     const hit = (p) => [p.name, p.sku_id, p.shopify_product_id].some((v) => String(v || "").toLowerCase().includes(q));
     return hit(r.product) || (r.isDesignGroup && r.combos.some((c) => hit(c.product)));
-  }), [source, type, store, status, collection, collectionYear, color, size, heldAt, hasStock, dupatta, dataState, flagged, ledger, q]);
+  }), [source, type, store, status, collection, collectionYear, color, size, heldAt, hasStock, dupatta, dataState, sale, flagged, ledger, q]);
 
-  const filterKey = [type, store, status, collection, collectionYear, color, size, heldAt, hasStock, dupatta, dataState].join("|");
+  const filterKey = [type, store, status, collection, collectionYear, color, size, heldAt, hasStock, dupatta, dataState, sale].join("|");
   const [visible, more] = usePaged(rows, 50, `${show}|${filterKey}|${q}`);
-  const activeCount = [type, store, status, collection, collectionYear, color, size, heldAt, hasStock, dupatta, dataState].filter(Boolean).length;
-  const clearAll = () => { setType(""); setStore(""); setStatus(""); setCollection(""); setCollectionYear(""); setColor(""); setSize(""); setHeldAt(""); setHasStock(""); setDupatta(""); setDataState(""); };
+  const activeCount = [type, store, status, collection, collectionYear, color, size, heldAt, hasStock, dupatta, dataState, sale].filter(Boolean).length;
+  const clearAll = () => { setType(""); setStore(""); setStatus(""); setCollection(""); setCollectionYear(""); setColor(""); setSize(""); setHeldAt(""); setHasStock(""); setDupatta(""); setDataState(""); setSaleFilter(""); };
   const locationOptions = (ledger?.installed ? ledger.locations : []).map((l) => ({ value: l.id, label: l.name }));
   const dataStateOptions = DATA_STATES.filter((d) => d.value !== "noCollection" || ledger?.installed);
   const { totals } = view;
@@ -329,12 +373,15 @@ export default function ProductsScreen({ view, openProduct, openDesign, openDesi
             <div className="sr-head-tools" style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
               <Seg label="Show" options={SHOW_OPTIONS} value={show} onChange={setShow} />
               <SearchField value={search} onChange={setSearch} placeholder="Design, SKU or Shopify ID" label="Search products" />
-              <FilterButton count={activeCount} onClick={() => setDrawer(true)} />
+              {show !== "archived" && <FilterButton count={activeCount} onClick={() => setDrawer(true)} />}
             </div>
           </div>
+          {show === "archived" ? <ArchivedList view={view} q={q} canEditProducts={canEditProducts} openArchive={openArchive} /> : (<>
           <p className="sr-card-sub">{show === "designs"
-            ? "One row per design: its stock is the sum of its combinations. Open a design to edit it, link Shopify and see each combination; switch to All combinations to see every combination as its own row."
-            : "Every combination of every design as its own row, plus the old products. Open one for its stock by location."}</p>          <ActiveFilters items={[
+            ? "One row per design: its stock and value are the sum of its combinations. Switch one off to take it off every order form; its stock stays here."
+            : "Every combination of every design as its own row, plus the old products."}</p>
+          <ActiveFilters items={[
+            { key: "sale", label: "Order forms", value: sale, display: SALE_OPTIONS.find((s) => s.value === sale)?.label, onClear: () => setSaleFilter("") },
             { key: "type", label: "Type", value: type, display: TYPE_LABELS[type], onClear: () => setType("") },
             { key: "store", label: "Store", value: store, onClear: () => setStore("") },
             { key: "status", label: "Stock", value: status, display: STATUS_OPTIONS.find((s) => s.value === status)?.label, onClear: () => setStatus("") },
@@ -347,22 +394,16 @@ export default function ProductsScreen({ view, openProduct, openDesign, openDesi
             { key: "dupatta", label: "Dupatta", value: dupatta, display: dupatta === "yes" ? "Yes" : "No", onClear: () => setDupatta("") },
             { key: "data", label: "Data", value: dataState, display: DATA_STATES.find((d) => d.value === dataState)?.label, onClear: () => setDataState("") },
           ]} />
-          {show === "designs" && drafts.length > 0 && (
+          {totals.drafts > 0 && sale !== "draft" && (
             <p className="sr-callout is-info" style={{ margin: "0 0 12px" }}>
-              <span style={{ flex: 1 }}>
-                <b>{drafts.length} draft design{drafts.length === 1 ? "" : "s"}</b>, not on the order form yet:{" "}
-                {drafts.map((d, i) => (
-                  <React.Fragment key={d.id}>{i > 0 && ", "}
-                    <button type="button" className="sr-linkbtn" onClick={() => openDesign(d.id)}>{d.name}</button>
-                  </React.Fragment>
-                ))}. Open one and switch on "On sale" to offer it.
-              </span>
+              <span style={{ flex: 1 }}>{formatUnits(totals.drafts)} design{totals.drafts === 1 ? " is a draft" : "s are drafts"}: saved, but not on the order forms yet.</span>
+              <button type="button" className="sr-linkbtn" onClick={() => setSaleFilter("draft")}>Show drafts</button>
             </p>
           )}
           <div className="sr-scroller">
-            <table className="sr-table sr-rtable" style={{ "--sr-table-min": "1000px" }}>
+            <table className="sr-table sr-rtable" style={{ "--sr-table-min": "1180px" }}>
               <thead>
-                <tr><th>Design</th><th>Type</th><th>Store</th><th className="n">On hand</th><th>Sizes</th><th className="n">Sold 90d</th><th className="n">Price</th><th>Status</th></tr>
+                <tr><th>Design</th><th>Type</th><th>Order forms</th><th className="n">On hand</th><th className="n">Stock value</th><th className="n">MRP</th><th>Sizes</th><th className="n">Sold 90d</th><th>Status</th></tr>
               </thead>
               <tbody>
                 {visible.map((r) => {
@@ -374,32 +415,46 @@ export default function ProductsScreen({ view, openProduct, openDesign, openDesi
                     : r.type === TYPE_LXRTS
                       ? <span title={sid || "No Shopify ID"}>LXRTS{!sid && <span className="sr-muted"> · no Shopify ID</span>}</span>
                       : TYPE_LABELS[r.type];
+                  const state = saleState(r);
+                  const draft = state === "draft";
+                  const target = isDesignRow(r)
+                    ? { id: p.design_product_id, name: cellName(r), pick: { combo: p.combo, colourId: p.combo?.colour_id } }
+                    : { id: r.id, name: p.name };
                   const open = () => (r.isDesignGroup && openDesignView ? openDesignView(r.id) : openProduct(r.id));
-                  const cellProduct = isDesignRow(r) ? { ...p, name: `${p.design_name || ""} - ${comboLabel(r)}` } : p;
+                  const cellProduct = isDesignRow(r) ? { ...p, name: cellName(r) } : p;
                   return (
-                    <tr key={r.id} className="is-link" onClick={open}>
+                    <tr key={r.id} className={`is-link${state === "off" ? " is-off" : ""}`} onClick={open}>
                       <td className="is-primary"><ProductCell product={cellProduct} /></td>
-                      <td data-label="Type">{typeCell}</td>
-                      <td data-label="Store" className="is-optional">{(p.store_category || "").trim() || "All Stores"}</td>
+                      <td data-label="Type">{typeCell}<div className="sr-muted" style={{ fontSize: 12 }}>{(p.store_category || "").trim() || "All Stores"}</div></td>
+                      <td data-label="Order forms" onClick={(e) => e.stopPropagation()}>
+                        {draft
+                          ? (r.isDesignGroup && canEditProducts && <button type="button" className="sr-rowbtn" style={{ margin: 0 }} onClick={() => setSale({ ...target, draft: true }, true)}>Put on sale</button>)
+                          : p.switched_off ? <span className="sr-muted">Not sold any more</span>
+                            : isDesignRow(r) && p.sale_paused ? <span className="sr-muted">Design is off</span>
+                              : <SaleSwitch state={state} label={`${target.name} on the order forms`} disabled={!canEditProducts} onChange={(on) => setSale(target, on)} />}
+                      </td>
                       <td data-label="On hand" className="n">{!r.stock.tracked ? "—" : r.stock.unlimited ? "Unlimited" : formatUnits(r.stock.total)}</td>
+                      <td data-label="Stock value" className="n">{r.value ? formatInr(r.value) : "—"}</td>
+                      <td data-label="MRP" className="n">{priceText(r)}</td>
                       <td data-label="Sizes" className="is-wide"><SizeSummary sizes={r.stock.sizes} stock={isDesign(r) ? (r.stock.total > 0 ? r.stock : null) : r.type === TYPE_LXRTS ? r.stock : null} /></td>
                       <td data-label="Sold 90d" className="n">{formatUnits(r.sold90)}</td>
-                      <td data-label="Price" className="n is-optional">{r.price ? formatInr(r.price) : "—"}</td>
-                      <td data-label="Status"><StockBadge status={r.status} /></td>
+                      <td data-label="Status">{draft ? <Badge tone="low">Draft</Badge> : <StockBadge status={r.status} />}</td>
                     </tr>
                   );
                 })}
-                {!rows.length && <tr><td colSpan={8} className="sr-empty">{q ? "Nothing matches that search." : "No designs match these filters."}</td></tr>}
+                {!rows.length && <tr><td colSpan={9} className="sr-empty">{q ? "Nothing matches that search." : "No designs match these filters."}</td></tr>}
               </tbody>
             </table>
           </div>
           {more}
+          </>)}
         </div>
       </div>
       {drawer && (
         <FilterDrawer sub={`${formatUnits(rows.length)} of ${formatUnits(source.length)} ${show === "designs" ? "designs" : "rows"}`} onClose={() => setDrawer(false)}
           onClear={clearAll}>
           <Facet label="Type" options={TYPE_OPTIONS} value={type} onChange={setType} />
+          <Facet label="On the order forms" options={SALE_OPTIONS} value={sale} onChange={setSaleFilter} />
           <Facet label="Store listing" options={storeOptions} value={store} onChange={setStore} />
           <Facet label="Stock" options={STATUS_OPTIONS} value={status} onChange={setStatus} />
           <Facet label="Has stock" options={YES_NO} value={hasStock} onChange={setHasStock} />

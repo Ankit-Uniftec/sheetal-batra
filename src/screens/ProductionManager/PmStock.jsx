@@ -110,7 +110,9 @@ export default function StockPage({ ctx }) {
     if (!view) return null;
     const stocked = view.rows.filter((r) => r.type !== TYPE_MTO);
     const counted = stocked.filter((r) => !r.stock.unlimited);
-    const next = counted.filter((r) => r.sold90 > 0).map((r) => {
+    // A combination never kept ready is made when it is ordered: nothing to make next.
+    const kept = new Set([...(view.ledger?.everHeld || [])].map((k) => k.split("|")[0]));
+    const next = counted.filter((r) => r.sold90 > 0 && (r.status !== "mto" || kept.has(r.id))).map((r) => {
       const mk = making.byProduct[r.id]?.qty || 0;
       const rate = r.sold90 / 90;
       return { ...r, making: mk, cover: rate ? Math.floor(pcs(r) / rate) : null, short: Math.max(0, r.sold90 - pcs(r) - mk) };

@@ -49,6 +49,7 @@ import { loadCatalogueSettings } from "../utils/catalogue/catalogueSettings";
 import { designLineFields, isDesignLine, repriceDesignLine, readyCount, designColour, designChoiceLists, defaultDesignColour, designPhoto, variationFor, choiceOfLine } from "../utils/catalogue/designOrderLine";
 import { hasDupatta } from "../utils/catalogue/designPrice";
 import { combinationExtra, extraStillNeeded, extrasOnOffer, startingExtras } from "../utils/catalogue/productExtras";
+import { isPausedChoice, pausedProductIds, PAUSED_MESSAGE } from "../utils/catalogue/salePause";
 import { NO_DUPATTA } from "../utils/catalogue/designModel";
 import useOrderStep from "../hooks/useOrderStep";
 
@@ -1004,12 +1005,12 @@ export default function ProductForm() {
       // for pre-printed barcodes (name IS NULL). They would otherwise render as
       // blank, selectable dropdown options that create an order line with no
       // name and no price. See db/…/v2/74_reserve_sku_rows.sql.
-      const { data: productsData, error } = await fetchAllRows("products_live", (q) =>
+      const [{ data: productsData, error }, paused] = await Promise.all([fetchAllRows("products_live", (q) =>
         q.select(`
         *,
         product_extra_prices (*)
       `)
-      );
+      ), pausedProductIds()]);
 
       if (error) {
         console.error("Error fetching products:", error);
@@ -1017,7 +1018,7 @@ export default function ProductForm() {
       }
 
       const sorted = (productsData || [])
-        .slice()
+        .filter((p) => !paused.has(String(p.id)))
         .sort((a, b) =>
           String(a.name || "").localeCompare(String(b.name || ""))
         );
@@ -1635,8 +1636,10 @@ export default function ProductForm() {
       const piece = r.piece;
       let product = products.find((pr) => pr.id === piece.product_id);
       if (!product) {
-        const { data } = await supabase.from("products_live").select("*, product_extra_prices (*)").eq("id", piece.product_id).maybeSingle();
-        product = data;
+        const [{ data }, paused] = await Promise.all([
+          supabase.from("products_live").select("*, product_extra_prices (*)").eq("id", piece.product_id).maybeSingle(), pausedProductIds(),
+        ]);
+        product = paused.has(String(piece.product_id)) ? null : data;
       }
       if (!product) {
         if (r.kind !== "mto") releaseStockPiece(code).catch(() => null);
@@ -1704,8 +1707,10 @@ export default function ProductForm() {
       if (piece.status === "void") { scanSays({ title: "Label cancelled", message: `${code} was removed by the Stock Room${piece.void_reason ? ` (${piece.void_reason})` : ""}.`, type: "warning" }); return; }
       let product = products.find((pr) => pr.id === piece.product_id);
       if (!product) {
-        const { data } = await supabase.from("products_live").select("*, product_extra_prices (*)").eq("id", piece.product_id).maybeSingle();
-        product = data;
+        const [{ data }, paused] = await Promise.all([
+          supabase.from("products_live").select("*, product_extra_prices (*)").eq("id", piece.product_id).maybeSingle(), pausedProductIds(),
+        ]);
+        product = paused.has(String(piece.product_id)) ? null : data;
       }
       if (!product) { scanSays({ title: "Design not on the order form", message: `${code} belongs to a design that is not live on the order form.`, type: "warning" }); return; }
       if (scannedPiece) dropScannedPiece(scannedPiece);
@@ -2130,6 +2135,7 @@ export default function ProductForm() {
     // Comms orders set one delivery date on the Comms form.
     if (!isCommsOrder && !deliveryDate) return { title: "Delivery Date Required", message: "Please select a delivery date for this product." };
     if (!isCommsOrder && deliveryDate < dateIn(0)) return { title: "Delivery Date Has Passed", message: "Please select a new delivery date for this product." };
+    if (selectedDesign && !customPiece && isPausedChoice(selectedDesign, currentDesignChoice())) return PAUSED_MESSAGE;
     const noColour = extraWithoutColour(selectedExtrasWithColors);
     if (noColour) return { title: "Colour Required", message: `Please choose a colour for the extra "${noColour.name.trim()}", or remove it.` };
     if (orderItems.length > 0 && !!orderItems[0].is_gifting !== isGiftingOrder) {
@@ -3055,6 +3061,7 @@ export default function ProductForm() {
                 )}
                 {designFieldsOn && (
                   <DesignSummary
+                    off={!activeCustomPiece && isPausedChoice(selectedDesign, currentDesignChoice())}
                     ready={designReadyOn}
                     readyHere={designReadyLock ? 0 : designReadyHere}
                     line={currentDesignLine()}

@@ -1,10 +1,11 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { loadProductChanges } from "./stockRoomData";
 import { comboParts } from "./designStockRows";
-import { Modal, StockBadge, Badge, Icon, Seg } from "./StockRoomUi";
+import { Modal, StockBadge, Badge, Icon, Seg, SaleSwitch } from "./StockRoomUi";
+import { SaleBadge } from "./StockScreen";
 import {
   formatUnits, formatInr, formatDay, sizeLabel, sortSizes, canonicalSize, productFacts, SIZE_SCALE,
-  REASON_LABELS, TYPE_LABELS, TYPE_LXRTS, TYPE_CUSTOM, collectionLabel,
+  REASON_LABELS, TYPE_LABELS, TYPE_LXRTS, TYPE_CUSTOM, collectionLabel, saleState, soldIn,
 } from "./stockRoomModel";
 import { shopifyNumber } from "../../utils/shopifyInventory";
 
@@ -63,7 +64,7 @@ function FactsPivot({ facts, rowsBy, locationOrder }) {
 
 // openLabels: Stock Room only — print piece labels (Release 35).
 // piece: a scanned label (SA dashboard, Release 35) — shown above the details.
-export default function ProductDetail({ row, view, warehousesById, salesDays = 90, onClose, openAction, canWrite, canEditProducts, openEditor, openLabels, openDesignView, piece }) {
+export default function ProductDetail({ row, view, warehousesById, salesDays = 90, onClose, openAction, canWrite, canEditProducts, openEditor, openLabels, openDesignView, piece, setSale, openArchive }) {
   const p = row.product;
   const ledger = view.ledger;
   // Price / no-discount amount history (Release 39).
@@ -111,7 +112,16 @@ export default function ProductDetail({ row, view, warehousesById, salesDays = 9
     return i >= 0 ? i : 999;
   };
 
-  const garment = [
+  const garment = p.design_combo ? [
+    ["Store listing", (p.store_category || "").trim() || "All Stores"],
+    ["Colour", p.design_colour || "Any colour"],
+    ["Fabric", p.combo.fabric],
+    ["Top", p.combo.top],
+    ["Bottom", p.combo.bottom],
+    ["Dupatta", p.combo.dupatta],
+    ["Extra", p.combo.extra],
+    ["Extras clients can add", listText(p.extra_options)],
+  ].filter(([, v]) => v) : [
     ["Store listing", (p.store_category || "").trim() || "All Stores"],
     ["Tops", listText(p.top_options)],
     ["Default top", p.default_top],
@@ -128,8 +138,9 @@ export default function ProductDetail({ row, view, warehousesById, salesDays = 9
       <Badge tone="plain">{p.design_combo ? "Design" : TYPE_LABELS[row.type]}</Badge>
       <Badge tone="plain">{(p.store_category || "").trim() || "All Stores"}</Badge>
       <StockBadge status={row.status} />
+      <SaleBadge row={row} />
       {row.type === TYPE_LXRTS && !p.design_combo && <span className="sr-mono">{p.shopify_product_id ? `Shopify ${shopifyNumber(p.shopify_product_id)}` : "No Shopify ID"}</span>}
-      {p.design_combo && <span className="sr-muted">Design combination{p.switched_off ? " · switched off, still holding stock" : ""} · Shopify links are set per colour in the design form (step 6)</span>}
+      {p.design_combo && <span className="sr-muted">Design combination{p.switched_off ? " · not sold any more, still holding stock" : ""}</span>}
       {Number(p.discount_exempt_amount) > 0 && (
         <Badge tone="plain">No discount on ₹{Math.round(Number(p.discount_exempt_amount)).toLocaleString("en-IN")}</Badge>
       )}
@@ -200,6 +211,18 @@ export default function ProductDetail({ row, view, warehousesById, salesDays = 9
           {canEditProducts && (
             <button type="button" className="sr-btn" onClick={() => openEditor(row.id)}><Icon name="edit" width={1.7} />{p.design_combo ? "Edit design" : "Edit product"}</button>
           )}
+          {canEditProducts && openArchive && !p.design_combo && <button type="button" className="sr-btn" onClick={() => openArchive(p, true)}>Archive</button>}
+        </div>
+      )}
+      {setSale && !p.is_draft && !p.switched_off && (
+        <div className="sr-stock-hint" style={{ display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap" }}>
+          <span style={{ flex: 1, minWidth: 220 }}>{saleState(row) === "off"
+            ? <><b>Switched off.</b> {p.design_combo && p.sale_paused ? "The whole design is off the order forms." : "Not on any order form. Its stock stays here; switch it on to sell it again."}</>
+            : <><b>On the order forms.</b> Switch off to take it off every order form for now. Its stock stays here.</>}</span>
+          {!(p.design_combo && p.sale_paused) && (
+            <SaleSwitch state={saleState(row)} label={`${p.name} on the order forms`} disabled={!canEditProducts}
+              onChange={(on) => setSale(p.design_combo ? { id: p.design_product_id, name: p.name, pick: { combo: p.combo, colourId: p.combo.colour_id } } : { id: row.id, name: p.name }, on)} />
+          )}
         </div>
       )}
 
@@ -259,9 +282,9 @@ export default function ProductDetail({ row, view, warehousesById, salesDays = 9
                       <td className="n tot">{formatUnits(inTransitUnits)}</td>
                     </tr>
                   )}
-                  {placement && (
+                  {placement?.unassigned > 0 && (
                     <tr>
-                      <td>Unassigned</td>
+                      <td>Not placed yet</td>
                       {row.type === TYPE_CUSTOM
                         ? <td colSpan={sizes.length} className="c sr-muted">not split by size</td>
                         : sizes.map((s) => <React.Fragment key={s}>{cell(placement.unassignedBySize[s] || 0)}</React.Fragment>)}
@@ -270,7 +293,7 @@ export default function ProductDetail({ row, view, warehousesById, salesDays = 9
                   )}
                   {placement?.toAssign > 0 && (
                     <tr className="sr-subrow">
-                      <td>Sold elsewhere, to assign</td>
+                      <td>Sold, location not chosen</td>
                       {row.type === TYPE_CUSTOM
                         ? <td colSpan={sizes.length} />
                         : sizes.map((s) => <React.Fragment key={s}>{cell(placement.toAssignBySize[s] || 0)}</React.Fragment>)}
@@ -288,7 +311,7 @@ export default function ProductDetail({ row, view, warehousesById, salesDays = 9
                   )}
                   <tr className="sr-subrow">
                     <td>Sold in the selected period</td>
-                    {sizes.map((s) => <td key={s || "one"} className="c">{salesBySize[s] || "–"}</td>)}
+                    {sizes.map((s) => <td key={s || "one"} className="c">{soldIn(salesBySize, s) || "–"}</td>)}
                     <td className="n">{formatUnits(Object.values(salesBySize).reduce((a, n) => a + n, 0))}</td>
                   </tr>
                 </tbody>
@@ -355,7 +378,7 @@ export default function ProductDetail({ row, view, warehousesById, salesDays = 9
           </p>
           <div className="sr-sizechips">
             {row.stock.sizes.length
-              ? row.stock.sizes.map((s) => <span key={s} className="sr-sizechip">{sizeLabel(s)}{salesBySize[s] ? <> · <b>{salesBySize[s]}</b> sold</> : null}</span>)
+              ? row.stock.sizes.map((s) => <span key={s} className="sr-sizechip">{sizeLabel(s)}{soldIn(salesBySize, s) ? <> · <b>{soldIn(salesBySize, s)}</b> sold</> : null}</span>)
               : <span className="sr-muted">No sizes listed on this design.</span>}
           </div>
         </>

@@ -5,7 +5,8 @@ import { designChoiceLists, readyCount, rulesFromRows } from "./designOrderLine"
 // The extras a product is sold with, as set in the Stock Room.
 //
 // Older product: products.extra_options. New-style design: the extras of its
-// combinations that are on. Nothing else is offered on the order forms.
+// combinations that are on, and products.extra_options (add-ons that go with any
+// of its combinations, e.g. a Potli). Nothing else is offered on the order forms.
 //
 // A design can sell an extra as part of a combination ("Dress + Slip") and can
 // have a price rule for it. The extra the client takes is one row of the line's
@@ -18,7 +19,9 @@ const norm = (v) => String(v ?? "").trim().replace(/\s+/g, " ");
 const same = (a, b) => norm(a).toLowerCase() === norm(b).toLowerCase();
 
 export function productExtraNames(product, design) {
-  const all = design ? designChoiceLists(design).extras : [...(product?.extra_options || []), product?.default_extra];
+  const all = design
+    ? [...designChoiceLists(design).extras, ...(design.product?.extra_options || product?.extra_options || [])]
+    : [...(product?.extra_options || []), product?.default_extra];
   const out = [];
   all.map(norm).filter(Boolean).forEach((n) => { if (!out.some((x) => same(x, n))) out.push(n); });
   return out;
