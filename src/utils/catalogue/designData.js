@@ -21,6 +21,12 @@ const must = async (what, promise) => {
   return data || [];
 };
 const isUnique = (e) => e?.code === "23505";
+
+// Why the last read of the designs failed ("" when it worked). The order form shows
+// it: before 16 Dec 2026 a failed read was only written to the console, and every
+// design then quietly looked like an old product (no Dupatta field).
+let lastLoadProblem = "";
+export const designLoadProblem = () => lastLoadProblem;
 const isMissingTable = (e) => !!e && (e.code === "42P01" || e.code === "PGRST205" || /does not exist|schema cache/i.test(e.message || ""));
 
 /** Whether r40_01 has been run on this database. */
@@ -262,12 +268,28 @@ export async function loadSellableDesigns() {
     let q = supabase.from("products").select("*").eq("is_design", true).not("is_archived", "is", true);
     if (!showDraftDesigns()) q = q.not("is_draft", "is", true);
     const { data: products, error } = await q;
-    if (error) { if (!isMissingTable(error) && !/is_design/.test(error.message || "")) console.warn("Designs not loaded:", error.message); return {}; }
-    return withoutPaused(await assembleDesigns((products || []).filter((p) => p.sale_paused !== true)));
+    if (error) {
+      if (!isMissingTable(error) && !/is_design/.test(error.message || "")) { console.warn("Designs not loaded:", error.message); lastLoadProblem = error.message || "unknown error"; }
+      return {};
+    }
+    const out = withoutPaused(await assembleDesigns((products || []).filter((p) => p.sale_paused !== true)));
+    lastLoadProblem = "";
+    return out;
   } catch (e) {
     console.warn("Designs not loaded:", e.message);
+    lastLoadProblem = e.message || "unknown error";
     return {};
   }
+}
+
+/**
+ * One design, read on its own straight away (a few rows) while the full list is
+ * still loading: the order form needs it the moment the design is picked.
+ * Same shape as one entry of loadSellableDesigns(); {} when it can't be read.
+ */
+export async function loadOneSellableDesign(id) {
+  if (!id) return {};
+  return withoutPaused(await loadDesignsByIds([id]));
 }
 
 /**
