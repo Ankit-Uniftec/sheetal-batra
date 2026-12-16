@@ -43,7 +43,7 @@ import { advancePctFor } from "../utils/catalogue/designPrice";
 import {
   customPieceLineFields, holdCustomPiece, releaseCustomPiece, readCustomHolds, writeCustomHolds, pieceChoiceText, measurementsText,
 } from "../utils/catalogue/customPieces";
-import { loadSellableDesigns } from "../utils/catalogue/designData";
+import { loadSellableDesigns, loadOneSellableDesign, designLoadProblem } from "../utils/catalogue/designData";
 import { readExchangeContext, clearExchangeContext } from "../utils/exchange";
 import { loadCatalogueSettings } from "../utils/catalogue/catalogueSettings";
 import { designLineFields, isDesignLine, repriceDesignLine, readyCount, designColour, designChoiceLists, defaultDesignColour, designPhoto, variationFor, choiceOfLine } from "../utils/catalogue/designOrderLine";
@@ -1060,6 +1060,19 @@ export default function ProductForm() {
     document.addEventListener("visibilitychange", onBack);
     return () => { alive = false; document.removeEventListener("visibilitychange", onBack); };
   }, []);
+
+  // A design picked (or reopened) before the full list has arrived: read just that
+  // design at once (16 Dec 2026: the full list takes several seconds, and until then
+  // the design looked like an old product, with no Dupatta field and no extras).
+  const pickedDesignId = (selectedProduct?.is_design === true || selectedProduct?.new_catalogue === true) && !designs[selectedProduct.id] ? selectedProduct.id : null;
+  useEffect(() => {
+    if (!pickedDesignId) return undefined;
+    let alive = true;
+    loadOneSellableDesign(pickedDesignId).then((d) => {
+      if (alive && d[pickedDesignId]) setDesigns((prev) => (prev[pickedDesignId] ? prev : { ...prev, [pickedDesignId]: d[pickedDesignId] }));
+    }).catch((e) => console.warn("Design not loaded:", e.message));
+    return () => { alive = false; };
+  }, [pickedDesignId]);
 
   // FETCH COLORS (ONE TIME)
   useEffect(() => {
@@ -3002,6 +3015,14 @@ export default function ProductForm() {
             <>
               {/* ---------- outfit ---------- */}
               <Section title="Outfit" hint={garmentsLocked && !activeCustomPiece ? "This is a ready piece, so its garments and colours are fixed." : ""}>
+                {designsLoaded && designLoadProblem() && !selectedDesign && (selectedProduct?.is_design === true || selectedProduct?.new_catalogue === true) && (
+                  <p className="of-wait is-problem" role="alert" data-testid="design-load-problem">
+                    This design's options could not be loaded, so its Dupatta and colour choices are missing. Refresh the page (Ctrl+Shift+R). If it stays, send this to the tech team: {designLoadProblem()}
+                  </p>
+                )}
+                {pickedDesignId && !designsLoaded && !activeCustomPiece ? (
+                  <p className="of-wait" role="status" data-testid="design-loading">Loading this design's options<span className="of-dots" aria-hidden="true"><i /><i /><i /></span></p>
+                ) : (<>
                 <div className="of-grid is-pairs">
                   <Field label="Top">
                     {isCustomMens ? (
@@ -3053,6 +3074,7 @@ export default function ProductForm() {
                       colours={colors} defaultColour={selectedTopColor?.name ? selectedTopColor : selectedBottomColor} />
                   </>
                 )}
+                </>)}
               </Section>
 
               {/* ---------- size ---------- */}
