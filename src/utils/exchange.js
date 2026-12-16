@@ -92,7 +92,7 @@ export function inExchangeWindow(order, now = Date.now()) {
  * Can this order be exchanged, and how?
  * @returns {{ canOpen:boolean, normalOk:boolean, problems:string[], message:string }}
  *   canOpen   the Exchange button shows (any delivered order)
- *   normalOk  every reason can be used; otherwise only our-fault reasons, with a note
+ *   normalOk  within the rules; otherwise any reason can still be used, with a note saying why (r51_06)
  */
 export function exchangeEligibility(order, now = Date.now()) {
   if (statusOf(order) !== "delivered") {
@@ -104,7 +104,7 @@ export function exchangeEligibility(order, now = Date.now()) {
     canOpen: true,
     normalOk: problems.length === 0,
     problems,
-    message: problems.length ? `Only an our-fault exchange is possible: ${problems.join(", ")}.` : "",
+    message: problems.length ? `Outside the exchange rules: ${problems.join(", ")}. You can still exchange it: write why below.` : "",
   };
 }
 

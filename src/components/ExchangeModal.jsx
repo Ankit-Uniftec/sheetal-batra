@@ -39,7 +39,9 @@ export default function ExchangeModal({ order, salesperson = {}, clientPhone, on
   const ourFault = !!reason?.ourFault;
   const value = returnedValue(order, picked);
   const waits = type === "different_product" && !ourFault;
-  const needsOverride = !elig.normalOk && ourFault;
+  // Outside the rules (window passed, custom, extras, ...) any reason can be used,
+  // with a note saying why (db r51_06). Greyed-out reasons used to block staff.
+  const needsOverride = !elig.normalOk;
 
   const togglePick = (i) => setPicked((p) => (p.includes(i) ? p.filter((x) => x !== i) : [...p, i].sort((a, b) => a - b)));
 
@@ -58,7 +60,6 @@ export default function ExchangeModal({ order, salesperson = {}, clientPhone, on
     if (!type) return "Choose the exchange type.";
     if (type === "same_product" && picked.some((i) => !sizes[i])) return "Choose the new size for each item (or Same size for a replacement).";
     if (!reason) return "Choose a reason.";
-    if (!elig.normalOk && !ourFault) return elig.message;
     if (reasonCode === "other" && !note.trim()) return "Write the reason in the note.";
     if (needsOverride && !override.trim()) return "Write why this order is exchanged outside the rules.";
     if (!ourFault && !tags) return "Confirm the piece is unused with its tags on.";
@@ -149,7 +150,7 @@ export default function ExchangeModal({ order, salesperson = {}, clientPhone, on
             <select value={reasonCode} onChange={(e) => setReasonCode(e.target.value)}>
               <option value="">Choose reason</option>
               {EXCHANGE_REASONS.map((r) => (
-                <option key={r.value} value={r.value} disabled={!elig.normalOk && !r.ourFault}>{r.label}</option>
+                <option key={r.value} value={r.value}>{r.label}</option>
               ))}
             </select>
           </div>

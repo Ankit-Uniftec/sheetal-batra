@@ -33,7 +33,7 @@ test("window: 72 hours after delivery; gifting 30 days from purchase; only deliv
   expect(inExchangeWindow(delivered({ status: "dispatched" }), NOW)).toBe(false);
 });
 
-test("eligibility: outside the rules only our-fault exchanges, with the reasons listed", () => {
+test("eligibility: outside the rules any reason, with a note, and the problems listed", () => {
   expect(exchangeEligibility(delivered(), NOW)).toMatchObject({ canOpen: true, normalOk: true, problems: [] });
   const late = exchangeEligibility(delivered({ delivered_at: hoursAgo(100), payment_order_type: "Custom" }), NOW);
   expect(late.canOpen).toBe(true);
