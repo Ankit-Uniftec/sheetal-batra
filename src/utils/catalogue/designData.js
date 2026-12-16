@@ -1,5 +1,5 @@
 import { supabase } from "../../lib/supabaseClient";
-import { fetchAllRows } from "../fetchAllRows";
+import { fetchAllRows, fetchAllRowsFast } from "../fetchAllRows";
 import { UNLIMITED_SENTINEL } from "../../screens/StockRoom/stockRoomModel";
 import { colourRowsToAdd, comboKey, realOptions, rowsForSave } from "./designModel";
 import { loadCustomPieces, isFreePiece } from "./customPieces";
@@ -297,15 +297,18 @@ async function assembleDesigns(products) {
   // Paged (fetchAllRows): every design together has more than 1000 combinations and size rows, and an
   // unpaged read stops at 1000 (before 11 Dec 2026 half the designs lost their combinations and ready stock here).
   const [colours, variations, rules, stock, celebs] = await Promise.all([
-    must("colours", fetchAllRows("design_colours", (q) => q.select("*").in("product_id", ids).eq("active", true).order("sort_order").order("id"))),
-    must("combinations", fetchAllRows("design_variations", (q) => q.select("*").in("product_id", ids).eq("active", true).order("id"))),
-    must("price rules", fetchAllRows("design_price_rules", (q) => q.select("*").in("product_id", ids).eq("active", true).order("id"))),
-    must("stock", fetchAllRows("product_variants", (q) => q.select("id, product_id, variation_id, size, inventory, price").in("product_id", ids).not("variation_id", "is", null).order("id"))),
+    // Several pages at once, by id (16 Dec 2026: every design has every colour, ~26,000 rows;
+    // one page after another took minutes). Colours are put in their order below.
+    must("colours", fetchAllRowsFast("design_colours", (q) => q.select("*").in("product_id", ids).eq("active", true).order("id"))),
+    must("combinations", fetchAllRowsFast("design_variations", (q) => q.select("*").in("product_id", ids).eq("active", true).order("id"))),
+    must("price rules", fetchAllRowsFast("design_price_rules", (q) => q.select("*").in("product_id", ids).eq("active", true).order("id"))),
+    must("stock", fetchAllRowsFast("product_variants", (q) => q.select("id, product_id, variation_id, size, inventory, price").in("product_id", ids).not("variation_id", "is", null).order("id"))),
     loadCelebrities(ids),
   ]);
   const out = {};
   products.forEach((p) => { out[p.id] = { product: p, colours: [], variations: [], rules: [], stock: [], celebs: celebs[p.id] || [] }; });
-  colours.forEach((r) => out[r.product_id]?.colours.push(r));
+  const bySort = (a, b) => (Number(a.sort_order) || 0) - (Number(b.sort_order) || 0) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  [...colours].sort(bySort).forEach((r) => out[r.product_id]?.colours.push(r));
   variations.forEach((r) => out[r.product_id]?.variations.push(r));
   rules.forEach((r) => out[r.product_id]?.rules.push(r));
   stock.forEach((r) => out[r.product_id]?.stock.push(r));
