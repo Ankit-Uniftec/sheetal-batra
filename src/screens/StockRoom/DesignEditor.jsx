@@ -39,7 +39,7 @@ const colourValue = (c) => (c ? c.name : "");
 const STEPS = [
   { id: "design", label: "Design", intro: <>Name, store listing, collection, <b>starting price</b> and the <b>sizes</b> it is made in. Colours and garments come next and are added to the name.</> },
   { id: "colours", label: "Colours", intro: <>Each colour of this design. Picking a colour fills the <b>top, bottom and dupatta</b> colours; change any of them if they differ.</> },
-  { id: "options", label: "Options", intro: <>Tick what this design is sold in. Every <b>combination</b> is then listed: untick any that is not sold.</> },
+  { id: "options", label: "Options", intro: <>Tick the tops, bottoms and dupattas this design comes in. Every mix of them is a <b>combination</b> and is offered on the order form; each can have its own price (Prices step) and its own Shopify link.</> },
   { id: "prices", label: "Prices", intro: <>Optional. <b>Add</b> rules add to the starting price (all matching ones add up); a <b>Fixed</b> rule sets an exact price. The table shows every resulting price.</> },
   { id: "celebs", label: "Worn by", intro: <>Optional. <b>Celebrities</b> who wore this design. A name on the whole design shows on every combination; a name on one look shows only there. The order forms show a <b>Celeb</b> badge, find the design by the name and say who wore the chosen look.</> },
   { id: "advance", label: "Advance", intro: <>Optional. Leave empty to use the setting; fill in only if this design needs its own minimum advance.</> },
@@ -84,7 +84,6 @@ export default function DesignEditor({ productId, user, canSave, ledger, onClose
   const [onSale, setOnSale] = useState(!isEdit);
   const [savedOnSale, setSavedOnSale] = useState(false);
   const [comboQuery, setComboQuery] = useState("");
-  const [lastCombo, setLastCombo] = useState(null);
 
   useEffect(() => {
     let alive = true;
@@ -155,20 +154,20 @@ export default function DesignEditor({ productId, user, canSave, ledger, onClose
 
   // ── options ──
   // "No bottom" is always on offer; "No top" and "No fabric named" only where a saved design has it.
-  const optionList = (k) => (NO_PART[k] && k !== "dupatta" && (k === "bottom" || draft.options[k].includes(NO_PART[k])) ? [...lists[k], NO_PART[k]] : lists[k]);
+  const optionList = (k) => {
+    const base = NO_PART[k] && k !== "dupatta" && (k === "bottom" || draft.options[k].includes(NO_PART[k])) ? [...lists[k], NO_PART[k]] : lists[k];
+    // No plain "Dupatta": a dupatta is always a type (Light, Medium, Heavy, Khada, Odhni...).
+    return k === "dupatta" ? base.filter((v) => String(v).trim().toLowerCase() !== "dupatta" || draft.options.dupatta.includes(v)) : base;
+  };
+  // Extras never make combinations; the field shows only while an older design still has one.
+  const optionKinds = OPTION_KINDS.filter((k) => k !== "extra" || draft.options.extra.length > 0);
+  const realOf = (k) => draft.options[k].filter((v) => !(NO_PART[k] && String(v).toLowerCase() === String(NO_PART[k]).toLowerCase()));
   const setOption = (kind, values) => set({ options: { ...draft.options, [kind]: values } });
   const createOption = (kind, text) => {
     const v = String(text || "").trim();
     if (!v) return;
     if (!lists[kind].some((x) => x.toLowerCase() === v.toLowerCase())) setLists((l) => ({ ...l, [kind]: [...l[kind], v] }));
     if (!draft.options[kind].some((x) => x.toLowerCase() === v.toLowerCase())) setOption(kind, [...draft.options[kind], v]);
-  };
-  const toggleCombo = (key, on) => set({ off: on ? draft.off.filter((k) => k !== key) : [...draft.off, key] });
-  // Several at once: Shift-click sets every combination between the last one clicked and this one.
-  const setCombos = (keys, on) => {
-    const off = new Set(draft.off);
-    keys.forEach((k) => (on ? off.delete(k) : off.add(k)));
-    set({ off: [...off] });
   };
 
   // ── worn by ──
@@ -233,7 +232,7 @@ export default function DesignEditor({ productId, user, canSave, ledger, onClose
   const stepState = {
     design: { done: !!draft.name.trim() && Number(draft.basePrice) > 0 && draft.sizes.length > 0, note: draft.sizes.length ? `${draft.sizes.length} sizes` : "name, price, sizes" },
     colours: { done: namedColours > 0, note: namedColours ? `${namedColours} colour${namedColours === 1 ? "" : "s"}` : "add colours" },
-    options: { done: draft.options.top.length > 0 && activeCombos > 0, note: draft.options.top.length ? `${activeCombos} of ${combos.length} sold` : "tick options" },
+    options: { done: draft.options.top.length > 0 && activeCombos > 0, note: draft.options.top.length ? `${activeCombos} combination${activeCombos === 1 ? "" : "s"}` : "tick options" },
     prices: { optional: true, note: priceRange },
     celebs: { optional: true, note: celebRows.filter((r) => r.name?.trim()).length ? `${celebRows.filter((r) => r.name?.trim()).length} name${celebRows.filter((r) => r.name?.trim()).length === 1 ? "" : "s"}` : "optional" },
     advance: { optional: true, note: draft.advanceStandard || draft.advanceCustom ? "own %" : "setting" },
@@ -270,14 +269,6 @@ export default function DesignEditor({ productId, user, canSave, ledger, onClose
 
   const q = comboQuery.trim().toLowerCase();
   const shownCombos = q ? combos.filter((c) => comboLabel(c).toLowerCase().includes(q)) : combos;
-  const allShownOn = shownCombos.length > 0 && shownCombos.every((c) => c.active);
-  const clickCombo = (c, e) => {
-    const i = shownCombos.findIndex((x) => x.key === c.key);
-    const j = lastCombo ? shownCombos.findIndex((x) => x.key === lastCombo) : -1;
-    if (e.shiftKey && j >= 0) setCombos(shownCombos.slice(Math.min(i, j), Math.max(i, j) + 1).map((x) => x.key), !c.active);
-    else toggleCombo(c.key, !c.active);
-    setLastCombo(c.key);
-  };
 
   return (
     <FormModal
@@ -385,35 +376,39 @@ export default function DesignEditor({ productId, user, canSave, ledger, onClose
       {current.id === "options" && (
         <>
           <FieldRow three>
-            {OPTION_KINDS.map((k) => (
-              <MultiSelect key={k} id={`de-opt-${k}`} label={k === "extra" ? "Extra with its own stock" : OPTION_LABELS[k]} options={optionList(k).map((v) => ({ value: v, label: v }))}
+            {optionKinds.map((k) => (
+              <MultiSelect key={k} id={`de-opt-${k}`} label={k === "extra" ? "Extra with its own stock (older ready stock only)" : OPTION_LABELS[k]} options={optionList(k).map((v) => ({ value: v, label: v }))}
                 values={draft.options[k]} onChange={(v) => setOption(k, v)} placeholder={`Choose ${OPTION_LABELS[k].toLowerCase()}`}
-                createLabel={k === "dupatta" ? undefined : `Add ${OPTION_LABELS[k].toLowerCase()}`} onCreate={k === "dupatta" ? undefined : (t) => createOption(k, t)}
-                help={k === "dupatta" ? "Also tick Without Dupatta if it is sold without." : k === "extra" ? "Doubles the combinations. Only for an extra kept as ready stock with the outfit, e.g. a Dress with Slip."
+                createLabel={k === "extra" ? undefined : k === "dupatta" ? "Add dupatta type" : `Add ${OPTION_LABELS[k].toLowerCase()}`} onCreate={k === "extra" ? undefined : (t) => createOption(k, t)}
+                help={k === "dupatta" ? "Tick each type it comes in (Light, Medium, Heavy Dupatta, Khada Dupatta, Odhni), and Without Dupatta if it is also sold without." : k === "extra" ? "Kept only for ready pieces made with an extra. Untick once they are sold: extras are offered under Extras clients can add."
                   : k === "bottom" ? "Also tick No bottom if a top is sold on its own, e.g. a Dress." : undefined} />
+            ))}
+          </FieldRow>
+          <FieldRow three>
+            {[["defaultTop", "Default top", realOf("top")], ["defaultBottom", "Default bottom", realOf("bottom")],
+              ["defaultColour", "Default colour", draft.colours.map((c) => c.colour).filter(Boolean)]].map(([f, l, list]) => (
+              <PField key={f} label={l} htmlFor={`de-${f}`} help={f === "defaultColour" ? "The colour the order form opens on." : "A client who changes it makes the line Custom (custom advance)."}>
+                <select id={`de-${f}`} className="sr-input" value={list.find((x) => x.toLowerCase() === String(draft[f] || "").toLowerCase()) || list[0] || ""} onChange={(e) => set({ [f]: e.target.value })}>
+                  {list.map((x) => <option key={x} value={x}>{x}</option>)}
+                </select>
+              </PField>
             ))}
           </FieldRow>
           <MultiSelect id="de-addons" label="Extras clients can add" options={lists.extra.map((v) => ({ value: v, label: v }))}
             values={draft.addOns || []} onChange={(v) => set({ addOns: v })} placeholder="Choose extras, e.g. Potli"
             help="The order forms offer these with any combination, at the price in the extras list." />
-          <PField label={`Combinations: ${activeCombos} of ${combos.length} sold`}
-            help="A ticked combination takes the standard advance; anything else a client asks for takes the custom advance. Shift-click to tick or untick a range.">
+          <PField label={`Combinations: ${combos.length}, all offered`}
+            help="Made from the tops, bottoms and dupattas above. To stop selling one for a while, switch it off in the Stock Room.">
             {combos.length ? (
               <div className="sr-combos">
-                <div className="sr-combos-tools">
-                  <input className="sr-input" value={comboQuery} onChange={(e) => setComboQuery(e.target.value)} placeholder="Filter, e.g. Palazzo" aria-label="Filter combinations" />
-                  <button type="button" className="sr-linkbtn" onClick={() => setCombos(shownCombos.map((c) => c.key), !allShownOn)}>
-                    {allShownOn ? (q ? `Untick all ${shownCombos.length} shown` : "Untick all") : (q ? `Tick all ${shownCombos.length} shown` : "Tick all")}
-                  </button>
-                  {q && <span className="sr-help" style={{ margin: 0 }}>{shownCombos.length} of {combos.length} shown</span>}
-                </div>
+                {combos.length > 8 && (
+                  <div className="sr-combos-tools">
+                    <input className="sr-input" value={comboQuery} onChange={(e) => setComboQuery(e.target.value)} placeholder="Filter, e.g. Palazzo" aria-label="Filter combinations" />
+                    {q && <span className="sr-help" style={{ margin: 0 }}>{shownCombos.length} of {combos.length} shown</span>}
+                  </div>
+                )}
                 <div className="sr-combos-list">
-                  {shownCombos.map((c) => (
-                    <label key={c.key} className={`sr-combo-row${c.active ? "" : " is-off"}`} onMouseDown={(e) => { if (e.shiftKey) e.preventDefault(); }}>
-                      <input type="checkbox" checked={c.active} onChange={() => {}} onClick={(e) => clickCombo(c, e)} aria-label={`Sold: ${comboLabel(c)}`} />
-                      <span>{comboLabel(c)}</span>
-                    </label>
-                  ))}
+                  {shownCombos.map((c) => <div key={c.key} className="sr-combo-row">{comboLabel(c)}</div>)}
                   {!shownCombos.length && <div className="sr-combo-empty">No combination matches.</div>}
                 </div>
               </div>

@@ -81,7 +81,7 @@ test("10 Dec: a colour the design does not have is still Standard, made to order
   expect(f.custom_why).toEqual([]);
 });
 
-test("10 Dec, as old products: Custom size or a changed chart measurement keeps the advance Standard", () => {
+test("15 Dec, the old catalogue's rules: Custom size or a changed chart measurement makes the line Custom", () => {
   const { measurementsOffChart } = require("./designOrderLine");
   const chartM = { Bust: 36, Waist: 30, Hip: 40 };
   const std = designLineFields(raha, { ...base, dupatta: "Light Dupatta", size: "M" }, settings,
@@ -89,10 +89,9 @@ test("10 Dec, as old products: Custom size or a changed chart measurement keeps 
   expect(std).toMatchObject({ payment_order_type: "Standard", custom_why: [] });
   const changed = designLineFields(raha, { ...base, dupatta: "Light Dupatta", size: "M" }, settings,
     { sizeChart: chartM, measurements: { KurtaChogaKaftan: { Bust: 37 } } });
-  expect(changed).toMatchObject({ payment_order_type: "Standard", custom_why: [], advance_pct: 25 });
+  expect(changed).toMatchObject({ payment_order_type: "Custom", custom_why: ["Measurements differ from the size chart"], advance_pct: 50 });
   const custom = designLineFields(raha, { ...base, dupatta: "Light Dupatta", size: "Custom" }, settings);
-  expect(custom).toMatchObject({ payment_order_type: "Standard", custom_why: [] });
-  // the order form still marks the order type Custom from the measurements (getItemOrderType)
+  expect(custom).toMatchObject({ payment_order_type: "Custom", custom_why: ["Custom size"] });
   expect(measurementsOffChart({ a: { Bust: 37 } }, chartM)).toBe(true);
   expect(measurementsOffChart({ a: { Bust: "" } }, chartM)).toBe(false);
   expect(measurementsOffChart({ a: { Bust: 40 } }, null)).toBe(false);
@@ -195,4 +194,15 @@ test("a design opens on its main colour, else its first", () => {
   expect(defaultDesignColour({ product: { default_color: "Daffodil Yellow" }, colours: cols })).toBe("Daffodil Yellow");
   expect(defaultDesignColour({ product: { default_color: "Orange" }, colours: cols })).toBe("Carnation Pink");
   expect(defaultDesignColour({ product: {}, colours: [] })).toBe("");
+});
+
+test("15 Dec: a top or bottom other than the design's default makes the line Custom; colour and dupatta never do", () => {
+  const withDefaults = { ...raha, product: { ...raha.product, default_top: "Long Kurta", default_bottom: "Palazzo" } };
+  expect(designLineFields(withDefaults, { ...base, dupatta: "Light Dupatta" }, settings)).toMatchObject({ payment_order_type: "Standard", custom_why: [] });
+  expect(designLineFields(withDefaults, { ...base, colour: "Old Rose", dupatta: "Heavy Dupatta" }, settings).custom_why).toEqual([]);
+  const top = designLineFields(withDefaults, { ...base, top: "Short Kurta", dupatta: "Light Dupatta" }, settings);
+  expect(top.custom_why).toEqual(expect.arrayContaining(["Top is not the design's default"]));
+  expect(top).toMatchObject({ payment_order_type: "Custom", advance_pct: 50 });
+  const bottom = designLineFields(withDefaults, { ...base, bottom: "Salwar", dupatta: "Light Dupatta" }, settings);
+  expect(bottom.custom_why).toEqual(expect.arrayContaining(["Bottom is not the design's default"]));
 });

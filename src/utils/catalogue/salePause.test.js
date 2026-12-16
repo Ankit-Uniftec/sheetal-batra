@@ -49,9 +49,10 @@ test("a combination without a bottom survives opening and saving", () => {
   const draft = draftFromRows({ id: "p", name: "Minara", base_price: 100, available_size: ["S"] }, [{ id: "c", colour: "Red" }], variations, []);
   const saved = rowsForSave(draft);
   const on = saved.variations.filter((x) => x.active !== false).map(comboKey).sort();
-  expect(on).toEqual(variations.map(comboKey).sort());
+  // 15 Dec: every mix of the options is sold, the "no bottom" one included
+  expect(on).toEqual(expect.arrayContaining(variations.map(comboKey)));
   expect(saved.product.bottom_options).toEqual(["Salwar"]);
-  expect(buildCombos(draft.options, draft.off).filter((c) => c.active)).toHaveLength(2);
+  expect(buildCombos(draft.options, draft.off).filter((c) => c.active)).toHaveLength(on.length);
 });
 
 test("new combinations and new colours get a row per colour; old gaps stay", () => {

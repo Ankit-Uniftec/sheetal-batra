@@ -2,6 +2,8 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+**Read `CLAUDE-WORKING-GUIDE.md` first**: how the owner wants work done (approvals, SQL rules, staging then live) and the catalogue rules agreed so far. The current state of work is kept locally in `../meeting-points/HANDOFF-NOW.md`.
+
 ## What this is
 
 `sheetal_ui` — a Create React App (CRA) SPA for **Sheetal Batra**, a made-to-order Indian couture house (physical stores in Delhi/GK-II and Ludhiana, plus B2B, Comms/PR, Private, Exhibition, and internal Stock channels). It runs the full lifecycle: place order → mint per-garment barcodes → track each garment component through a physical production pipeline via barcode scans → QC → packaging → dispatch, across ~35 role-specific dashboards. Backed entirely by **Supabase** (Postgres + Auth + Edge Functions); there is **no custom app server** — the React app talks directly to Supabase. Security is enforced by Postgres RLS, and the anon key shipped in the client is expected — do not treat it as a leak. Heavy or must-be-atomic logic lives in **Postgres RPC functions**, not JS.

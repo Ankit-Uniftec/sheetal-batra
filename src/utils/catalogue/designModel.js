@@ -174,6 +174,8 @@ const pct = (v) => (v === "" || v === null || v === undefined ? null : Number(v)
  * screens read (top_options, has_dupatta, …) filled from the new choices, and
  * stays a draft (hidden from the order form) until new-style designs go on sale.
  */
+const pickOf = (list, want) => list.find((x) => low(x) === low(want)) || "";
+
 export function rowsForSave(draft) {
   const opts = draft.options || {};
   const tops = realOptions("top", opts.top).map(norm).filter(Boolean);
@@ -191,9 +193,9 @@ export function rowsForSave(draft) {
     image_url: norm(draft.imageUrl) || norm(firstColour?.imageUrl) || null,
     top_options: tops.length ? tops : null,
     bottom_options: bottoms.length ? bottoms : null,
-    default_top: tops[0] || null,
-    default_bottom: bottoms[0] || null,
-    default_color: norm(firstColour?.colour) || null,
+    default_top: pickOf(tops, draft.defaultTop) || tops[0] || null,
+    default_bottom: pickOf(bottoms, draft.defaultBottom) || bottoms[0] || null,
+    default_color: pickOf((draft.colours || []).map((c) => norm(c.colour)).filter(Boolean), draft.defaultColour) || norm(firstColour?.colour) || null,
     has_dupatta: dupattas.some((d) => hasDupatta(d)),
     extra_options: addOns.length ? addOns : null,
     advance_standard_pct: pct(draft.advanceStandard),
@@ -271,13 +273,11 @@ export function colourRowsToAdd(combos, colourIds, saved = []) {
  * @param rules      design_price_rules rows
  */
 export function draftFromRows(product, colours = [], variations = [], rules = []) {
-  const opts = optionsOf(variations);
-  // Off: every mix that is not sold now. That includes mixes never listed (a Slip
-  // that goes with the dress only), or saving would put them on sale. A design
-  // moved from the old catalogue also lists a combination per colour: one colour
-  // switched off does not switch the combination off.
-  const on = new Set(variations.filter((v) => v.active !== false).map((v) => comboKey(v)));
-  const off = variations.length ? buildCombos(opts).map((c) => c.key).filter((k) => !on.has(k)) : [];
+  // Every combination of the design's options is sold (client, 15 Dec 2026): the
+  // options are what its combinations that are ON use, so one switched off on
+  // purpose (e.g. "Without Dupatta" on a design that always has one) stays off.
+  const opts = optionsOf(variations.filter((v) => v.active !== false));
+  const off = [];
   return {
     id: product.id,
     sku: product.sku_id || "",
@@ -289,6 +289,11 @@ export function draftFromRows(product, colours = [], variations = [], rules = []
     advanceCustom: product.advance_custom_pct ?? "",
     sizes: product.available_size || [],
     imageUrl: product.image_url || "",
+    // The design's default top, bottom and colour: a line that changes the top or
+    // the bottom from these is Custom (the old catalogue's rule).
+    defaultTop: product.default_top || "",
+    defaultBottom: product.default_bottom || "",
+    defaultColour: product.default_color || "",
     colours: colours.filter((c) => c.active !== false).sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0)).map((c) => ({
       id: c.id, colour: c.colour, topColor: c.top_color, bottomColor: c.bottom_color, dupattaColor: c.dupatta_color, imageUrl: c.image_url || "",
     })),
@@ -306,4 +311,5 @@ export const blankDraft = (storeCategory = "All Stores") => ({
   sizes: ["XS", "S", "M", "L", "XL", "2XL"], imageUrl: "",
   colours: [{ colour: "", topColor: null, bottomColor: null, dupattaColor: null, imageUrl: "" }],
   options: { fabric: [], top: [], bottom: [], dupatta: [], extra: [] }, addOns: [], off: [], rules: [],
+  defaultTop: "", defaultBottom: "", defaultColour: "",
 });
