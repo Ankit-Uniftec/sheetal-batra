@@ -2222,7 +2222,12 @@ export default function ProductForm() {
   const [checking, setChecking] = useState(false);
   // Right after Back or a refresh the product's design may still be loading:
   // the press is remembered and carried out when it is there.
-  const isNewDesign = selectedProduct?.new_catalogue === true || selectedProduct?.is_design === true;
+  // new_catalogue ("NEW" badge) is also on the order helpers of the final sheet
+  // (Separate Top / Bottom / Odhni ...), which are not designs: once the designs
+  // have loaded, a NEW product counts as a design only if it is one (19 Dec 2026:
+  // a separate bottom was refused with "Product Not Loaded").
+  const isNewDesign = selectedProduct?.is_design === true
+    || (selectedProduct?.new_catalogue === true && (!designsLoaded || !!designs[selectedProduct.id] || !!designLoadProblem()));
   const waitForDesign = isNewDesign && !designsLoaded;
   const [pressed, setPressed] = useState(null); // "add" | "save"
   const once = async (job, name) => {
