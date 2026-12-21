@@ -29,15 +29,20 @@
  * without the other and placement fails at the insert with a constraint error.
  */
 
-// The heads a stock order may be pointed at. Deliberately only the two that
+// The heads a stock order may be pointed at. Deliberately only the ones that
 // actually run stock production: offering Online Production Head or Private SA
 // would push stock into queues nobody watches, and an unwatched queue is worse
 // than no assignment at all.
+//
+// The Ambawatta head (December 2026) is the one exception to "additive" below:
+// an order assigned to it is an Ambawatta order, which every other production
+// view drops (utils/ambawattaProduction.js).
 //
 // `name` is display-only — the designation is what is stored and matched.
 export const STOCK_HEAD_OPTIONS = [
   { name: "Khushnuma Khan", designation: "Offline Production Head" },
   { name: "Tara Gupta", designation: "B2B Production Head" },
+  { name: "Mehreen Islam", designation: "Ambawatta Production Head" },
 ];
 
 export const STOCK_HEAD_DESIGNATIONS = STOCK_HEAD_OPTIONS.map((o) => o.designation);

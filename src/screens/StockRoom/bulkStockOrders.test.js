@@ -34,6 +34,7 @@ const ctx = {
   heads: [
     { name: "Khushnuma Khan", designation: "Offline Production Head" },
     { name: "Tara Gupta", designation: "B2B Production Head" },
+    { name: "Mehreen Islam", designation: "Ambawatta Production Head" },
   ],
   today: "2026-09-25",
 };
@@ -114,8 +115,38 @@ describe("exact matching, never guessing", () => {
   it("refuses an unknown channel", () => {
     const { failures } = run([row({ channel: "retail stock" })]);
     expect(failures[0].error).toMatch(/channel "retail stock" is not valid/);
+    expect(failures[0].error).toMatch(/retail, b2b or ambawatta/);
+  });
+});
+
+describe("Ambawatta stock channel", () => {
+  it("gives channel ambawatta to the Ambawatta head when the head is blank", () => {
+    const { orders, failures } = run([row({ channel: "ambawatta" })]);
+    expect(failures).toEqual([]);
+    expect(orders[0].channel).toBe("ambawatta");
+    expect(orders[0].production_head).toBe("Ambawatta Production Head");
   });
 
+  it("accepts Mehreen Islam by name on channel ambawatta", () => {
+    const { orders, failures } = run([row({ channel: "Ambawatta", production_head: "Mehreen Islam" })]);
+    expect(failures).toEqual([]);
+    expect(orders[0].production_head).toBe("Ambawatta Production Head");
+  });
+
+  it("refuses another head on channel ambawatta", () => {
+    const { orders, failures } = run([row({ channel: "ambawatta", production_head: "Khushnuma Khan" })]);
+    expect(orders).toEqual([]);
+    expect(failures[0].error).toMatch(/channel ambawatta is made by the Ambawatta Production Head/);
+  });
+
+  it("refuses the Ambawatta head on retail or b2b", () => {
+    const { orders, failures } = run([row({ channel: "retail", production_head: "Mehreen Islam" })]);
+    expect(orders).toEqual([]);
+    expect(failures[0].error).toMatch(/Ambawatta stock uses channel ambawatta, not retail/);
+  });
+});
+
+describe("hints", () => {
   it("hintFor only suggests, and only when something is close", () => {
     expect(hintFor(["Ivory", "Gold"], "Ivry")).toBe("Ivory");
     expect(hintFor(["Ivory", "Gold"], "Zzz")).toBeNull();

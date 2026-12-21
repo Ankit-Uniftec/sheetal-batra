@@ -20,6 +20,7 @@ import DispatchBadge from "../components/DispatchBadge";
 import useHalfMadeSuggestions from "../hooks/useHalfMadeSuggestions";
 import { HalfMadeBadge, HalfMadeBanner } from "../components/HalfMadeSuggestion";
 import { isAssignedToHead } from "../utils/stockProductionHead";
+import { ambawattaProductionScope, isAmbawattaHead, isAmbawattaProductionOrder } from "../utils/ambawattaProduction";
 import ComponentJourneyModal from "../components/ComponentJourneyModal";
 import StageRequestModal from "../components/StageRequestModal";
 import ComponentStageBadge from "../components/ComponentStageBadge";
@@ -86,11 +87,17 @@ const WarehouseDashboard = () => {
   const { showPopup, PopupComponent } = usePopup();
   const navigate = useNavigate();
 
+  // The Ambawatta Production Head sees ready-stock orders too (every Ambawatta
+  // order), so for that head no order counts as LXRTS-hidden.
   const isLxrtsOrder = (order) => {
+    if (isAmbawattaHeadUser) return false;
     return order.items?.[0]?.sync_enabled === true;
   };
 
-  const [orders, setOrders] = useState([]);
+  // Every order this screen loaded. Read `orders` below instead: it is this
+  // list after the Ambawatta production split, which must apply everywhere on
+  // the screen (list, counts, calendar, overview, half-made).
+  const [loadedOrders, setOrders] = useState([]);
   // Components of THIS PH's channel orders — powers the channel-scoped
   // "Orders by Production Stage" overview (Offline/Online head only). The order
   // LIST stays global; only these analytics are scoped to their channel.
@@ -115,6 +122,18 @@ const WarehouseDashboard = () => {
   const [assignedStations, setAssignedStations] = useState([]);
   const [userDesignation, setUserDesignation] = useState("");
 
+  // Ambawatta production is exclusive (utils/ambawattaProduction.js): the
+  // Ambawatta Production Head sees only Ambawatta orders, every other warehouse
+  // user sees everything except them.
+  // Ready-stock (all-LXRTS) Ambawatta orders are loaded only for that head;
+  // anyone else would have lost them anyway, and does so here.
+  const isAmbawattaHeadUser = isAmbawattaHead(userDesignation);
+  const orders = useMemo(
+    () => ambawattaProductionScope(loadedOrders, userDesignation)
+      .filter((o) => isAmbawattaHead(userDesignation) || !isAllLxrtsOrder(o)),
+    [loadedOrders, userDesignation]
+  );
+
   // Warehouse-based Production Heads who get the Vendor / External tools here:
   // Offline (Khushnuma — Store/Exhibition) and Online (Gulafsha — Website/LXRTS).
   // Other heads (B2B/Comms/Pvt) work from their own dashboards.
@@ -127,7 +146,9 @@ const WarehouseDashboard = () => {
 
   // The Offline Production Head handles retail (Store/Exhibition) orders, so
   // their header reads "Retail Order Dashboard" instead of the generic title.
-  const dashboardTitle = isOfflineProdHead ? "Retail Order Dashboard" : "Warehouse Dashboard";
+  const dashboardTitle = isOfflineProdHead
+    ? "Retail Order Dashboard"
+    : isAmbawattaHeadUser ? "Ambawatta Production Dashboard" : "Warehouse Dashboard";
 
   // Search & Sort
   const [searchQuery, setSearchQuery] = useState("");
@@ -366,7 +387,10 @@ const WarehouseDashboard = () => {
         // are tagged on the card. Filtering here covers every tab, count and
         // calendar on this screen; the Shopify dashboard, the Production Manager
         // and every sales / management screen still show these orders.
-        if (isAllLxrtsOrder(o)) return false;
+        // Exception: the Ambawatta Production Head sees every Ambawatta order,
+        // ready stock included, so they are kept here and dropped for everyone
+        // else in `orders` (top of the component).
+        if (isAllLxrtsOrder(o) && !isAmbawattaProductionOrder(o)) return false;
         // B2B orders only visible after merchandiser approval
         if (o.is_b2b) return o.approval_status === "approved";
         return true;

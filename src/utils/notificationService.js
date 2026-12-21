@@ -1,4 +1,5 @@
 import { supabase } from "../lib/supabaseClient";
+import { isProductionAlertRecipient, routeAlertRecipients } from "./ambawattaProduction";
 
 // ==========================================
 // NOTIFICATION TYPE DEFINITIONS
@@ -451,10 +452,23 @@ export const sendNotification = async (type, options = {}) => {
         }
 
         // 3. Resolve recipients
-        const recipientConfigs = [
+        let recipientConfigs = [
             ...(RECIPIENT_MAP[type] || []),
             ...extraRecipients,
         ];
+
+        // Ambawatta orders are produced by Ambawatta's own team: their
+        // production alerts go to the Ambawatta Production Head only
+        // (utils/ambawattaProduction.js). The order is read only when the
+        // list names a production person, and a failed read keeps the list.
+        if (orderId && recipientConfigs.some(isProductionAlertRecipient)) {
+            const { data: ord } = await supabase
+                .from("orders")
+                .select("order_no, is_stock_order, production_head_designation, salesperson_store")
+                .eq("id", orderId)
+                .maybeSingle();
+            if (ord) recipientConfigs = routeAlertRecipients(recipientConfigs, ord);
+        }
 
         const recipients = [];
 

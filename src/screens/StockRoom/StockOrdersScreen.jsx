@@ -10,8 +10,9 @@ import {
 } from "./StockRoomUi";
 import {
   stockOrderStatusKey, stockOrderStatusLabel, isOpenStockOrder, hoursSince, formatDay, formatUnits,
-  STOCK_WINDOW_HOURS, sizeLabel, SIZE_SCALE, salesKeyOf,
+  STOCK_WINDOW_HOURS, sizeLabel, SIZE_SCALE, salesKeyOf, defaultReceiveLocationId,
 } from "./stockRoomModel";
+import { getOrderChannelKey, CHANNEL_KEY_LABELS } from "../../utils/barcodeService";
 
 const STATUS_TONE = {
   order_received: "gold",
@@ -78,6 +79,8 @@ function StockOrderCard({ order, now, view, openAction, canWrite }) {
   const editable = isOpenStockOrder(order) && hoursLeft >= 0;
   const due = deliveryState(order, now);
   const pdfs = Array.isArray(order.warehouse_urls) ? order.warehouse_urls.filter(Boolean) : [];
+  const channelKey = getOrderChannelKey(order);
+  const receiveInto = defaultReceiveLocationId(order.order_no, ledger?.locations);
 
   // Opens PDFs that already exist. Generating one uploads a file and updates
   // the order row (pdfUtils.downloadWarehousePdf) — existing order logic this
@@ -92,6 +95,7 @@ function StockOrderCard({ order, now, view, openAction, canWrite }) {
         <div className="sr-so-hitem"><span className="sr-so-hlabel">Delivery</span><span className="sr-so-hvalue">{formatDay(order.delivery_date)}</span></div>
         <div className="sr-so-hitem"><span className="sr-so-hlabel">SA</span><span className="sr-so-hvalue">{order.salesperson || "—"}</span></div>
         <div style={{ marginLeft: "auto", display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+          {channelKey === "ambawatta_stock" && <Badge tone="info">{CHANNEL_KEY_LABELS.ambawatta_stock}</Badge>}
           <Badge tone={STATUS_TONE[statusKey] || "gold"}>{stockOrderStatusLabel(order.status)}</Badge>
           {editable && <Badge tone="info">Editable ({hoursLeft}h)</Badge>}
           {due === "overdue" && <Badge tone="crit">Overdue</Badge>}
@@ -132,6 +136,7 @@ function StockOrderCard({ order, now, view, openAction, canWrite }) {
             title="Add the pieces from this order to stock"
             onClick={() => openAction("receive", {
               orderId: order.id,
+              ...(receiveInto ? { locationId: receiveInto } : {}),
               reference: order.order_no,
               note: `Stock order ${order.order_no}`,
               lines: receivable.map(({ it, i, rowId }) => ({ productId: rowId, size: it.size || "", qty: Number(it.quantity) || 1, orderLine: i })),
@@ -248,6 +253,7 @@ export default function StockOrdersScreen({ orders, ready = true, view, openActi
   const [visible, more] = usePaged(filtered, 30, `${filters.join("|")}|${q}`);
   const open = orders.filter(isOpenStockOrder);
   const overdue = open.filter((o) => deliveryState(o, now) === "overdue").length;
+  const ambawattaCount = orders.filter((o) => getOrderChannelKey(o) === "ambawatta_stock").length;
   const activeCount = filters.filter(Boolean).length;
   const clearAll = () => {
     setStatus(""); setSa(""); setPeriod(""); setDelivery(""); setLocation(""); setCategory(""); setDesign(""); setSize(""); setAge("");
@@ -257,7 +263,7 @@ export default function StockOrdersScreen({ orders, ready = true, view, openActi
     <>
       <Topline title="Stock orders"
         sub={ready
-          ? `${formatUnits(orders.length)} retail stock orders · ${formatUnits(open.length)} open${overdue ? ` · ${overdue} overdue` : ""}`
+          ? `${formatUnits(orders.length)} stock orders${ambawattaCount ? ` (${formatUnits(ambawattaCount)} Ambawatta)` : ""} · ${formatUnits(open.length)} open${overdue ? ` · ${overdue} overdue` : ""}`
           : "Loading stock orders…"}>
         <SearchField value={search} onChange={setSearch} placeholder="Order no, design or SA" label="Search stock orders" />
         <FilterButton count={activeCount} onClick={() => setDrawer(true)} />
@@ -290,7 +296,7 @@ export default function StockOrdersScreen({ orders, ready = true, view, openActi
             {visible.map((o) => <StockOrderCard key={o.id} order={o} now={now} view={view} openAction={openAction} canWrite={canWrite} />)}
           </div>
         ) : (
-          <div className="sr-card"><p className="sr-empty">{orders.length ? "No stock orders match these filters." : "No retail stock orders have been placed yet."}</p></div>
+          <div className="sr-card"><p className="sr-empty">{orders.length ? "No stock orders match these filters." : "No stock orders have been placed yet."}</p></div>
         )}
         {more}
       </div>

@@ -3,7 +3,7 @@ import { getItemCategory } from "../../utils/itemCategory";
 import { supabase } from "../../lib/supabaseClient";
 import { staffEmail } from "../../lib/tabLogin";
 import { fetchAllRows } from "../../utils/fetchAllRows";
-import { getOrderChannelKey } from "../../utils/barcodeService";
+import { getOrderChannelKey, STOCK_ROOM_CHANNEL_KEYS } from "../../utils/barcodeService";
 import { cancelOrder } from "../../utils/cancelOrder";
 import { usePopup } from "../../components/Popup";
 import { downloadWarehousePdf } from "../../utils/pdfLazy";
@@ -97,7 +97,7 @@ export default function StockOrdersTab({ highlightOrderId, onHighlightShown }) {
 
   const fetchStockOrders = async () => {
     setLoading(true);
-    // RETAIL stock only. B2B (SB-B2BSTOCK-…) and Shopify (SB-SHOPIFYSTOCK-…)
+    // RETAIL and AMBAWATTA stock only. B2B (SB-B2BSTOCK-…) and Shopify (SB-SHOPIFYSTOCK-…)
     // stock also carry is_stock_order = true but are their own channels, managed
     // from their own dashboards — they must not appear in this retail view.
     //
@@ -113,7 +113,7 @@ export default function StockOrdersTab({ highlightOrderId, onHighlightShown }) {
       console.error("Stock order fetch error:", error);
       setOrders([]);
     } else {
-      setOrders((data || []).filter((o) => getOrderChannelKey(o) === "retail_stock"));
+      setOrders((data || []).filter((o) => STOCK_ROOM_CHANNEL_KEYS.includes(getOrderChannelKey(o))));
     }
     setLoading(false);
   };

@@ -1,6 +1,6 @@
 import { supabase } from "../../lib/supabaseClient";
 import { fetchAllRows, fetchAllRowsFast } from "../../utils/fetchAllRows";
-import { getOrderChannelKey } from "../../utils/barcodeService";
+import { getOrderChannelKey, STOCK_ROOM_CHANNEL_KEYS } from "../../utils/barcodeService";
 import { STOCK_HEAD_OPTIONS } from "../../utils/stockProductionHead";
 import { expandDesignCatalogue, comboLedgerRows, comboParts } from "./designStockRows";
 import { withLinkedSales } from "./salesLinks";
@@ -111,13 +111,13 @@ export async function loadStockRoomCatalogue({ drafts: withDrafts = false } = {}
   };
 }
 
-/** Retail stock orders, newest first — scoped exactly as StockOrdersTab.jsx scopes them. */
+/** Retail and Ambawatta stock orders, newest first — scoped exactly as StockOrdersTab.jsx scopes them. */
 export async function loadStockOrders() {
   const rows = await must("stock orders", fetchAllRows("orders", (q) =>
     q.select(STOCK_ORDER_COLUMNS).eq("is_stock_order", true).order("id")));
   // B2B and Shopify stock orders carry the same flag but belong to other dashboards.
   return rows
-    .filter((o) => getOrderChannelKey(o) === "retail_stock")
+    .filter((o) => STOCK_ROOM_CHANNEL_KEYS.includes(getOrderChannelKey(o)))
     .sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
 }
 

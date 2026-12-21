@@ -1,7 +1,7 @@
 import {
   productType, stockFor, stockStatus, sizesOut, sortSizes, buildVariantIndex, variantDuplicates, describeSizes, sizeLabel,
   buildPlacementIndex, placementFor, saleCandidates, assignedOrderLines, groupTransfers, rebalanceSuggestions, stockAgeing, productFacts,
-  salesSummary, integrityFindings, integrityCount, stockOrderStatusLabel, isOpenStockOrder,
+  salesSummary, integrityFindings, integrityCount, stockOrderStatusLabel, isOpenStockOrder, defaultReceiveLocationId,
   TYPE_LXRTS, TYPE_CUSTOM, TYPE_MTO, UNLIMITED_SENTINEL,
 } from "./stockRoomModel";
 
@@ -337,5 +337,23 @@ describe("design combination sales (Release 40)", () => {
     expect(s.byProduct["D1~v1"]).toEqual({ units: 2, bySize: { M: 2 } });
     const c = saleCandidates({ productId: "D1~v1", size: "M" }, [{ id: "o1", order_no: "SB-DLC-1226-000001", created_at: "2026-12-05", items: [{ is_design: true, design_id: "D1", product_id: "D1", variation_id: "v1", size: "M" }] }], new Set(), []);
     expect(c).toHaveLength(1);
+  });
+});
+
+describe("defaultReceiveLocationId", () => {
+  const locations = [
+    { id: "delhi", is_active: true, order_prefixes: ["DLC", "GK2"] },
+    { id: "amb", is_active: true, order_prefixes: ["AMB", "AMBSTOCK"] },
+    { id: "old", is_active: false, order_prefixes: ["OLD"] },
+  ];
+  it("sends Ambawatta stock to the location that lists its prefix", () => {
+    expect(defaultReceiveLocationId("SB-AMBSTOCK-1226-000001", locations)).toBe("amb");
+    expect(defaultReceiveLocationId("sb-ambstock-1226-000001", locations)).toBe("amb");
+  });
+  it("leaves retail stock unassigned, and ignores closed locations", () => {
+    expect(defaultReceiveLocationId("SB-STOCK-1226-000001", locations)).toBeNull();
+    expect(defaultReceiveLocationId("SB-OLD-1226-000001", locations)).toBeNull();
+    expect(defaultReceiveLocationId("", locations)).toBeNull();
+    expect(defaultReceiveLocationId("SB-AMBSTOCK-1226-000001", undefined)).toBeNull();
   });
 });

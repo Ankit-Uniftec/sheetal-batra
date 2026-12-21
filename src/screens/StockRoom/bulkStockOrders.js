@@ -21,6 +21,8 @@
 //     all valid — a stock order is a request to make or buy pieces.
 // ============================================================
 
+import { AMBAWATTA_HEAD_DESIGNATION, isAmbawattaHead } from "../../utils/ambawattaProduction";
+
 export const MAX_UNITS_PER_ORDER = 6;
 export const MAX_ORDERS_PER_FILE = 100;
 export const MAX_LINES_PER_FILE = 500;
@@ -42,7 +44,14 @@ const ORDER_LEVEL = ["channel", "production_head", "order_flag", "urgent_reason"
 export const CHANNELS = [
   { value: "retail", label: "Retail stock (SB-STOCK-…)" },
   { value: "b2b", label: "B2B stock (SB-B2BSTOCK-…)" },
+  { value: "ambawatta", label: "Ambawatta stock (SB-AMBSTOCK-…)" },
 ];
+
+// Ambawatta stock is made by the Ambawatta production team only, and that team
+// makes no other stock: channel "ambawatta" always goes to the Ambawatta
+// Production Head (a blank head is filled in), and that head takes no other
+// channel. db/meeting_points/r53_03_ambawatta_stock_channel.sql applies the same rule.
+const channelList = () => CHANNELS.map((c) => c.value).join(", ").replace(/, ([^,]*)$/, " or $1");
 
 const clean = (v) => String(v ?? "").trim();
 const same = (a, b) => clean(a).toLowerCase() === clean(b).toLowerCase();
@@ -264,7 +273,7 @@ export function validateBulkFile(parsed, ctx) {
     if (!orderError) {
       const channel = clean(head.channel).toLowerCase();
       if (!CHANNELS.some((c) => c.value === channel)) {
-        orderError = `Order ${label}: channel "${clean(head.channel)}" is not valid. Use retail or b2b.`;
+        orderError = `Order ${label}: channel "${clean(head.channel)}" is not valid. Use ${channelList()}.`;
       }
     }
 
@@ -273,6 +282,16 @@ export function validateBulkFile(parsed, ctx) {
       const hit = (ctx.heads || []).find((h) => same(h.name, head.production_head) || same(h.designation, head.production_head));
       if (!hit) orderError = `Order ${label}: ${notFound("production head", head.production_head, headNames)}`;
       else headDesignation = hit.designation;
+    }
+    if (!orderError) {
+      const ambawattaChannel = same(head.channel, "ambawatta");
+      if (ambawattaChannel && headDesignation && !isAmbawattaHead(headDesignation)) {
+        orderError = `Order ${label}: channel ambawatta is made by the Ambawatta Production Head. Leave production_head blank or use Mehreen Islam.`;
+      } else if (!ambawattaChannel && isAmbawattaHead(headDesignation)) {
+        orderError = `Order ${label}: Ambawatta stock uses channel ambawatta, not ${clean(head.channel).toLowerCase()}.`;
+      } else if (ambawattaChannel) {
+        headDesignation = AMBAWATTA_HEAD_DESIGNATION;
+      }
     }
 
     let flag = "Normal";
