@@ -2,6 +2,7 @@ import { supabase } from "../../lib/supabaseClient";
 import baseFormatDate from "../../utils/formatDate";
 import { fetchAllRowsParallel } from "../../utils/fetchAllRowsParallel";
 import { PM_LIST_SELECT } from "../../utils/pmOrderColumns";
+import { isAmbawattaProductionOrder } from "../../utils/ambawattaProduction";
 import {
   STAGE_GROUPS, classifyComponentForStageCard, enrichComponentsWithMovements, getOrderChannelKey, getOrderChannelLabel,
   getStageLabel,
@@ -176,7 +177,9 @@ export async function loadPmCore() {
   ]);
   if (ordersRes.error) throw ordersRes.error;
   // An unapproved B2B order is not in production yet (same rule as before).
-  const orders = (ordersRes.data || []).filter((o) => !o.is_b2b || o.approval_status === "approved");
+  // Ambawatta orders are produced by Ambawatta's own team and shown only to the
+  // Ambawatta Production Head (utils/ambawattaProduction.js).
+  const orders = (ordersRes.data || []).filter((o) => (!o.is_b2b || o.approval_status === "approved") && !isAmbawattaProductionOrder(o));
   const ids = new Set(orders.map((o) => o.id));
   const components = (compsRes.data || []).filter((c) => ids.has(c.order_id));
   const vendorMap = Object.fromEntries((vendorsRes.data || []).map((v) => [v.id, v]));

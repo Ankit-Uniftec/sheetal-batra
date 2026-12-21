@@ -3,6 +3,7 @@ import { supabase } from "../lib/supabaseClient";
 import { fetchAllRows } from "./fetchAllRows";
 import { fetchAllRowsParallel, runLimited } from "./fetchAllRowsParallel";
 import { isAssignedToHead } from "./stockProductionHead";
+import { ambawattaProductionScope, isAmbawattaHead } from "./ambawattaProduction";
 
 /**
  * BarcodeService
@@ -598,7 +599,8 @@ const CHANNELS_OWNED_BY_DESIGNATION = {
 };
 
 // Filter orders to the channel(s) a designation owns. If the designation isn't
-// a single-channel head, returns the list unchanged (no scoping).
+// a single-channel head, returns the list without Ambawatta orders and
+// otherwise unchanged (no channel scoping).
 //
 // The Online Production Head is special: "website" no longer exists as a
 // channel, but the warehouse workload split is real — the online head runs the
@@ -607,6 +609,11 @@ const CHANNELS_OWNED_BY_DESIGNATION = {
 // who-sees-what from before the channel model changed.
 export function scopeOrdersToDesignation(orders, designation) {
   if (!Array.isArray(orders)) return [];
+  // Ambawatta production is exclusive (utils/ambawattaProduction.js): its head
+  // sees only Ambawatta orders, and every other designation — scoped or not —
+  // loses them before any of the rules below run.
+  if (isAmbawattaHead(designation)) return ambawattaProductionScope(orders, designation);
+  orders = ambawattaProductionScope(orders, designation);
   const d = (designation || "").trim().toLowerCase();
 
   // A stock order EXPLICITLY assigned to this head is always in scope, whatever
