@@ -30,6 +30,9 @@ export const PM_ORDER_COLUMNS = [
   "production_status", "in_production_at", "ready_for_dispatch_at", "dispatched_at",
   "priority", "notes", "warehouse_stage", "warehouse_stage_updated_at", "qc_fail_reason",
   "shopify_order_id", "shopify_order_name", "web_order_status",
+  // Ambawatta stock orders are recognised by their assigned head
+  // (utils/ambawattaProduction.js), and dropped from this dashboard.
+  "production_head_designation",
 ];
 
 export const PM_ORDER_SELECT = PM_ORDER_COLUMNS.join(",");
@@ -50,6 +53,7 @@ export const PM_LIST_COLUMNS = [
   "production_status", "in_production_at", "ready_for_dispatch_at", "dispatched_at",
   "priority", "notes", "warehouse_stage", "warehouse_stage_updated_at", "qc_fail_reason",
   "shopify_order_id", "shopify_order_name", "web_order_status",
+  "production_head_designation", // Ambawatta split, as above
 ];
 export const PM_LIST_SELECT = PM_LIST_COLUMNS.join(",");
 

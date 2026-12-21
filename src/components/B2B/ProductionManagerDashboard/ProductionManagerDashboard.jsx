@@ -41,6 +41,7 @@ import DispatchReport from "../../../components/DispatchReport";
 import CancellationsPanel from "../../../components/CancellationsPanel";
 import { fetchAllRowsParallel } from "../../../utils/fetchAllRowsParallel";
 import { PM_ORDER_SELECT, fetchFullOrder } from "../../../utils/pmOrderColumns";
+import { isAmbawattaProductionOrder } from "../../../utils/ambawattaProduction";
 import { PRODUCTION_STAGES, getStageLabel, getStageColor, STAGE_GROUPS, enrichComponentsWithMovements, classifyComponentForStageCard, getOrderChannelKey, getOrderChannelLabel, CHANNEL_FILTER_SEGMENTS, getOrderStatusLabel, getOrderProgressStatus, getOrderProgressStatusKey } from "../../../utils/barcodeService";
 import { computeChannelBreakdown, computeStatusStats, computeProductionMetrics, computeReJourneyCount, countActiveComponents, computeDispatchReady, isOrderStillRunning } from "../../../utils/productionMetrics";
 import downloadCsv from "../../../utils/downloadCsv";
@@ -472,6 +473,9 @@ export default function ProductionManagerDashboard() {
             // Head + Warehouse dashboards already apply). Non-B2B orders are
             // unaffected.
             allOrders = allOrders.filter(o => !o.is_b2b || o.approval_status === "approved");
+            // Ambawatta orders are produced by Ambawatta's own team and shown
+            // only to the Ambawatta Production Head (utils/ambawattaProduction.js).
+            allOrders = allOrders.filter(o => !isAmbawattaProductionOrder(o));
 
             const vMap = {};
             (vendorsRes.data || []).forEach(v => { vMap[v.id] = v; });

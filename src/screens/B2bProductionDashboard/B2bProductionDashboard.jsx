@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { supabase } from "../../lib/supabaseClient";
 import { fetchAllRows } from "../../utils/fetchAllRows";
 import { isAssignedToHead } from "../../utils/stockProductionHead";
+import { isAmbawattaProductionOrder } from "../../utils/ambawattaProduction";
 import "./B2bProductionDashboard.css";
 import formatDate from "../../utils/formatDate";
 // Production works to the WAREHOUSE deadline (T-2), never the customer's
@@ -243,7 +244,11 @@ export default function B2bProductionDashboard() {
                     // nothing to produce, so it is kept off this production
                     // screen (meeting point 44). Mixed orders stay; their LXRTS
                     // pieces are tagged on the card.
-                    !isAllLxrtsOrder(o) && (
+                    !isAllLxrtsOrder(o) &&
+                    // Ambawatta orders belong to the Ambawatta Production Head
+                    // only (utils/ambawattaProduction.js) — e.g. a B2B stock
+                    // order assigned to that head.
+                    !isAmbawattaProductionOrder(o) && (
                     o.approval_status === "approved" ||
                     (o.is_comms && !o.approval_status) ||
                     (isAssignedToHead(o, B2B_HEAD_DESIGNATION) &&
