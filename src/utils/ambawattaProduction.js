@@ -16,14 +16,15 @@
 //
 // An order is an Ambawatta order when ANY of these holds:
 //   1. its number says so: SB-AMB-… (every order placed at the store,
-//      whatever its type, including ready-stock lines);
-//   2. it is a stock order assigned to the Ambawatta head (Stock Room bulk
-//      import, or the head picker on the stock-order form) — stock orders are
-//      numbered SB-STOCK-…, so the number alone cannot tell;
+//      whatever its type, including ready-stock lines) or SB-AMBSTOCK-…
+//      (Ambawatta stock, its own stock channel);
+//   2. it is a stock order assigned to the Ambawatta head (the head picker on
+//      the stock-order form, or older imports numbered SB-STOCK-…);
 //   3. it is a stock order raised by an Ambawatta SA (salesperson_store).
 //
-// Mirrors db/meeting_points/r50_01_ambawatta_production_head.sql (the head
-// designation, the stock-order constraint and the escalation routing).
+// Mirrors db/meeting_points/r53_01_ambawatta_production_head.sql (the head
+// designation, the stock-order constraint and the escalation routing) and
+// r53_03_ambawatta_stock_channel.sql (the SB-AMBSTOCK-… numbers).
 // ============================================================
 import { storeByName, storeByPrefix } from "./stores";
 
@@ -36,13 +37,18 @@ export function isAmbawattaHead(designation) {
   return norm(designation) === norm(AMBAWATTA_HEAD_DESIGNATION);
 }
 
+/** The order-number code for Ambawatta stock: SB-AMBSTOCK-MMYY-NNNNNN. */
+export const AMBAWATTA_STOCK_PREFIX = "AMBSTOCK";
+
 /** The store code inside an order number: "SB-AMB-1226-000001" -> "AMB". */
 const orderNoStoreCode = (orderNo) => String(orderNo || "").split("-")[1] || "";
 
 /** Does this order belong to Ambawatta production? See the header for the rules. */
 export function isAmbawattaProductionOrder(order) {
   if (!order) return false;
-  if (storeByPrefix(orderNoStoreCode(order.order_no))?.key === "ambawatta") return true;
+  const code = orderNoStoreCode(order.order_no);
+  if (code.toUpperCase() === AMBAWATTA_STOCK_PREFIX) return true;
+  if (storeByPrefix(code)?.key === "ambawatta") return true;
   if (!order.is_stock_order) return false;
   if (isAmbawattaHead(order.production_head_designation)) return true;
   return storeByName(order.salesperson_store)?.key === "ambawatta";

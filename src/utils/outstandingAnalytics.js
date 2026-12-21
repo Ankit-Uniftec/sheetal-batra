@@ -14,7 +14,7 @@ import { REVENUE_EXCLUDED_STATUSES, REFUNDED_STATUSES } from "./revenue";
 // sheet of "balance received" notes, Nov 2026).
 // ============================================================
 
-const NOT_CUSTOMER_PREFIXES = new Set(["B2B", "B2BSTOCK", "STOCK", "COM", "SHOPIFY", "SHOP"]);
+const NOT_CUSTOMER_PREFIXES = new Set(["B2B", "B2BSTOCK", "STOCK", "AMBSTOCK", "COM", "SHOPIFY", "SHOP"]);
 
 export const OUTSTANDING_COLUMNS = [
   "id", "user_id", "order_no", "status", "created_at", "delivery_date", "delivery_name", "salesperson", "salesperson_store",

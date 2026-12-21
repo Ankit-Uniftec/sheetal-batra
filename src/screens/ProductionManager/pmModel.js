@@ -50,7 +50,7 @@ export const statusOf = (o) => String(o?.status || "").toLowerCase();
 export const isCancelled = (o) => statusOf(o) === "cancelled";
 export const isRunning = (o) => !CLOSED.has(statusOf(o)) && o.warehouse_stage !== "dispatched";
 
-const NO_PROMISE = new Set(["shopify", "retail_stock", "b2b_stock", "shopify_stock"]);
+const NO_PROMISE = new Set(["shopify", "retail_stock", "b2b_stock", "shopify_stock", "ambawatta_stock"]);
 /** Orders that carry a promised date for a client (website and stock orders do not). */
 export const hasPromise = (o) => !NO_PROMISE.has(getOrderChannelKey(o));
 export const channelOf = (o) => getOrderChannelLabel(o) || "Store";
