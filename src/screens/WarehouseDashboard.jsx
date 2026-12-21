@@ -6,6 +6,7 @@ import { supabase } from "../lib/supabaseClient";
 import { fetchAllRows } from "../utils/fetchAllRows";
 import formatDate from "../utils/formatDate";
 import { getWarehouseDate as sharedWarehouseDate, getWarehouseDateObj } from "../utils/warehouseDate";
+import { standardSizeMeasurementsByCategory } from "../utils/b2bSizeChart";
 import { downloadWarehousePdf } from "../utils/pdfLazy";
 import { usePopup } from "../components/Popup";
 import ScanStation from "../components/ScanStation";
@@ -292,6 +293,16 @@ const WarehouseDashboard = () => {
   const getWarehouseDateForCalendar = (dateStr, orderDateStr) => {
     const d = getWarehouseDateObj(dateStr, orderDateStr);
     return d ? formatDate(d) : null;
+  };
+
+  // What was measured, or — when nothing was (a standard-size line, e.g. an
+  // older bulk stock order) — the house chart for its size, the same fallback
+  // the warehouse PDF prints. Custom / kids / unknown sizes give nothing.
+  const measurementsToShow = (item) => {
+    const stored = item?.measurements;
+    const hasStored = stored && typeof stored === "object" && Object.values(stored).some((v) =>
+      v && typeof v === "object" ? Object.values(v).some((x) => x !== "" && x != null) : v !== "" && v != null);
+    return hasStored ? stored : standardSizeMeasurementsByCategory(item);
   };
 
   const renderMeasurements = (m) => {
@@ -1739,7 +1750,7 @@ const WarehouseDashboard = () => {
                             <div className="wd-measurement-section">
                               <strong className="wd-label wd-measurement-label">Body Measurements:</strong>
                               <div className="wd-measurement-grid">
-                                {renderMeasurements(firstItem.measurements)}
+                                {renderMeasurements(measurementsToShow(firstItem))}
                               </div>
                             </div>
 
