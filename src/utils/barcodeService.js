@@ -236,7 +236,10 @@ export function getStageTextColor() {
 //   STOCK        — retail/SA stock, raised from the Associate dashboard
 //   B2BSTOCK     — B2B stock, raised by the merchandiser
 //   SHOPIFYSTOCK — Shopify stock
-// Each maps to its OWN key (retail_stock | b2b_stock | shopify_stock) and its own
+//   AMBSTOCK     — Ambawatta stock, made by the Ambawatta production team
+//                  (Stock Room bulk import, channel "ambawatta"; Dec 2026)
+// Each maps to its OWN key (retail_stock | b2b_stock | shopify_stock |
+// ambawatta_stock) and its own
 // revenue segment. They used to collapse into one 'stock' key, with the is_b2b
 // flag telling B2B stock apart wherever it mattered; that workaround is gone —
 // the three are distinct businesses and each reports on its own line.
@@ -274,11 +277,17 @@ const CHANNEL_BY_ORDER_PREFIX = {
   STOCK: "retail_stock",
   B2BSTOCK: "b2b_stock",
   SHOPIFYSTOCK: "shopify_stock",
+  AMBSTOCK: "ambawatta_stock",
 };
 
 // The stock channel keys, in display order. Used by the resolvers below to tell
 // a stock prefix from a store prefix without re-listing the keys at each site.
-export const STOCK_CHANNEL_KEYS = ["retail_stock", "b2b_stock", "shopify_stock"];
+export const STOCK_CHANNEL_KEYS = ["retail_stock", "b2b_stock", "shopify_stock", "ambawatta_stock"];
+
+// The stock orders the Stock Room and the inventory dashboard's Stock Orders
+// tab manage: retail stock and Ambawatta stock. B2B and Shopify stock belong
+// to their own dashboards.
+export const STOCK_ROOM_CHANNEL_KEYS = ["retail_stock", "ambawatta_stock"];
 
 // "SB-DLC-0726-003625" → "DLC"
 export function getOrderPrefix(order) {
@@ -486,6 +495,7 @@ export const CHANNEL_KEY_LABELS = {
   retail_stock: "Retail Stock",
   b2b_stock: "B2B Stock",
   shopify_stock: "Shopify Stock",
+  ambawatta_stock: "Ambawatta Stock",
   store: "Store", // offline with an unrecognised prefix
 };
 
@@ -501,6 +511,7 @@ export const CHANNEL_SEGMENTS = [
   { label: "Retail Stock", color: "#546e7a" },
   { label: "B2B Stock", color: "#8d6e63" },
   { label: "Shopify Stock", color: "#5c6bc0" },
+  { label: "Ambawatta Stock", color: "#7b6a58" },
   { label: "Store", color: "#2e7d32" }, // offline fallback (unknown prefix)
 ];
 
@@ -590,7 +601,10 @@ export function getChannelKeyForDesignation(designation) {
 //                   designation, and an unowned channel is a queue nobody
 //                   watches. Revisit if that designation is ever created.
 //
-// Every stock key must appear in exactly one bucket here. Drop one and those
+// ambawatta_stock is in no bucket on purpose: Ambawatta production is exclusive
+// (utils/ambawattaProduction.js) and is taken out before these rules run.
+//
+// Every other stock key must appear in exactly one bucket here. Drop one and those
 // orders vanish from every head's queue with no error — nothing throws, the
 // list is just quietly shorter.
 const CHANNELS_OWNED_BY_DESIGNATION = {

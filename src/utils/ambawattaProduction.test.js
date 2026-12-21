@@ -16,7 +16,7 @@ import {
   ambawattaProductionScope,
   routeAlertRecipients,
 } from "./ambawattaProduction";
-import { scopeOrdersToDesignation } from "./barcodeService";
+import { scopeOrdersToDesignation, getOrderChannelKey, getOrderChannelLabel } from "./barcodeService";
 import { STOCK_HEAD_OPTIONS, isValidStockHeadDesignation } from "./stockProductionHead";
 
 const OFFLINE = "Offline Production Head";
@@ -29,6 +29,8 @@ const ambLxrts = { id: "a2", order_no: "SB-AMB-1226-000002", salesperson_store: 
 const ambSaStock = { id: "a3", order_no: "SB-STOCK-1226-000003", is_stock_order: true, salesperson_store: "Ambawatta Store" };
 const ambBulkStock = { id: "a4", order_no: "SB-STOCK-1226-000004", is_stock_order: true, production_head_designation: AMB_HEAD };
 const ambB2bStock = { id: "a5", order_no: "SB-B2BSTOCK-1226-000005", is_stock_order: true, is_b2b: true, production_head_designation: AMB_HEAD };
+// The Ambawatta stock channel: the number alone is enough, whatever else the row says.
+const ambChannelStock = { id: "a6", order_no: "SB-AMBSTOCK-1226-000012", is_stock_order: true };
 
 // Everyone else's.
 const gkStore = { id: "o1", order_no: "SB-GK2-1226-000006", salesperson_store: "GK Delhi Store" };
@@ -38,7 +40,7 @@ const offlineStock = { id: "o4", order_no: "SB-STOCK-1226-000009", is_stock_orde
 const website = { id: "o5", order_no: "SB-WEB-1226-000010", items: [{ sync_enabled: true }] };
 const b2bOrder = { id: "o6", order_no: "SB-B2B-1226-000011", is_b2b: true };
 
-const AMB = [ambStore, ambLxrts, ambSaStock, ambBulkStock, ambB2bStock];
+const AMB = [ambStore, ambLxrts, ambSaStock, ambBulkStock, ambB2bStock, ambChannelStock];
 const OTHERS = [gkStore, oldDelhi, plainStock, offlineStock, website, b2bOrder];
 const ALL = [...AMB, ...OTHERS];
 const ids = (list) => list.map((o) => o.id).sort();
@@ -115,4 +117,11 @@ test("alerts about other orders are unchanged", () => {
 test("an Ambawatta alert with no production recipient is unchanged", () => {
   const mgmt = [{ role: "admin", channel: "in_app" }, { designation: "Sales Manager", channel: "in_app" }];
   expect(routeAlertRecipients(mgmt, ambStore)).toBe(mgmt);
+});
+
+test("Ambawatta stock has its own channel key and label", () => {
+  expect(getOrderChannelKey(ambChannelStock)).toBe("ambawatta_stock");
+  expect(getOrderChannelLabel(ambChannelStock)).toBe("Ambawatta Stock");
+  // A stock order still numbered SB-STOCK-… stays retail stock.
+  expect(getOrderChannelKey(ambBulkStock)).toBe("retail_stock");
 });

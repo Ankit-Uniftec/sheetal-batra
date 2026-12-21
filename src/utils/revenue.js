@@ -60,7 +60,7 @@ export const orderRevenueAmount = (o) =>
 // any COUNT of orders, or for an average with a count in the denominator.
 // Two kinds of row are real work but are not sales:
 //
-//   - Internal stock orders (SB-STOCK-, SB-B2BSTOCK-). Moving garments onto a
+//   - Internal stock orders (SB-STOCK-, SB-B2BSTOCK-, SB-AMBSTOCK-). Moving garments onto a
 //     shelf, not selling them. Every one carries 0 in all three money columns.
 //   - Alterations (SB-…-A child orders). Rework on a garment already sold and
 //     already counted; also 0 in all three money columns.

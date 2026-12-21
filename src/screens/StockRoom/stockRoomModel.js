@@ -530,6 +530,19 @@ export function placementFor(productId, stock, index) {
 export const orderPrefix = (orderNo) => String(orderNo || "").split("-")[1] || "";
 
 /**
+ * Where a stock order's pieces are received by default: the active location
+ * whose order prefixes include the order's own (Ambawatta lists AMBSTOCK, so
+ * SB-AMBSTOCK-… stock lands there). null = unassigned, as for retail stock.
+ * The person receiving can still pick another location.
+ */
+export function defaultReceiveLocationId(orderNo, locations) {
+  const prefix = orderPrefix(orderNo).toUpperCase();
+  if (!prefix) return null;
+  const hit = (locations || []).find((l) => l && l.is_active && (l.order_prefixes || []).some((p) => String(p).toUpperCase() === prefix));
+  return hit ? hit.id : null;
+}
+
+/**
  * Recent customer orders that could explain a sale waiting for a location,
  * newest first, with the location their store prefix suggests. Lines already
  * assigned are left out.
