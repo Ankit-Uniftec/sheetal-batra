@@ -16,6 +16,8 @@
 // the PDF was wired up here; folding it in is a separate change.
 // ============================================================
 
+import { MEASUREMENT_FIELDS, measurementGroupOf } from "./measurementChart";
+
 // The sizes a B2B order can be placed in — the grid rows and the
 // order-form size buttons both derive from this exact list.
 export const B2B_SIZE_OPTIONS = [
@@ -160,64 +162,20 @@ export function standardSizeMeasurements(size) {
     return row ? { ...row } : null;
 }
 
-// ── Garment name → measurement category ───────────────────────
+// ── Garment name → measurement group ─────────────────────────
 //
-// Mirrors CATEGORY_KEY_MAP in ProductForm.js for the garment names that
-// actually reach us from Shopify's topStyle / bottomStyle metafields. Those
-// are STRUCTURED product fields, not parsed from the product title.
-//
-// Observed live vocabulary (whole catalogue):
-//   topStyle    Kurta · Long Kurta · Short Kurta · Choga · Long Choga · Kaftan
-//   bottomStyle Salwar · Dhoti · Palazzo · Sharara
-//
-// Keys are lower-cased and trimmed on lookup: the catalogue contains
-// "Long Kurta " with a trailing space, which would otherwise miss.
-const GARMENT_CATEGORY = {
-    // Tops
-    "kurta": "KurtaChogaKaftan",
-    "long kurta": "KurtaChogaKaftan",
-    "short kurta": "KurtaChogaKaftan",
-    "short a-line kurta": "KurtaChogaKaftan",
-    "choga": "KurtaChogaKaftan",
-    "long choga": "KurtaChogaKaftan",
-    "short choga": "KurtaChogaKaftan",
-    "chauga": "KurtaChogaKaftan",
-    "long chauga": "KurtaChogaKaftan",
-    "short chauga": "KurtaChogaKaftan",
-    "kaftan": "KurtaChogaKaftan",
-    "blouse": "Blouse",
-    "anarkali": "Anarkali",
-    // Bottoms
-    "salwar": "SalwarDhoti",
-    "dhoti": "SalwarDhoti",
-    "churidaar": "ChuridaarTrouserPantsPlazo",
-    "churidar": "ChuridaarTrouserPantsPlazo",
-    "trouser": "ChuridaarTrouserPantsPlazo",
-    "trousers": "ChuridaarTrouserPantsPlazo",
-    "pants": "ChuridaarTrouserPantsPlazo",
-    "palazzo": "ChuridaarTrouserPantsPlazo",
-    "plazo": "ChuridaarTrouserPantsPlazo",
-    "sharara": "ShararaGharara",
-    "gharara": "ShararaGharara",
-    "garara": "ShararaGharara",
-    "lehenga": "Lehenga",
-};
-
-// Which chart measurements each category actually takes — mirrors
-// measurementFields in ProductForm.js, restricted to the four the size chart
-// can fill. This is why a retail work order shows Bust/Waist/Hip on the Top box
-// but only Waist/Hip on the Bottom: a bottom garment has no bust.
+// Exactly the order form's rule (December 2026): the garment's group comes from
+// utils/measurementChart.js (the client's chart — Long / Short Anarkali,
+// Jacket, Dress, Skirt and every other garment), and the group's own field list
+// decides which chart values it takes. A bottom garment has no bust, so a
+// retail work order shows Bust/Waist/Hip on the Top box but only Waist/Hip on
+// the Bottom. Garment names come from the item's STRUCTURED top / bottom
+// fields (Shopify's topStyle / bottomStyle, or the catalogue combination),
+// never parsed from the product name.
 //
 // The adult chart carries no Length, so Length simply never fills from it.
-const CATEGORY_CHART_FIELDS = {
-    KurtaChogaKaftan: ["Bust", "Waist", "Hip", "Length"],
-    Blouse: ["Bust", "Waist", "Length"],
-    Anarkali: ["Bust", "Length"],
-    SalwarDhoti: ["Waist", "Hip", "Length"],
-    ChuridaarTrouserPantsPlazo: ["Waist", "Hip", "Length"],
-    ShararaGharara: ["Waist", "Hip", "Length"],
-    Lehenga: ["Waist", "Hip", "Length"],
-};
+const CHART_FIELDS = ["Bust", "Waist", "Hip", "Length"];
+const chartFieldsOf = (group) => (MEASUREMENT_FIELDS[group] || []).filter((f) => CHART_FIELDS.includes(f));
 
 /**
  * Build the standard-size measurements for an item, in the SAME shape a retail
@@ -241,15 +199,12 @@ export function standardSizeMeasurementsByCategory(item) {
     const chartRow = standardSizeMeasurements(item?.size);
     if (!chartRow) return {};
 
-    const categoryFor = (name) =>
-        GARMENT_CATEGORY[String(name ?? "").trim().toLowerCase()] || null;
-
     const out = {};
     [item?.top, item?.bottom].forEach((garment) => {
-        const category = categoryFor(garment);
+        const category = measurementGroupOf(garment);
         if (!category || out[category]) return;
 
-        const fields = CATEGORY_CHART_FIELDS[category] || [];
+        const fields = chartFieldsOf(category);
         const values = {};
         fields.forEach((field) => {
             if (chartRow[field] != null) values[field] = chartRow[field];
