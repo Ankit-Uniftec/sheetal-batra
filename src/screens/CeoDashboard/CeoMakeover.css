@@ -661,3 +661,15 @@
 
 /* A long bar chart scrolls sideways inside its card on small screens, so every bar keeps its number. */
 .ceo .ceo-chart-scroll { width: 100%; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
+
+/* Order actions in the order panel: the order form's buttons (.of scope), without its page frame. */
+.of.ceo-oacts { min-height: 0; padding: 0; border: 0; background: none; }
+.of.ceo-oacts .ov-buttons .of-btn { min-height: 40px; }
+
+/* Stock orders */
+.ceo .ceo-stockcode { display: block; font-size: 12px; color: var(--ceo-ink-3) !important; }
+.ceo .ceo-stockdate { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ceo .ceo-stockdate input { height: 40px; padding: 0 10px; font: inherit; color: var(--ceo-ink); background: #fff; border: 1px solid var(--ceo-line); border-radius: 10px; }
+.ceo .ceo-stockdate .ceo-btn.is-small { height: 40px; padding: 0 14px; }
+/* A design with no photo: the blank box keeps the photo size. */
+.ceo .ceo-ditems button > .ceo-thumb, .ceo .ceo-olist button > .ceo-thumb { flex: 0 0 auto; }

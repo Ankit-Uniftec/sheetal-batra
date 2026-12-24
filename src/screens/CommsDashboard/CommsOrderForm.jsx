@@ -5,6 +5,7 @@ import "./CommsOrderForm.css";
 import Logo from "../../images/logo.png";
 import { usePopup } from "../../components/Popup";
 import { startOrderMode, clearOrderMode } from "../../utils/orderMode";
+import { canUseComms } from "../../utils/commsAccess";
 
 /**
  * CommsOrderForm — first screen of the comms order flow.
@@ -120,7 +121,7 @@ export default function CommsOrderForm() {
         .maybeSingle();
 
       if (cancelled) return;
-      if (!sp || sp.role !== "comms") {
+      if (!canUseComms(sp)) {
         await supabase.auth.signOut();
         navigate("/login", { replace: true });
         return;

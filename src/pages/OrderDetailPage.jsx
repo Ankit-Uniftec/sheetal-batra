@@ -324,11 +324,14 @@ export default function OrderDetailPage() {
     }
   };
 
-  const canAct = !!(fromAssociate && location.state?.actions);
+  // The CEO dashboard opens orders with { fromCeo, actions }: the same buttons
+  // and time windows as the SA, minus Exchange (it books on an SA's store).
+  const fromCeo = !!location.state?.fromCeo;
+  const canAct = !!((fromAssociate || fromCeo) && location.state?.actions);
   const { buttons, windows } = useOrderActions({
     // One order here: run the list change on it and keep the result.
     setOrders: (change) => setOrder((cur) => (cur ? change([cur]).find((x) => x.id === cur.id) || cur : cur)),
-    staff: true, readOnly: !!location.state?.readOnly, saEmail: location.state?.saEmail || null,
+    staff: true, readOnly: !!location.state?.readOnly, saEmail: location.state?.saEmail || null, noExchange: fromCeo, askRevokeReason: fromCeo, stockRules: fromCeo,
     clientPhone: customerFromState?.phone, showPopup,
   });
 
@@ -388,7 +391,9 @@ export default function OrderDetailPage() {
       : "";
 
   // Check if alteration section should be shown (inverse of Edit availability)
-  const canShowAlterationSection = canRequestAlteration();
+  // A stock order opened by the CEO has no client: no payment and no alteration request.
+  const ceoStock = fromCeo && !!order.is_stock_order;
+  const canShowAlterationSection = !ceoStock && canRequestAlteration();
 
   const received = Math.max(Number(order.total_paid) || 0, Number(order.advance_payment) || 0);
   const balance = Math.max(0, Number(order.remaining_payment) || 0);
@@ -446,7 +451,7 @@ export default function OrderDetailPage() {
                     <li key={index}>
                       <Photo src={item.image_url} alt={item.product_name} />
                       <div>
-                        <div className="of-pv-name"><h3>{item.product_name}</h3><b>{inr(item.price)}</b></div>
+                        <div className="of-pv-name"><h3>{item.product_name}</h3>{!ceoStock && <b>{inr(item.price)}</b>}</div>
                         <ItemFacts item={item} />
                         {measured.length > 0 && (
                           <details className="of-pv-measures">
@@ -497,7 +502,7 @@ export default function OrderDetailPage() {
           </main>
 
           <aside className="of-main">
-            <Section title="Payment">
+            {!ceoStock && <Section title="Payment">
               {!closed && !order.is_alteration && payable > 0 && (
                 <div className="ov-paid">
                   <p><b>{balance > 0 ? inr(balance) : "Fully paid"}</b>{balance > 0 && <span>still to collect</span>}</p>
@@ -515,7 +520,7 @@ export default function OrderDetailPage() {
                 <div><dt>Balance</dt><dd>{inr(order.remaining_payment)}</dd></div>
                 {order.payment_mode && <div><dt>Paid by</dt><dd>{order.payment_mode}</dd></div>}
               </dl>
-            </Section>
+            </Section>}
 
             {/* Payment proofs (meeting point 26): staff only, never on a customer's own order page,
                 because a proof is usually a screenshot of someone's bank or UPI app. */}

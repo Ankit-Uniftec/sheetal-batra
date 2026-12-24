@@ -15,6 +15,7 @@ import { approveExhibition, EXHIBITION_STATUS, rejectExhibition } from "../../ut
 import { AGE_BUCKETS, buildOutstanding, filterOutstanding, summariseOutstanding } from "../../utils/outstandingAnalytics";
 import { buildCancellationRows, cancelledAtOf, fetchCancellations, isSaleCancellation, summariseCancellations } from "../../utils/cancellationAnalytics";
 import { orderRevenue, shortInr } from "./ceoInsights";
+import { isStockOrder } from "./ceoStock";
 import {
   Card, Chips, Columns, DateRange, Drawer, Empty, FilterButton, FilterGroup, fullInr, Icon, Insight, num, PageHead, Pager, RankBars, SearchBox, Seg, Select, Table, Thumb, Tile,
 } from "./CeoUi";
@@ -29,7 +30,7 @@ const PAGE = 15;
 const statusLabel = (s) => String(s || "").replace(/_/g, " ").replace(/(^|\s)\S/g, (c) => c.toUpperCase());
 const options = (list, allLabel) => [{ value: "", label: allLabel }, ...list.map((v) => ({ value: v, label: v }))];
 
-const FilterFooter = ({ count, onClear, onClose, noun }) => (
+export const FilterFooter = ({ count, onClear, onClose, noun }) => (
   <>
     <button type="button" className="ceo-btn" onClick={onClear}>Clear all</button>
     <button type="button" className="ceo-btn is-primary" onClick={onClose}>Show {num(count)} {noun}</button>
@@ -37,7 +38,7 @@ const FilterFooter = ({ count, onClear, onClose, noun }) => (
 );
 
 /** Period choice used inside a page's filter drawer. */
-function usePagePeriod(start = "all") {
+export function usePagePeriod(start = "all") {
   const [period, setPeriod] = useState(start);
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
@@ -47,7 +48,7 @@ function usePagePeriod(start = "all") {
   return { period, setPeriod, from, to, setFrom, setTo, range, inPeriod, reset };
 }
 
-function PeriodFacet({ p, label = "Order Date" }) {
+export function PeriodFacet({ p, label = "Order Date" }) {
   return (
     <FilterGroup label={label}>
       <Chips
@@ -436,6 +437,7 @@ const paymentOf = (o) => {
 const priorityOf = (o) => (o.is_urgent || o.order_flag === "Urgent" || o.alteration_status === "upcoming_occasion" ? "urgent" : "normal");
 const typeOf = (o) => {
   if (o.is_alteration) return "alteration";
+  if (isStockOrder(o)) return "stock";
   const item = o.items?.[0];
   return item?.order_type === "Custom" || item?.payment_order_type === "Custom" ? "custom" : "standard";
 };
@@ -455,8 +457,14 @@ const orderNumber = (no) => {
   return m ? parseInt(m[2] + m[1] + m[3], 10) : 0;
 };
 
+// A status that is not one she sets here (Revoked, Refund Requested...) is still named, not "Choose".
+const statusOptionsOf = (o) => {
+  const now = normalizeOrderStatus(o.status);
+  return ORDER_STATUS_OPTIONS.some((x) => x.value === now) ? ORDER_STATUS_OPTIONS : [{ value: now, label: getOrderStatusLabel(now) }, ...ORDER_STATUS_OPTIONS];
+};
+
 export function OrdersPage({ ctx }) {
-  const { orders, setOrders, personOf, isPerson, open, showPopup } = ctx;
+  const { orders, syncOrders, startCancel, personOf, isPerson, open, showPopup } = ctx;
   const [search, setSearch] = useState("");
   const [field, setField] = useState("order_no");
   const [sort, setSort] = useState("newest");
@@ -512,13 +520,29 @@ export function OrdersPage({ ctx }) {
   const active = (filters.minPrice || filters.maxPrice ? 1 : 0) + filters.payment.length + filters.priority.length + filters.orderType.length + filters.store.length + (filters.salesperson ? 1 : 0) + (p.period !== "all" ? 1 : 0);
   const clear = () => { setFilters(NO_FILTERS); p.reset(); };
 
-  const updateStatus = async (id, next) => {
-    setUpdating(id);
+  const updateStatus = async (order, next) => {
+    if (next === normalizeOrderStatus(order.status)) return;
+    // Cancelling is never just a status: it needs a reason (shown to the SA),
+    // takes the pieces off the production floor, puts stock back and tells
+    // production. The SA's cancel / revoke window does all of that.
+    if (next === "cancelled") {
+      if (!startCancel(order)) {
+        showPopup({
+          title: "Cannot Cancel Here",
+          message: `${order.order_no} can no longer be cancelled or revoked: that is only while the order is at Order Received (cancel in the first 24 hours, revoke after).`,
+          type: "warning",
+        });
+      }
+      return;
+    }
+    setUpdating(order.id);
     const patch = { status: next };
     if (next === "delivered") patch.delivered_at = new Date().toISOString();
-    const { error } = await supabase.from("orders").update(patch).eq("id", id);
-    if (error) showPopup({ title: "Error", message: "Failed to update status.", type: "error" });
-    else setOrders((prev) => prev.map((o) => (o.id === id ? { ...o, ...patch } : o)));
+    // .select(): an update that reaches no row returns no error, and the list
+    // would show a status nobody else sees.
+    const { data, error } = await supabase.from("orders").update(patch).eq("id", order.id).select("id");
+    if (error || !data?.length) showPopup({ title: "Error", message: "The status was not changed. Please refresh and try again.", type: "error" });
+    else syncOrders((prev) => prev.map((o) => (o.id === order.id ? { ...o, ...patch } : o)));
     setUpdating(null);
   };
   const makePdf = async (order) => {
@@ -567,12 +591,12 @@ export function OrdersPage({ ctx }) {
             },
             { key: "design", label: "Design", hide: true, render: (o) => <span className="ceo-clip" title={o.items?.[0]?.product_name}>{o.items?.[0]?.product_name || "–"}</span> },
             { key: "value", label: "Order Value", right: true, render: (o) => shortInr(orderRevenue(o)) },
-            { key: "pay", label: "Payment Status", hide: true, tab: true, render: (o) => <i className={`ceo-pill is-${paymentOf(o) === "paid" ? "ok" : paymentOf(o) === "partial" ? "gold" : "warn"}`}>{statusLabel(paymentOf(o))}</i> },
+            { key: "pay", label: "Payment Status", hide: true, tab: true, render: (o) => (isStockOrder(o) ? <i className="ceo-pill">Stock Order</i> : <i className={`ceo-pill is-${paymentOf(o) === "paid" ? "ok" : paymentOf(o) === "partial" ? "gold" : "warn"}`}>{statusLabel(paymentOf(o))}</i>) },
             {
               key: "status", label: "Order Status",
               render: (o) => (
                 <span onClick={stop} onKeyDown={stop} role="presentation">
-                  <Select compact label={`Status of ${o.order_no}`} value={normalizeOrderStatus(o.status)} onChange={(v) => updateStatus(o.id, v)} options={ORDER_STATUS_OPTIONS} search={false} disabled={updating === o.id} />
+                  <Select compact label={`Status of ${o.order_no}`} value={normalizeOrderStatus(o.status)} onChange={(v) => updateStatus(o, v)} options={statusOptionsOf(o)} search={false} disabled={updating === o.id} />
                 </span>
               ),
             },
@@ -591,7 +615,7 @@ export function OrdersPage({ ctx }) {
           <PeriodFacet p={p} />
           <FilterGroup label="Payment Status"><Chips options={[{ value: "paid", label: "Paid" }, { value: "partial", label: "Partly Paid" }, { value: "unpaid", label: "Unpaid" }]} value={filters.payment} onChange={(v) => set("payment", v)} /></FilterGroup>
           <FilterGroup label="Priority"><Chips options={[{ value: "normal", label: "Normal" }, { value: "urgent", label: "Urgent" }]} value={filters.priority} onChange={(v) => set("priority", v)} /></FilterGroup>
-          <FilterGroup label="Order Type"><Chips options={[{ value: "standard", label: "Standard" }, { value: "custom", label: "Custom" }, { value: "alteration", label: "Alteration" }]} value={filters.orderType} onChange={(v) => set("orderType", v)} /></FilterGroup>
+          <FilterGroup label="Order Type"><Chips options={[{ value: "standard", label: "Standard" }, { value: "custom", label: "Custom" }, { value: "alteration", label: "Alteration" }, { value: "stock", label: "Stock" }]} value={filters.orderType} onChange={(v) => set("orderType", v)} /></FilterGroup>
           <FilterGroup label="Store"><Chips options={stores.map((s) => ({ value: s, label: s }))} value={filters.store} onChange={(v) => set("store", v)} /></FilterGroup>
           <FilterGroup label="Sold By"><Select label="Sold By" value={filters.salesperson} onChange={(v) => set("salesperson", v)} options={options(people, "Everyone")} /></FilterGroup>
           <FilterGroup label="Order Value">

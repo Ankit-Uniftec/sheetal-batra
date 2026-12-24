@@ -87,6 +87,14 @@ const CANCEL_REASONS = [
   { value: "other", label: "Other" },
 ];
 
+// Asked only where the caller wants it (the CEO dashboard); an SA's revoke keeps the fixed reason.
+const REVOKE_REASONS = [
+  { value: "Cannot make it in time", label: "Cannot make it in time" },
+  { value: "Fabric or work not available", label: "Fabric or work not available" },
+  { value: "other", label: "Other" },
+];
+const FIXED_REVOKE_REASON = "Brand-Initiated (Pre-Delivery) - Unable to fulfil order";
+
 const RETURN_REASONS = [
   { value: "fit_not_meet_expectations", label: "Fit did not meet expectations" },
   { value: "style_preference_changed", label: "Style preference changed" },
@@ -130,8 +138,13 @@ const CONFIRM = { cancel: "Cancel the order", revoke: "Revoke the order", return
  * @param {boolean} p.staff opened by staff, not by the customer
  * @param {boolean} [p.readOnly]
  * @param {string} [p.saEmail] when set, only this SA's own orders can be changed
+ * @param {boolean} [p.noExchange] leave Exchange out: it books the new order on
+ *   the signed-in SA's store, so a login that is not an SA (the CEO) cannot use it
+ * @param {boolean} [p.askRevokeReason] a revoke needs a reason too, saved where a cancel's is
+ * @param {boolean} [p.stockRules] a stock order has no client and no payment: leave out
+ *   payment, edit, return, refund and the customer PDF for it
  */
-export default function useOrderActions({ setOrders, setProfile, clientPhone, staff, readOnly, saEmail, showPopup }) {
+export default function useOrderActions({ setOrders, setProfile, clientPhone, staff, readOnly, saEmail, noExchange, askRevokeReason, stockRules, showPopup }) {
   const [actionLoading, setActionLoading] = useState(null);
   const [pdfLoading, setPdfLoading] = useState(null);
   const [warehousePdfLoading, setWarehousePdfLoading] = useState(null);
@@ -289,8 +302,18 @@ export default function useOrderActions({ setOrders, setProfile, clientPhone, st
   // Handle Revoke Order
   const handleRevokeOrder = async () => {
     if (!actionModal?.order) return;
+    if (askRevokeReason && !actionReason) {
+      showPopup({ type: "warning", title: "Selection Required", message: "Please select a reason", confirmText: "OK" });
+      return;
+    }
+    if (askRevokeReason && actionReason === "other" && !actionOtherReason.trim()) {
+      showPopup({ type: "warning", title: "Input Required", message: "Please provide a reason in the text field", confirmText: "OK" });
+      return;
+    }
 
     const order = actionModal.order;
+    const revokeReason = !askRevokeReason ? FIXED_REVOKE_REASON
+      : actionReason === "other" ? `Other: ${actionOtherReason.trim()}` : actionReason;
 
     setActionLoading(order.id);
     try {
@@ -301,7 +324,7 @@ export default function useOrderActions({ setOrders, setProfile, clientPhone, st
       // restoreInventory:false preserves this path's existing behaviour — revoke
       // has never restored inventory (only cancel did). Whether it should is a
       // separate question; this change is about the production floor, not stock.
-      await cancelOrder(order, "Brand-Initiated (Pre-Delivery) - Unable to fulfil order", {
+      await cancelOrder(order, revokeReason, {
         status: "revoked",
         cancelledBy: order.salesperson || "",
         email: staffEmail() || "",
@@ -309,9 +332,9 @@ export default function useOrderActions({ setOrders, setProfile, clientPhone, st
         restoreInventory: false,
       });
 
-      setOrders(prev => prev.map(o => o.id === order.id ? { ...o, status: "revoked" } : o));
+      setOrders(prev => prev.map(o => o.id === order.id ? { ...o, status: "revoked", cancellation_reason: revokeReason } : o));
       closeActionModal();
-      showPopup({ type: "success", title: "Order Revoked", message: "Order revoked successfully! Full refund will be initiated.", confirmText: "OK" });
+      showPopup({ type: "success", title: "Order Revoked", message: order.is_stock_order ? "The stock order is revoked and its pieces are taken off production." : "Order revoked successfully! Full refund will be initiated.", confirmText: "OK" });
 
       // WhatsApp to client — Order Cancelled
       sendWhatsApp({
@@ -335,7 +358,7 @@ export default function useOrderActions({ setOrders, setProfile, clientPhone, st
         orderNo: order.order_no,
         metadata: {
           client_name: order.delivery_name,
-          reason: "Brand-Initiated (Pre-Delivery) - Unable to fulfil order",
+          reason: revokeReason,
           sa_name: order.salesperson || "N/A",
         },
         attachments: order.customer_url ? [{ type: "order_pdf", url: order.customer_url }] : [],
@@ -601,10 +624,11 @@ export default function useOrderActions({ setOrders, setProfile, clientPhone, st
   };
 
   // Handle PDF download
-  const handlePrintWarehousePdf = async (order) => {
+  const handlePrintWarehousePdf = async (order, fresh = false) => {
     setWarehousePdfLoading(order.id);
     try {
-      await downloadWarehousePdf(order);
+      // fresh: made again, so a changed delivery date is on it (as the stock pages do).
+      await downloadWarehousePdf(order, null, fresh);
     } catch (error) {
       console.error("PDF download failed:", error);
       showPopup({ type: "error", title: "PDF Not Ready", message: "The PDF could not be opened. Please try again.", confirmText: "OK" });
@@ -618,6 +642,9 @@ export default function useOrderActions({ setOrders, setProfile, clientPhone, st
     const mine = !readOnly && (!saEmail || order.salesperson_email?.toLowerCase() === saEmail.toLowerCase());
     const { isNonReturnable, reasons } = checkNonReturnable(order);
     const giftOpen = isGiftingWithinReturnWindow(order);
+    if (stockRules && order.is_stock_order) {
+      return { stock: true, deliver: staff && mine && canMarkDelivered(order), cancel: mine && canCancel(order), revoke: mine && canRevoke(order) };
+    }
     return {
       edit: mine && canEdit(order),
       editHours: Math.floor(36 - getHoursSinceOrder(order.created_at)),
@@ -626,7 +653,7 @@ export default function useOrderActions({ setOrders, setProfile, clientPhone, st
       deliver: staff && mine && canMarkDelivered(order),
       cancel: mine && canCancel(order),
       revoke: mine && canRevoke(order),
-      exchange: mine && exchangeEligibility(order).canOpen,
+      exchange: !noExchange && mine && exchangeEligibility(order).canOpen,
       return: mine && canReturn(order),
       refund: mine && canRefund(order),
       note: [
@@ -647,8 +674,8 @@ export default function useOrderActions({ setOrders, setProfile, clientPhone, st
       c.edit && { key: "edit", label: `Edit, ${c.editHours}h left`, run: () => setEditingOrder(order) },
     ].filter(Boolean);
     const more = [
-      { key: "cpdf", label: pdfLoading === order.id ? "Opening" : "Customer PDF", run: () => handlePrintPdf(order), disabled: pdfLoading === order.id },
-      { key: "wpdf", label: warehousePdfLoading === order.id ? "Opening" : "Warehouse PDF", run: () => handlePrintWarehousePdf(order), disabled: warehousePdfLoading === order.id },
+      !c.stock && { key: "cpdf", label: pdfLoading === order.id ? "Opening" : "Customer PDF", run: () => handlePrintPdf(order), disabled: pdfLoading === order.id },
+      { key: "wpdf", label: warehousePdfLoading === order.id ? "Opening" : "Warehouse PDF", run: () => handlePrintWarehousePdf(order, c.stock), disabled: warehousePdfLoading === order.id },
       files > 0 && { key: "files", label: attachmentLoading === order.id ? "Downloading" : `Attachments (${files})`, run: () => handleDownloadAttachments(order), disabled: attachmentLoading === order.id },
       c.exchange && { key: "exchange", label: order.is_gifting ? "Exchange gift" : "Exchange", run: () => setExchangeFor(order) },
       c.return && { key: "return", label: "Return for store credit", run: () => openActionModal("return", order) },
@@ -702,15 +729,16 @@ export default function useOrderActions({ setOrders, setProfile, clientPhone, st
           <div className="of-veil is-centre" onMouseDown={(e) => { if (e.target === e.currentTarget && !working) closeActionModal(); }}>
             <div className="of-ask ov-ask" role="dialog" aria-modal="true" aria-label={TITLES[act.type]}>
               <h2>{TITLES[act.type]}</h2>
-              <p>{act.order?.order_no}, ₹{formatIndianNumber(act.order?.net_total ?? act.order?.grand_total_after_discount ?? act.order?.grand_total ?? 0)}</p>
+              <p>{act.order?.order_no}{act.order?.is_stock_order ? "" : `, ₹${formatIndianNumber(act.order?.net_total ?? act.order?.grand_total_after_discount ?? act.order?.grand_total ?? 0)}`}</p>
               {act.type === "cancel" && <Reasons options={CANCEL_REASONS} value={actionReason} onPick={setActionReason} other={actionOtherReason} onOther={setActionOtherReason} />}
               {act.type === "revoke" && (
                 <ul className="ov-points">
                   <li>Use this only when Sheetal Batra cannot make the order in time.</li>
-                  <li>The client is refunded in full, the way they paid.</li>
+                  {!act.order?.is_stock_order && <li>The client is refunded in full, the way they paid.</li>}
                   <li>The warehouse is told to stop production.</li>
                 </ul>
               )}
+              {act.type === "revoke" && askRevokeReason && <Reasons options={REVOKE_REASONS} value={actionReason} onPick={setActionReason} other={actionOtherReason} onOther={setActionOtherReason} />}
               {act.type === "return" && (
                 <>
                   {actItems.length > 1 && (
@@ -754,7 +782,18 @@ export default function useOrderActions({ setOrders, setProfile, clientPhone, st
     </>
   );
 
-  return { buttons, windows };
+  /**
+   * Open the cancel (first 24 hours) or revoke (after) window for an order, by
+   * the same rules as the buttons. False when neither is allowed any more.
+   */
+  const startCancel = (order) => {
+    const c = can(order);
+    if (c.cancel) { openActionModal("cancel", order); return true; }
+    if (c.revoke) { openActionModal("revoke", order); return true; }
+    return false;
+  };
+
+  return { buttons, windows, startCancel };
 }
 
 /** The buttons of an order: the main ones, and the rest behind "More". */

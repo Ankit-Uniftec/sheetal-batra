@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "../../lib/supabaseClient";
 import { lineTotalOf } from "../../utils/orderLine";
+import { canUseComms } from "../../utils/commsAccess";
 import { fetchAllRows } from "../../utils/fetchAllRows";
 import "./CommsDashboard.css";
 import formatIndianNumber from "../../utils/formatIndianNumber";
@@ -137,7 +138,7 @@ export default function CommsDashboardClassic() {
         .maybeSingle();
 
       if (cancelled) return;
-      if (!sp || sp.role !== "comms") {
+      if (!canUseComms(sp)) {
         await supabase.auth.signOut();
         navigate("/login", { replace: true });
         return;

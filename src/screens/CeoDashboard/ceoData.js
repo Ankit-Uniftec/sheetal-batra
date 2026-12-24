@@ -56,6 +56,32 @@ export async function saveSnapshot(email, data) {
   }
 }
 
+/**
+ * Put fresh order rows into the saved copy, so a change made here (a cancel, a
+ * payment, a status) is what the page shows on its next instant open, not the
+ * order as it was when the copy was saved.
+ */
+export async function updateSnapshotOrders(email, freshRows) {
+  if (!email || !freshRows?.length) return;
+  try {
+    const snap = await run("readonly", (s) => s.get(email));
+    if (!snap?.orders) return;
+    const byId = new Map(freshRows.map((o) => [o.id, o]));
+    const orders = snap.orders.map((o) => (byId.has(o.id) ? { ...o, ...byId.get(o.id) } : o));
+    await run("readwrite", (s) => s.put({ ...snap, orders }, email));
+  } catch {
+    // The next full load brings the change in anyway.
+  }
+}
+
+/** The orders as they are now in the database (after a change made here). */
+export async function fetchOrdersById(ids) {
+  if (!ids?.length) return [];
+  const { data, error } = await supabase.from("orders").select("*").in("id", ids);
+  if (error) throw error;
+  return data || [];
+}
+
 export async function clearSnapshots() {
   try {
     await run("readwrite", (s) => s.clear());

@@ -1,0 +1,98 @@
+import React from "react";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import useOrderActions, { OrderButtons } from "./useOrderActions";
+import { cancelOrder } from "../../utils/cancelOrder";
+
+jest.mock("../../lib/supabaseClient", () => ({ supabase: { rpc: async () => ({ data: null }) } }));
+jest.mock("../../utils/cancelOrder", () => ({ __esModule: true, cancelOrder: jest.fn() }));
+jest.mock("../../utils/notificationService", () => ({ NOTIFICATION_TYPES: {}, sendNotification: () => Promise.resolve() }));
+jest.mock("../../utils/whatsappService", () => ({ WA_TEMPLATES: {}, sendWhatsApp: () => Promise.resolve() }));
+
+const hoursAgo = (h) => new Date(Date.now() - h * 3600000).toISOString();
+const orderOf = (hours, status = "order_received") => ({ id: "o1", order_no: "SB-1", status, created_at: hoursAgo(hours), items: [{ product_name: "Raha" }], net_total: 1000 });
+
+function Harness({ order, ceo, changed, popup }) {
+  const actions = useOrderActions({
+    setOrders: (fn) => changed(fn([order])), staff: true, noExchange: ceo, askRevokeReason: ceo, showPopup: popup,
+  });
+  return (
+    <>
+      <OrderButtons set={actions.buttons(order)} openAll />
+      <button type="button" onClick={() => popup({ started: actions.startCancel(order) })}>status cancelled</button>
+      {actions.windows}
+    </>
+  );
+}
+const show = (props) => {
+  const changed = jest.fn(); const popup = jest.fn();
+  render(<Harness changed={changed} popup={popup} {...props} />);
+  return { changed, popup };
+};
+beforeEach(() => { cancelOrder.mockReset(); cancelOrder.mockResolvedValue({ cancelledComponents: 1 }); });
+
+test("CEO, first 24 hours: choosing Cancelled asks for a reason and saves it", async () => {
+  const { changed, popup } = show({ order: orderOf(2), ceo: true });
+  expect(screen.queryByRole("button", { name: "Revoke order" })).toBeNull();
+  fireEvent.click(screen.getByText("status cancelled"));
+  expect(screen.getByRole("dialog", { name: "Cancel this order?" })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Cancel the order" }));
+  expect(cancelOrder).not.toHaveBeenCalled(); // no reason yet
+  fireEvent.click(screen.getByRole("radio", { name: "Other" }));
+  fireEvent.change(screen.getByLabelText("Reason in words"), { target: { value: "Client called" } });
+  fireEvent.click(screen.getByRole("button", { name: "Cancel the order" }));
+  await waitFor(() => expect(changed).toHaveBeenCalled());
+  expect(cancelOrder.mock.calls[0][1]).toBe("Other: Client called");
+  expect(cancelOrder.mock.calls[0][2].status).toBeUndefined(); // cancelled, not revoked
+  expect(changed.mock.results.length).toBe(1);
+  expect(changed.mock.calls[0][0][0]).toMatchObject({ status: "cancelled", cancellation_reason: "Other: Client called" });
+  expect(popup).toHaveBeenLastCalledWith(expect.objectContaining({ title: "Order Cancelled" }));
+});
+
+test("CEO, after 24 hours: a revoke needs a reason too", async () => {
+  const { changed } = show({ order: orderOf(30), ceo: true });
+  fireEvent.click(screen.getByText("status cancelled"));
+  fireEvent.click(screen.getByRole("button", { name: "Revoke the order" }));
+  expect(cancelOrder).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("radio", { name: "Cannot make it in time" }));
+  fireEvent.click(screen.getByRole("button", { name: "Revoke the order" }));
+  await waitFor(() => expect(changed).toHaveBeenCalled());
+  expect(cancelOrder.mock.calls[0][1]).toBe("Cannot make it in time");
+  expect(cancelOrder.mock.calls[0][2].status).toBe("revoked");
+});
+
+test("SA: a revoke is as before, no question and the fixed reason", async () => {
+  const { changed } = show({ order: orderOf(30), ceo: false });
+  fireEvent.click(screen.getByRole("button", { name: "Revoke order" }));
+  expect(screen.queryByRole("radio")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Revoke the order" }));
+  await waitFor(() => expect(changed).toHaveBeenCalled());
+  expect(cancelOrder.mock.calls[0][1]).toBe("Brand-Initiated (Pre-Delivery) - Unable to fulfil order");
+});
+
+test("a delivered order cannot be cancelled", async () => {
+  const first = show({ order: orderOf(30, "delivered"), ceo: true });
+  fireEvent.click(screen.getByText("status cancelled"));
+  expect(first.popup).toHaveBeenCalledWith({ started: false });
+});
+
+test("a cancel the database refuses is not shown as done", async () => {
+  cancelOrder.mockRejectedValue(new Error("The order was not changed."));
+  const { changed, popup } = show({ order: orderOf(2), ceo: true });
+  fireEvent.click(screen.getByText("status cancelled"));
+  fireEvent.click(screen.getByRole("radio", { name: "New order placed" }));
+  fireEvent.click(screen.getByRole("button", { name: "Cancel the order" }));
+  await waitFor(() => expect(popup).toHaveBeenCalledWith(expect.objectContaining({ title: "Error" })));
+  expect(changed).not.toHaveBeenCalled();
+});
+
+test("CEO, stock order: only what applies to stock, and no word about a client's money", async () => {
+  function Stock() {
+    const actions = useOrderActions({ setOrders: () => {}, staff: true, noExchange: true, askRevokeReason: true, stockRules: true, showPopup: () => {} });
+    return <><OrderButtons set={actions.buttons({ ...orderOf(30), is_stock_order: true, net_total: 0 })} openAll />{actions.windows}</>;
+  }
+  render(<Stock />);
+  expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Mark delivered", "Warehouse PDF", "Revoke order"]);
+  fireEvent.click(screen.getByRole("button", { name: "Revoke order" }));
+  expect(screen.queryByText(/refunded/)).toBeNull();
+  expect(screen.queryByText(/₹/)).toBeNull();
+});

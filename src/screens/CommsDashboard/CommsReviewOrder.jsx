@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo, useRef } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { supabase } from "../../lib/supabaseClient";
 import { placedAs, rememberPlaced } from "../../utils/placedOnce";
+import { canUseComms } from "../../utils/commsAccess";
 import { linesOffSale, offSaleMessage } from "../../utils/catalogue/salePause";
 import "./CommsReviewOrder.css";
 import Logo from "../../images/logo.png";
@@ -127,7 +128,7 @@ export default function CommsReviewOrder() {
         .eq("email", session.user.email?.toLowerCase())
         .maybeSingle();
       if (cancelled) return;
-      if (!sp || sp.role !== "comms") {
+      if (!canUseComms(sp)) {
         await supabase.auth.signOut();
         navigate("/login", { replace: true });
         return;
