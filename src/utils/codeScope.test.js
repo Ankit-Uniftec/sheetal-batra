@@ -15,7 +15,7 @@ test("retail: nothing unticked = the whole order, as before", () => {
 test("retail: a % code on one product only", () => {
   const s = retailCodeSplit([lehenga, kurta], { percents: [{ code: "SB10", pct: 10 }], skip: { SB10: [0] } });
   expect(s.total).toBe(2000);
-  expect(s.lines).toEqual([{ discount: 0, codes: [] }, { discount: 2000, codes: ["SB10"] }]);
+  expect(s.lines).toMatchObject([{ discount: 0, codes: [] }, { discount: 2000, codes: ["SB10"], byCode: { SB10: 2000 } }]);
 });
 
 test("retail: two codes on different products", () => {
@@ -66,7 +66,7 @@ test("b2b: nothing unticked matches b2bPricing", () => {
 test("b2b: collector code on one product only, markdown still on all", () => {
   const s = b2bCodeSplit([lehenga, kurta], 35, { code: "COL5", pct: 5 }, { COL5: [0] });
   expect(s.collectorAmount).toBe(650); // 5% of 20,000 x 65%
-  expect(s.lines[0]).toEqual({ discount: 0, codes: [] });
+  expect(s.lines[0]).toEqual({ discount: 0, codes: [], byCode: {} });
   expect(s.finalTotal).toBeCloseTo(72000 * 0.65 - 650);
 });
 
@@ -112,4 +112,10 @@ test("b2b per-product amounts follow the ticked lines", () => {
   const order = { is_b2b: true, items, markdown_percent: 35, net_total: split.finalTotal };
   expect(itemAmounts(order, items[0]).final).toBeCloseTo(52000 * 0.65);
   expect(itemAmounts(order, items[1]).final).toBeCloseTo(20000 * 0.65 - 650);
+});
+
+test("what each code takes off a line adds up to the line's discount", () => {
+  const s = retailCodeSplit([lehenga, kurta], { percents: [{ code: "SB10", pct: 10 }, { code: "SB5", pct: 5 }], flat: { code: "SBFIRST", amount: 1000, minSpend: 0 } });
+  s.lines.forEach((l) => expect(Object.values(l.byCode).reduce((a, v) => a + v, 0)).toBeCloseTo(l.discount, 2));
+  expect(Object.keys(s.lines[0].byCode)).toEqual(["SB10", "SB5", "SBFIRST"]);
 });

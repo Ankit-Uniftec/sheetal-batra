@@ -68,7 +68,8 @@ function spread(amount, weights) {
  * @param {object[]} items  the order's lines
  * @param {{percents?: {code: string, pct: number}[], flat?: {code: string, amount: number, minSpend?: number}|null, skip?: object}} codes
  * @returns {{
- *   lines: {discount: number, codes: string[]}[],  one per item, same order
+ *   lines: {discount: number, codes: string[], byCode: object}[],  one per item, same order
+ *                       (byCode: what each code takes off it, for the Codes window only)
  *   percentAmount: number, flatAmount: number, total: number,
  *   flatBase: number,   the products the flat code is on (its minimum spend counts these)
  * }}
@@ -82,6 +83,11 @@ export function retailCodeSplit(items, { percents = [], flat = null, skip = {} }
     const pct = Math.min(100, active.filter((p) => codeOn(skip, p.code, i)).reduce((s, p) => s + num(p.pct), 0));
     return r2((bases[i] * pct) / 100);
   });
+  const byCode = list.map((it, i) => {
+    const on = active.filter((p) => codeOn(skip, p.code, i));
+    const parts = spread(pctOff[i], on.map((p) => num(p.pct)));
+    return Object.fromEntries(on.map((p, k) => [p.code, parts[k]]));
+  });
   const codesOf = list.map((it, i) => (it && !it.is_charge ? active.filter((p) => codeOn(skip, p.code, i)).map((p) => p.code) : []));
 
   let flatOff = list.map(() => 0);
@@ -94,11 +100,11 @@ export function retailCodeSplit(items, { percents = [], flat = null, skip = {} }
       const left = bases.map((b, i) => (onFlat[i] ? Math.max(0, b - pctOff[i]) : 0));
       const amount = Math.min(num(flat.amount), left.reduce((s, v) => s + v, 0));
       flatOff = spread(r2(amount), left);
-      flatOff.forEach((v, i) => { if (v > 0) codesOf[i] = [...codesOf[i], flat.code]; });
+      flatOff.forEach((v, i) => { if (v > 0) { codesOf[i] = [...codesOf[i], flat.code]; byCode[i][flat.code] = v; } });
     }
   }
 
-  const lines = list.map((it, i) => ({ discount: r2(pctOff[i] + flatOff[i]), codes: codesOf[i] }));
+  const lines = list.map((it, i) => ({ discount: r2(pctOff[i] + flatOff[i]), codes: codesOf[i], byCode: byCode[i] }));
   const percentAmount = r2(pctOff.reduce((s, v) => s + v, 0));
   const flatAmount = r2(flatOff.reduce((s, v) => s + v, 0));
   return { lines, percentAmount, flatAmount, total: r2(percentAmount + flatAmount), flatBase };
@@ -124,7 +130,8 @@ export function b2bCodeSplit(items, markdownPct, collector, skip = {}) {
     gross += line;
     markdownAmount += off;
     const on = pct > 0 && !!it && !it.is_charge && codeOn(skip, code, i);
-    return { discount: on ? r2(((line - off) * pct) / 100) : 0, codes: on && code ? [code] : [] };
+    const discount = on ? r2(((line - off) * pct) / 100) : 0;
+    return { discount, codes: on && code ? [code] : [], byCode: on && code ? { [code]: discount } : {} };
   });
   const collectorAmount = r2(lines.reduce((s, l) => s + l.discount, 0));
   return { lines, markdownAmount, collectorAmount, finalTotal: gross - markdownAmount - collectorAmount };

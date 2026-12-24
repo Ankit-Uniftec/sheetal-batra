@@ -11,7 +11,7 @@ import useAutoDraft from "../hooks/useAutoDraft";
 import { currentDraftId, isCustomerLogin } from "../utils/orderDraft";
 import { SHOPMORE_CODES, discountExempt, spendOffers } from "../utils/orderOffers";
 import { retailCodeSplit, withCodeLines, codeReach, codeLines, tidySkip } from "../utils/codeScope";
-import CodeProducts, { codesProblem, noLines } from "./OrderForm/CodeProducts";
+import CodeProducts, { codesProblem, noLines, shareNote } from "./OrderForm/CodeProducts";
 import "./OrderForm/orderForm.css";
 import formatIndianNumber from "../utils/formatIndianNumber";
 import formatPhoneNumber from "../utils/formatPhoneNumber";
@@ -1575,7 +1575,7 @@ export default function OrderDetails() {
                 {chips.map((c) => (
                   <span className="of-chip" key={c.key} title={c.key === "ship" ? `Reason: ${shippingWaiverReason}` : undefined}>
                     {c.text}
-                    {c.reach && <button type="button" className="of-chip-reach" aria-label={`Products for ${c.reach.code}: ${c.reach.text}`} onClick={() => setCodeDrawer(true)}>{c.reach.text}</button>}
+                    {c.reach && <button type="button" className="of-chip-reach" aria-label={`Products for ${c.reach.code}: ${c.reach.text}`} onClick={() => setCodeDrawer(c.reach.code)}>{c.reach.text}</button>}
                     <button type="button" aria-label={`Remove ${c.text}`} onClick={c.remove}>×</button>
                   </span>
                 ))}
@@ -1722,7 +1722,8 @@ export default function OrderDetails() {
       </Popup>
 
       <CodeProducts
-        open={codeDrawer}
+        open={!!codeDrawer}
+        startCode={codeDrawer}
         codes={chips.filter((c) => ["c1", "c2", "bd", "flat"].includes(c.key)).map((c) => ({ code: c.code, label: c.text }))}
         items={order.items}
         skip={tidySkip(codeSkip, order.items, appliedCodeNames)}
@@ -1731,7 +1732,16 @@ export default function OrderDetails() {
         onRemove={(code) => chips.find((c) => c.code === code)?.remove()}
         onApply={applyFromPanel}
         onClose={() => { if (!codesBlock) setCodeDrawer(false); }}
-        lineOff={codeSplit.lines.map((l) => l.discount)}
+        split={codeSplit.lines}
+        figures={[
+          { label: "Order total", amount: totalAmount },
+          { label: "Discount", amount: pricing.discountAmount, note: shareNote(pricing.discountAmount, totalAmount) },
+          pricing.shippingCharge > 0 && { label: "Shipping", amount: pricing.shippingCharge },
+          pricing.exchangeCreditUsed > 0 && { label: "Exchange credit", amount: pricing.exchangeCreditUsed },
+          pricing.storeCreditUsed > 0 && { label: "Store credit", amount: pricing.storeCreditUsed },
+          { label: "To pay", amount: toPay, main: true },
+          { label: "Minimum advance", amount: minAdvanceRounded, note: advanceWaiverCode ? "Zero advance code" : `${minAdvancePct}% of to pay` },
+        ].filter(Boolean)}
         notes={[codesUsed >= 2 ? "This order has 2 codes, the most allowed. Remove one to add another." : ""]}
         problem={codesBlock}
       >

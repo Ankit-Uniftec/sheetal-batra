@@ -10,7 +10,7 @@ import { NOTIFICATION_TYPES, sendNotification } from "../../utils/notificationSe
 import { isB2bStockOrder, clearB2bStockOrder, B2B_STOCK_DELIVERY, isB2bGifting, B2B_GIFTING_FLAG, PARTNER_GIFTING_TYPE, partnerGiftingNote } from "../../utils/b2bStockOrder";
 import { isValidStockHeadDesignation } from "../../utils/stockProductionHead";
 import { withCodeLines, skipFromLines, codeReach, codeLines } from "../../utils/codeScope";
-import CodeProducts, { codesProblem, noLines } from "../OrderForm/CodeProducts";
+import CodeProducts, { codesProblem, noLines, shareNote } from "../OrderForm/CodeProducts";
 import { logB2bApproval } from "../../utils/b2bApprovalLog";
 import { CREDIT_COLUMNS, paidOn, creditCounted, updatePartnerCredit } from "../../utils/partnerCredit";
 import { cleanMerchandiserName } from "../../utils/merchandiserName";
@@ -558,7 +558,13 @@ export default function B2bReviewOrder() {
             {PopupComponent}
             {codeCanPick && (
                 <CodeProducts open={codeDrawer} codes={[{ code: collectorCode, label: `${collectorCode} · ${collectorDiscount}% off, after the markdown` }]}
-                    items={items} skip={skip} problem={codesBlock} lineOff={(codeSplit?.lines || []).map((l) => l.discount)}
+                    items={items} skip={skip} problem={codesBlock} split={codeSplit?.lines || []}
+                    figures={[
+                        { label: "Total at MRP", amount: grandTotal },
+                        markdownAmount > 0 && { label: "Markdown", amount: markdownAmount, note: `${discountPercent}% on every product` },
+                        { label: "Collector code", amount: collectorDiscountAmount, note: shareNote(collectorDiscountAmount, grandTotal) },
+                        { label: "Order total", amount: finalTotal, main: true },
+                    ].filter(Boolean)}
                     onToggle={(code, index) => { const off = skip[code] || []; setCodeSkip({ ...skip, [code]: off.includes(index) ? off.filter((i) => i !== index) : [...off, index] }); }}
                     onAll={(code, on) => setCodeSkip({ ...skip, [code]: on ? [] : noLines(items) })}
                     onClose={() => { if (!codesBlock) setCodeDrawer(false); }} />
