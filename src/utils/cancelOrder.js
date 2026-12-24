@@ -60,8 +60,13 @@ export async function cancelOrder(order, reason, opts = {}) {
         cancelled_at: new Date().toISOString(),
     };
     if (status === "revoked") patch.revoked_at = new Date().toISOString();
-    const { error } = await supabase.from("orders").update(patch).eq("id", order.id);
+    // .select(): an update the database quietly applies to no row (the order
+    // is gone, or a rule hides it from this login) returns no error, and the
+    // screen used to show "Cancelled" while the order stayed open for
+    // everyone else. Zero rows back is a failure.
+    const { data: changed, error } = await supabase.from("orders").update(patch).eq("id", order.id).select("id");
     if (error) throw error;
+    if (!changed?.length) throw new Error("The order was not changed. Please refresh and try again.");
 
     // 2. Take the garments out of production (93_cancel_order_components.sql).
     //    Without this the factory floor keeps scanning a cancelled order and the

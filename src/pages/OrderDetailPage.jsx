@@ -324,11 +324,14 @@ export default function OrderDetailPage() {
     }
   };
 
-  const canAct = !!(fromAssociate && location.state?.actions);
+  // The CEO dashboard opens orders with { fromCeo, actions }: the same buttons
+  // and time windows as the SA, minus Exchange (it books on an SA's store).
+  const fromCeo = !!location.state?.fromCeo;
+  const canAct = !!((fromAssociate || fromCeo) && location.state?.actions);
   const { buttons, windows } = useOrderActions({
     // One order here: run the list change on it and keep the result.
     setOrders: (change) => setOrder((cur) => (cur ? change([cur]).find((x) => x.id === cur.id) || cur : cur)),
-    staff: true, readOnly: !!location.state?.readOnly, saEmail: location.state?.saEmail || null,
+    staff: true, readOnly: !!location.state?.readOnly, saEmail: location.state?.saEmail || null, noExchange: fromCeo, askRevokeReason: fromCeo,
     clientPhone: customerFromState?.phone, showPopup,
   });
 

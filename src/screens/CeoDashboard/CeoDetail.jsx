@@ -5,6 +5,7 @@ import { isSaleOrder } from "../../utils/revenue";
 import { orderRevenue, shortInr, sumRevenue } from "./ceoInsights";
 import { channelProfile, clientProfile, designProfile, personProfile } from "./ceoOwner";
 import { Drawer, Empty, fullInr, Icon, num, RankBars, Spark, Thumb } from "./CeoUi";
+import { OrderButtons } from "../OrderView/useOrderActions";
 
 // ============================================================
 // The panel behind every click. Any number, name or row on the dashboard opens a
@@ -66,7 +67,10 @@ export function OrderList({ orders, open, limit = 40 }) {
 }
 
 function OrderDetail({ order, ctx, open, close }) {
-  const o = order;
+  // The row as it is now: an action taken from this panel updates the list, and
+  // the panel follows it rather than the copy it was opened with.
+  const o = ctx.allOrders.find((x) => x.id === order.id) || order;
+  const actions = ctx.orderButtons ? ctx.orderButtons(o) : null;
   const total = orderRevenue(o);
   const paid = Number(o.total_paid ?? o.advance_payment) || 0;
   const balance = Math.max(0, Number(o.remaining_payment) || 0);
@@ -111,7 +115,13 @@ function OrderDetail({ order, ctx, open, close }) {
           {o.cancellation_reason && <><dt>Cancellation Reason</dt><dd>{o.cancellation_reason}</dd></>}
         </dl>
       </Section>
-      <button type="button" className="ceo-btn is-primary is-block" onClick={() => { close(); ctx.navigate(`/order/${o.id}`); }}>Open Full Order</button>
+      {actions && (actions.main.length > 0 || actions.more.length > 0) && (
+        <Section title="Actions">
+          {/* The SA's own buttons and time windows (OrderView/useOrderActions). */}
+          <div className="of ceo-oacts"><OrderButtons set={actions} openAll /></div>
+        </Section>
+      )}
+      <button type="button" className="ceo-btn is-primary is-block" onClick={() => { close(); ctx.navigate(`/order/${o.id}`, { state: { fromCeo: true, actions: true } }); }}>Open Full Order</button>
     </>
   );
 }

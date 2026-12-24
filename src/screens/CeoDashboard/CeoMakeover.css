@@ -661,3 +661,7 @@
 
 /* A long bar chart scrolls sideways inside its card on small screens, so every bar keeps its number. */
 .ceo .ceo-chart-scroll { width: 100%; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
+
+/* Order actions in the order panel: the order form's buttons (.of scope), without its page frame. */
+.of.ceo-oacts { min-height: 0; padding: 0; border: 0; background: none; }
+.of.ceo-oacts .ov-buttons .of-btn { min-height: 40px; }

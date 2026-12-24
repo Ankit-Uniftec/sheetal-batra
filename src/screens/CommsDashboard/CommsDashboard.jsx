@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "../../lib/supabaseClient";
 import { fetchAllRows } from "../../utils/fetchAllRows";
+import { canUseComms, isCeoInComms } from "../../utils/commsAccess";
 import formatDate from "../../utils/formatDate";
 import { usePopup } from "../../components/Popup";
 import useTabParam from "../../hooks/useTabParam";
@@ -134,7 +135,7 @@ export default function CommsDashboard() {
         .eq("email", session.user.email?.toLowerCase())
         .maybeSingle();
       if (cancelled) return;
-      if (!sp || sp.role !== "comms") {
+      if (!canUseComms(sp)) {
         await supabase.auth.signOut();
         navigate("/login", { replace: true });
         return;
@@ -251,6 +252,7 @@ export default function CommsDashboard() {
           <div className="ceo-nav-group">
             <button type="button" className="ceo-nav-item" onClick={() => navigate("/comms-order-form")}><Icon name="plus" />New Comms Order</button>
             <button type="button" className="ceo-nav-item" onClick={() => navigate("/comms-dashboard/classic")}><Icon name="movements" />Old Comms dashboard</button>
+            {isCeoInComms(profile) && <button type="button" className="ceo-nav-item" onClick={() => navigate("/ceo-dashboard")}><Icon name="overview" />Back to CEO dashboard</button>}
           </div>
           <div className="ceo-nav-foot">
             <div className="ceo-who">

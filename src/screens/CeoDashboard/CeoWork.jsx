@@ -455,8 +455,14 @@ const orderNumber = (no) => {
   return m ? parseInt(m[2] + m[1] + m[3], 10) : 0;
 };
 
+// A status that is not one she sets here (Revoked, Refund Requested...) is still named, not "Choose".
+const statusOptionsOf = (o) => {
+  const now = normalizeOrderStatus(o.status);
+  return ORDER_STATUS_OPTIONS.some((x) => x.value === now) ? ORDER_STATUS_OPTIONS : [{ value: now, label: getOrderStatusLabel(now) }, ...ORDER_STATUS_OPTIONS];
+};
+
 export function OrdersPage({ ctx }) {
-  const { orders, setOrders, personOf, isPerson, open, showPopup } = ctx;
+  const { orders, syncOrders, startCancel, personOf, isPerson, open, showPopup } = ctx;
   const [search, setSearch] = useState("");
   const [field, setField] = useState("order_no");
   const [sort, setSort] = useState("newest");
@@ -512,13 +518,29 @@ export function OrdersPage({ ctx }) {
   const active = (filters.minPrice || filters.maxPrice ? 1 : 0) + filters.payment.length + filters.priority.length + filters.orderType.length + filters.store.length + (filters.salesperson ? 1 : 0) + (p.period !== "all" ? 1 : 0);
   const clear = () => { setFilters(NO_FILTERS); p.reset(); };
 
-  const updateStatus = async (id, next) => {
-    setUpdating(id);
+  const updateStatus = async (order, next) => {
+    if (next === normalizeOrderStatus(order.status)) return;
+    // Cancelling is never just a status: it needs a reason (shown to the SA),
+    // takes the pieces off the production floor, puts stock back and tells
+    // production. The SA's cancel / revoke window does all of that.
+    if (next === "cancelled") {
+      if (!startCancel(order)) {
+        showPopup({
+          title: "Cannot Cancel Here",
+          message: `${order.order_no} can no longer be cancelled or revoked: that is only while the order is at Order Received (cancel in the first 24 hours, revoke after).`,
+          type: "warning",
+        });
+      }
+      return;
+    }
+    setUpdating(order.id);
     const patch = { status: next };
     if (next === "delivered") patch.delivered_at = new Date().toISOString();
-    const { error } = await supabase.from("orders").update(patch).eq("id", id);
-    if (error) showPopup({ title: "Error", message: "Failed to update status.", type: "error" });
-    else setOrders((prev) => prev.map((o) => (o.id === id ? { ...o, ...patch } : o)));
+    // .select(): an update that reaches no row returns no error, and the list
+    // would show a status nobody else sees.
+    const { data, error } = await supabase.from("orders").update(patch).eq("id", order.id).select("id");
+    if (error || !data?.length) showPopup({ title: "Error", message: "The status was not changed. Please refresh and try again.", type: "error" });
+    else syncOrders((prev) => prev.map((o) => (o.id === order.id ? { ...o, ...patch } : o)));
     setUpdating(null);
   };
   const makePdf = async (order) => {
@@ -572,7 +594,7 @@ export function OrdersPage({ ctx }) {
               key: "status", label: "Order Status",
               render: (o) => (
                 <span onClick={stop} onKeyDown={stop} role="presentation">
-                  <Select compact label={`Status of ${o.order_no}`} value={normalizeOrderStatus(o.status)} onChange={(v) => updateStatus(o.id, v)} options={ORDER_STATUS_OPTIONS} search={false} disabled={updating === o.id} />
+                  <Select compact label={`Status of ${o.order_no}`} value={normalizeOrderStatus(o.status)} onChange={(v) => updateStatus(o, v)} options={statusOptionsOf(o)} search={false} disabled={updating === o.id} />
                 </span>
               ),
             },

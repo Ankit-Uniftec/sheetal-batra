@@ -87,6 +87,14 @@ const CANCEL_REASONS = [
   { value: "other", label: "Other" },
 ];
 
+// Asked only where the caller wants it (the CEO dashboard); an SA's revoke keeps the fixed reason.
+const REVOKE_REASONS = [
+  { value: "Cannot make it in time", label: "Cannot make it in time" },
+  { value: "Fabric or work not available", label: "Fabric or work not available" },
+  { value: "other", label: "Other" },
+];
+const FIXED_REVOKE_REASON = "Brand-Initiated (Pre-Delivery) - Unable to fulfil order";
+
 const RETURN_REASONS = [
   { value: "fit_not_meet_expectations", label: "Fit did not meet expectations" },
   { value: "style_preference_changed", label: "Style preference changed" },
@@ -130,8 +138,11 @@ const CONFIRM = { cancel: "Cancel the order", revoke: "Revoke the order", return
  * @param {boolean} p.staff opened by staff, not by the customer
  * @param {boolean} [p.readOnly]
  * @param {string} [p.saEmail] when set, only this SA's own orders can be changed
+ * @param {boolean} [p.noExchange] leave Exchange out: it books the new order on
+ *   the signed-in SA's store, so a login that is not an SA (the CEO) cannot use it
+ * @param {boolean} [p.askRevokeReason] a revoke needs a reason too, saved where a cancel's is
  */
-export default function useOrderActions({ setOrders, setProfile, clientPhone, staff, readOnly, saEmail, showPopup }) {
+export default function useOrderActions({ setOrders, setProfile, clientPhone, staff, readOnly, saEmail, noExchange, askRevokeReason, showPopup }) {
   const [actionLoading, setActionLoading] = useState(null);
   const [pdfLoading, setPdfLoading] = useState(null);
   const [warehousePdfLoading, setWarehousePdfLoading] = useState(null);
@@ -289,8 +300,18 @@ export default function useOrderActions({ setOrders, setProfile, clientPhone, st
   // Handle Revoke Order
   const handleRevokeOrder = async () => {
     if (!actionModal?.order) return;
+    if (askRevokeReason && !actionReason) {
+      showPopup({ type: "warning", title: "Selection Required", message: "Please select a reason", confirmText: "OK" });
+      return;
+    }
+    if (askRevokeReason && actionReason === "other" && !actionOtherReason.trim()) {
+      showPopup({ type: "warning", title: "Input Required", message: "Please provide a reason in the text field", confirmText: "OK" });
+      return;
+    }
 
     const order = actionModal.order;
+    const revokeReason = !askRevokeReason ? FIXED_REVOKE_REASON
+      : actionReason === "other" ? `Other: ${actionOtherReason.trim()}` : actionReason;
 
     setActionLoading(order.id);
     try {
@@ -301,7 +322,7 @@ export default function useOrderActions({ setOrders, setProfile, clientPhone, st
       // restoreInventory:false preserves this path's existing behaviour — revoke
       // has never restored inventory (only cancel did). Whether it should is a
       // separate question; this change is about the production floor, not stock.
-      await cancelOrder(order, "Brand-Initiated (Pre-Delivery) - Unable to fulfil order", {
+      await cancelOrder(order, revokeReason, {
         status: "revoked",
         cancelledBy: order.salesperson || "",
         email: staffEmail() || "",
@@ -309,7 +330,7 @@ export default function useOrderActions({ setOrders, setProfile, clientPhone, st
         restoreInventory: false,
       });
 
-      setOrders(prev => prev.map(o => o.id === order.id ? { ...o, status: "revoked" } : o));
+      setOrders(prev => prev.map(o => o.id === order.id ? { ...o, status: "revoked", cancellation_reason: revokeReason } : o));
       closeActionModal();
       showPopup({ type: "success", title: "Order Revoked", message: "Order revoked successfully! Full refund will be initiated.", confirmText: "OK" });
 
@@ -335,7 +356,7 @@ export default function useOrderActions({ setOrders, setProfile, clientPhone, st
         orderNo: order.order_no,
         metadata: {
           client_name: order.delivery_name,
-          reason: "Brand-Initiated (Pre-Delivery) - Unable to fulfil order",
+          reason: revokeReason,
           sa_name: order.salesperson || "N/A",
         },
         attachments: order.customer_url ? [{ type: "order_pdf", url: order.customer_url }] : [],
@@ -626,7 +647,7 @@ export default function useOrderActions({ setOrders, setProfile, clientPhone, st
       deliver: staff && mine && canMarkDelivered(order),
       cancel: mine && canCancel(order),
       revoke: mine && canRevoke(order),
-      exchange: mine && exchangeEligibility(order).canOpen,
+      exchange: !noExchange && mine && exchangeEligibility(order).canOpen,
       return: mine && canReturn(order),
       refund: mine && canRefund(order),
       note: [
@@ -711,6 +732,7 @@ export default function useOrderActions({ setOrders, setProfile, clientPhone, st
                   <li>The warehouse is told to stop production.</li>
                 </ul>
               )}
+              {act.type === "revoke" && askRevokeReason && <Reasons options={REVOKE_REASONS} value={actionReason} onPick={setActionReason} other={actionOtherReason} onOther={setActionOtherReason} />}
               {act.type === "return" && (
                 <>
                   {actItems.length > 1 && (
@@ -754,7 +776,18 @@ export default function useOrderActions({ setOrders, setProfile, clientPhone, st
     </>
   );
 
-  return { buttons, windows };
+  /**
+   * Open the cancel (first 24 hours) or revoke (after) window for an order, by
+   * the same rules as the buttons. False when neither is allowed any more.
+   */
+  const startCancel = (order) => {
+    const c = can(order);
+    if (c.cancel) { openActionModal("cancel", order); return true; }
+    if (c.revoke) { openActionModal("revoke", order); return true; }
+    return false;
+  };
+
+  return { buttons, windows, startCancel };
 }
 
 /** The buttons of an order: the main ones, and the rest behind "More". */

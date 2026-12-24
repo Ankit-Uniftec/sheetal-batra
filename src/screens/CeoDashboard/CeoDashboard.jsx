@@ -11,7 +11,10 @@ import { buildAttention, buildBrief, buildHighlights, headline, itemShare, lapse
 import {
   biggestOrders, birthdaysSoon, briefItems, cashIn, cityBoard, clientConcentration, dateKey, dayHeat, deliveryPromise, dueSoonBoard, exhibitionBoard, healthBoard, monthlySeries, orderBook, priceBands, slowDesigns, stageBoard, targetCoach, todayPulse, vendorBoard, walkinFunnel,
 } from "./ceoOwner";
-import { clearSnapshots, closeAssignment, loadAssignments, loadCore, loadExtras, loadOrders, readSnapshot, saveAssignment, saveSnapshot } from "./ceoData";
+import { clearSnapshots, closeAssignment, fetchOrdersById, loadAssignments, loadCore, loadExtras, loadOrders, readSnapshot, saveAssignment, saveSnapshot, updateSnapshotOrders } from "./ceoData";
+import useOrderActions from "../OrderView/useOrderActions";
+import "../OrderForm/orderForm.css";
+import "../OrderView/orderView.css";
 import { NOTIFICATION_TYPES, sendNotification } from "../../utils/notificationService";
 import { CalendarIcon, Chips, ClientsIcon, DateRange, Drawer, FilterGroup, GlobalSearch, Icon, MenuIcon, Select } from "./CeoUi";
 import CeoDetail from "./CeoDetail";
@@ -88,7 +91,13 @@ export default function CEODashboard() {
     // Old links keep working: each older tab name opens the page that replaced it.
     const OLD_TABS = { brand_performance: "home", cancellations: "cost_expenditure" };
     const activeTab = OLD_TABS[tabParam] || tabParam;
-    const [allOrders, setOrders] = useState([]);
+    const [allOrders, setOrdersState] = useState([]);
+    const ordersRef = useRef([]);
+    const setOrders = useCallback((next) => {
+        const value = typeof next === "function" ? next(ordersRef.current) : next;
+        ordersRef.current = value;
+        setOrdersState(value);
+    }, []);
     const [products, setProducts] = useState([]);
     const [loading, setLoading] = useState(true);
     const [salespersonTable, setSalespersonTable] = useState([]);
@@ -151,6 +160,25 @@ export default function CEODashboard() {
     const [monthlyTargets, setMonthlyTargets] = useState([]);
     const [refreshing, setRefreshing] = useState(false);
 
+    // Order actions (cancel, revoke, edit, payment, delivery, return, refund,
+    // PDFs): the SA's own code and time windows, so the status, the reason and
+    // what the SA sees all change together. Every order an action touches is
+    // then read back from the database and written into the saved copy, so
+    // this page never keeps showing what the database did not do.
+    const syncOrders = useCallback((change) => {
+        const before = new Map(ordersRef.current.map((o) => [o.id, o]));
+        const next = change(ordersRef.current);
+        setOrders(next);
+        const ids = next.filter((o) => before.get(o.id) !== o).map((o) => o.id);
+        if (!ids.length) return;
+        fetchOrdersById(ids).then((fresh) => {
+            const byId = new Map(fresh.map((o) => [o.id, o]));
+            setOrders((list) => list.map((o) => (byId.has(o.id) ? { ...o, ...byId.get(o.id) } : o)));
+            updateSnapshotOrders(currentUserEmail, fresh);
+        }).catch((err) => console.error("Order re-read failed:", err));
+    }, [setOrders, currentUserEmail]);
+    const orderActions = useOrderActions({ setOrders: syncOrders, staff: true, noExchange: true, askRevokeReason: true, showPopup });
+
     const applyExtras = useCallback((x) => {
         setQcRecords(x.qc || []);
         setQcLoaded(true);
@@ -204,7 +232,7 @@ export default function CEODashboard() {
         } finally {
             setRefreshing(false);
         }
-    }, [applyExtras]);
+    }, [applyExtras, setOrders]);
 
     useEffect(() => {
         const start = async () => {
@@ -240,7 +268,7 @@ export default function CEODashboard() {
             refresh(email, !!snap?.orders?.length);
         };
         start();
-    }, [navigate, refresh, applyExtras]);
+    }, [navigate, refresh, applyExtras, setOrders]);
 
     // Let the tree finish a moment of its story, but never hold the page back.
     const firstPaintDone = !loading;
@@ -1199,7 +1227,7 @@ export default function CEODashboard() {
         b2b: b2bStats,
         b2bUi: { search: b2bSearch, setSearch: setB2bSearch, page: b2bPage, setPage: setB2bPage, merchandiser: b2bMerchandiserFilter, setMerchandiser: setB2bMerchandiserFilter },
         lapsed, saProgress, delayedRows, delayedValue, internalLate, averageOrder, averageOrderGrowth, fairGrowth, pulse, book, cash, health, feed, birthdays, bands, big, months, heat, slow, stages, cities, concentration, promise, walkin,
-        allOrders: orders, orders, allSales, products, setOrders, setProducts, variants, setVariants, showPopup,
+        allOrders: orders, orders, allSales, products, setOrders, syncOrders, orderButtons: orderActions.buttons, startCancel: orderActions.startCancel, setProducts, variants, setVariants, showPopup,
         channelOf: getOrderChannelLabel, personOf, isPerson,
         partnerOf: (o) => vendors.find((v) => v.id === o.vendor_id)?.store_brand_name || o.delivery_name || "Unknown",
         storeOrders: (name) => brief.sales.filter((o) => (o.salesperson_store || "Other") === name),
@@ -1271,6 +1299,12 @@ export default function CEODashboard() {
                         {g.items.map(navItem)}
                     </div>
                 ))}
+                {/* Comms runs on its own dashboard (its orders are kept out of these
+                    figures); the CEO opens it with every Comms page and action. */}
+                <div className="ceo-nav-group">
+                    <span className="ceo-label ceo-nav-title">Comms</span>
+                    <button type="button" className="ceo-nav-item" onClick={() => navigate("/comms-dashboard")}><Icon name="transfer" />Comms Dashboard</button>
+                </div>
                 <div className="ceo-nav-foot">
                     <div className="ceo-who">
                         <span className="ceo-avatar">{(userName || "SB").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join("")}</span>
@@ -1374,6 +1408,7 @@ export default function CEODashboard() {
 
             <CeoDetail stack={stack} setStack={setStack} ctx={ctx} />
         </div>
+        {orderActions.windows}
         </>
     );
 }
