@@ -20,6 +20,7 @@ import { CalendarIcon, Chips, ClientsIcon, DateRange, Drawer, FilterGroup, Globa
 import CeoDetail from "./CeoDetail";
 import { B2bPage, ClientsPage, HomePage, OpsPage, ProductsPage, RevenuePage, StoresPage, TargetsPage, VendorsPage } from "./CeoPages";
 import { AccountsPage, CashPage, ExhibitionsPage, LossesPage, OrdersPage, StockPage } from "./CeoWork";
+import { StockOrdersPage } from "./CeoStockOrders";
 import { isRevenueOrder, isSaleOrder } from "../../utils/revenue";
 import "./CeoMakeover.css";
 import { usePopup } from "../../components/Popup";
@@ -177,7 +178,7 @@ export default function CEODashboard() {
             updateSnapshotOrders(currentUserEmail, fresh);
         }).catch((err) => console.error("Order re-read failed:", err));
     }, [setOrders, currentUserEmail]);
-    const orderActions = useOrderActions({ setOrders: syncOrders, staff: true, noExchange: true, askRevokeReason: true, showPopup });
+    const orderActions = useOrderActions({ setOrders: syncOrders, staff: true, noExchange: true, askRevokeReason: true, stockRules: true, showPopup });
 
     const applyExtras = useCallback((x) => {
         setQcRecords(x.qc || []);
@@ -1195,6 +1196,7 @@ export default function CEODashboard() {
             { id: "ops_flags", label: "Production", icon: "integrity" },
             { id: "vendors", label: "Vendors", icon: "warehouse" },
             { id: "orders", label: "Orders", icon: "orders" },
+            { id: "stock_orders", label: "Stock Orders", icon: "receive" },
             { id: "inventory", label: "Stock", icon: "stock" },
         ] },
     ];
@@ -1358,6 +1360,7 @@ export default function CEODashboard() {
                             {activeTab === "ops_flags" && <OpsPage ctx={ctx} />}
                             {activeTab === "vendors" && <VendorsPage ctx={ctx} />}
                             {activeTab === "orders" && <OrdersPage ctx={ctx} />}
+                            {activeTab === "stock_orders" && <StockOrdersPage ctx={ctx} />}
                             {activeTab === "inventory" && <StockPage ctx={ctx} />}
                         </>
                     )}

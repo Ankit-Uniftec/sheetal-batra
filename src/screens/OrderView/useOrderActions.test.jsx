@@ -84,3 +84,15 @@ test("a cancel the database refuses is not shown as done", async () => {
   await waitFor(() => expect(popup).toHaveBeenCalledWith(expect.objectContaining({ title: "Error" })));
   expect(changed).not.toHaveBeenCalled();
 });
+
+test("CEO, stock order: only what applies to stock, and no word about a client's money", async () => {
+  function Stock() {
+    const actions = useOrderActions({ setOrders: () => {}, staff: true, noExchange: true, askRevokeReason: true, stockRules: true, showPopup: () => {} });
+    return <><OrderButtons set={actions.buttons({ ...orderOf(30), is_stock_order: true, net_total: 0 })} openAll />{actions.windows}</>;
+  }
+  render(<Stock />);
+  expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Mark delivered", "Warehouse PDF", "Revoke order"]);
+  fireEvent.click(screen.getByRole("button", { name: "Revoke order" }));
+  expect(screen.queryByText(/refunded/)).toBeNull();
+  expect(screen.queryByText(/₹/)).toBeNull();
+});

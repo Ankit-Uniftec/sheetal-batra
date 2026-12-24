@@ -15,6 +15,7 @@ import { approveExhibition, EXHIBITION_STATUS, rejectExhibition } from "../../ut
 import { AGE_BUCKETS, buildOutstanding, filterOutstanding, summariseOutstanding } from "../../utils/outstandingAnalytics";
 import { buildCancellationRows, cancelledAtOf, fetchCancellations, isSaleCancellation, summariseCancellations } from "../../utils/cancellationAnalytics";
 import { orderRevenue, shortInr } from "./ceoInsights";
+import { isStockOrder } from "./ceoStock";
 import {
   Card, Chips, Columns, DateRange, Drawer, Empty, FilterButton, FilterGroup, fullInr, Icon, Insight, num, PageHead, Pager, RankBars, SearchBox, Seg, Select, Table, Thumb, Tile,
 } from "./CeoUi";
@@ -29,7 +30,7 @@ const PAGE = 15;
 const statusLabel = (s) => String(s || "").replace(/_/g, " ").replace(/(^|\s)\S/g, (c) => c.toUpperCase());
 const options = (list, allLabel) => [{ value: "", label: allLabel }, ...list.map((v) => ({ value: v, label: v }))];
 
-const FilterFooter = ({ count, onClear, onClose, noun }) => (
+export const FilterFooter = ({ count, onClear, onClose, noun }) => (
   <>
     <button type="button" className="ceo-btn" onClick={onClear}>Clear all</button>
     <button type="button" className="ceo-btn is-primary" onClick={onClose}>Show {num(count)} {noun}</button>
@@ -37,7 +38,7 @@ const FilterFooter = ({ count, onClear, onClose, noun }) => (
 );
 
 /** Period choice used inside a page's filter drawer. */
-function usePagePeriod(start = "all") {
+export function usePagePeriod(start = "all") {
   const [period, setPeriod] = useState(start);
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
@@ -47,7 +48,7 @@ function usePagePeriod(start = "all") {
   return { period, setPeriod, from, to, setFrom, setTo, range, inPeriod, reset };
 }
 
-function PeriodFacet({ p, label = "Order Date" }) {
+export function PeriodFacet({ p, label = "Order Date" }) {
   return (
     <FilterGroup label={label}>
       <Chips
@@ -436,6 +437,7 @@ const paymentOf = (o) => {
 const priorityOf = (o) => (o.is_urgent || o.order_flag === "Urgent" || o.alteration_status === "upcoming_occasion" ? "urgent" : "normal");
 const typeOf = (o) => {
   if (o.is_alteration) return "alteration";
+  if (isStockOrder(o)) return "stock";
   const item = o.items?.[0];
   return item?.order_type === "Custom" || item?.payment_order_type === "Custom" ? "custom" : "standard";
 };
@@ -589,7 +591,7 @@ export function OrdersPage({ ctx }) {
             },
             { key: "design", label: "Design", hide: true, render: (o) => <span className="ceo-clip" title={o.items?.[0]?.product_name}>{o.items?.[0]?.product_name || "–"}</span> },
             { key: "value", label: "Order Value", right: true, render: (o) => shortInr(orderRevenue(o)) },
-            { key: "pay", label: "Payment Status", hide: true, tab: true, render: (o) => <i className={`ceo-pill is-${paymentOf(o) === "paid" ? "ok" : paymentOf(o) === "partial" ? "gold" : "warn"}`}>{statusLabel(paymentOf(o))}</i> },
+            { key: "pay", label: "Payment Status", hide: true, tab: true, render: (o) => (isStockOrder(o) ? <i className="ceo-pill">Stock Order</i> : <i className={`ceo-pill is-${paymentOf(o) === "paid" ? "ok" : paymentOf(o) === "partial" ? "gold" : "warn"}`}>{statusLabel(paymentOf(o))}</i>) },
             {
               key: "status", label: "Order Status",
               render: (o) => (
@@ -613,7 +615,7 @@ export function OrdersPage({ ctx }) {
           <PeriodFacet p={p} />
           <FilterGroup label="Payment Status"><Chips options={[{ value: "paid", label: "Paid" }, { value: "partial", label: "Partly Paid" }, { value: "unpaid", label: "Unpaid" }]} value={filters.payment} onChange={(v) => set("payment", v)} /></FilterGroup>
           <FilterGroup label="Priority"><Chips options={[{ value: "normal", label: "Normal" }, { value: "urgent", label: "Urgent" }]} value={filters.priority} onChange={(v) => set("priority", v)} /></FilterGroup>
-          <FilterGroup label="Order Type"><Chips options={[{ value: "standard", label: "Standard" }, { value: "custom", label: "Custom" }, { value: "alteration", label: "Alteration" }]} value={filters.orderType} onChange={(v) => set("orderType", v)} /></FilterGroup>
+          <FilterGroup label="Order Type"><Chips options={[{ value: "standard", label: "Standard" }, { value: "custom", label: "Custom" }, { value: "alteration", label: "Alteration" }, { value: "stock", label: "Stock" }]} value={filters.orderType} onChange={(v) => set("orderType", v)} /></FilterGroup>
           <FilterGroup label="Store"><Chips options={stores.map((s) => ({ value: s, label: s }))} value={filters.store} onChange={(v) => set("store", v)} /></FilterGroup>
           <FilterGroup label="Sold By"><Select label="Sold By" value={filters.salesperson} onChange={(v) => set("salesperson", v)} options={options(people, "Everyone")} /></FilterGroup>
           <FilterGroup label="Order Value">

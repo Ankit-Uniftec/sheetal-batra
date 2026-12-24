@@ -6,6 +6,8 @@ import { orderRevenue, shortInr, sumRevenue } from "./ceoInsights";
 import { channelProfile, clientProfile, designProfile, personProfile } from "./ceoOwner";
 import { Drawer, Empty, fullInr, Icon, num, RankBars, Spark, Thumb } from "./CeoUi";
 import { OrderButtons } from "../OrderView/useOrderActions";
+import { StockOrderBody } from "./CeoStockOrders";
+import { isStockOrder } from "./ceoStock";
 
 // ============================================================
 // The panel behind every click. Any number, name or row on the dashboard opens a
@@ -77,8 +79,10 @@ function OrderDetail({ order, ctx, open, close }) {
   const person = ctx.personOf(o);
   const lateBy = o.delivery_date && ["order_received"].includes(normalizeOrderStatus(o.status))
     ? Math.floor((Date.now() - new Date(o.delivery_date).getTime()) / 864e5) : 0;
+  const stock = isStockOrder(o);
   return (
     <>
+      {stock ? <StockOrderBody order={o} ctx={ctx} open={open} /> : <>
       <div className="ceo-dstats">
         <Stat label="Order Value" value={shortInr(total)} title={fullInr(total)} />
         <Stat label="Amount Received" value={shortInr(paid)} title={fullInr(paid)} />
@@ -115,6 +119,7 @@ function OrderDetail({ order, ctx, open, close }) {
           {o.cancellation_reason && <><dt>Cancellation Reason</dt><dd>{o.cancellation_reason}</dd></>}
         </dl>
       </Section>
+      </>}
       {actions && (actions.main.length > 0 || actions.more.length > 0) && (
         <Section title="Actions">
           {/* The SA's own buttons and time windows (OrderView/useOrderActions). */}
