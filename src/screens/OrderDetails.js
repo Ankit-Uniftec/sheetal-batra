@@ -10,6 +10,8 @@ import useLeaveOrder from "./OrderForm/useLeaveOrder";
 import useAutoDraft from "../hooks/useAutoDraft";
 import { currentDraftId, isCustomerLogin } from "../utils/orderDraft";
 import { SHOPMORE_CODES, discountExempt, spendOffers } from "../utils/orderOffers";
+import { retailCodeSplit, withCodeLines, codeReach, codeLines, tidySkip } from "../utils/codeScope";
+import CodeProducts, { codesProblem, noLines } from "./OrderForm/CodeProducts";
 import "./OrderForm/orderForm.css";
 import formatIndianNumber from "../utils/formatIndianNumber";
 import formatPhoneNumber from "../utils/formatPhoneNumber";
@@ -101,10 +103,6 @@ export default function OrderDetails() {
     cancelText: "Cancel",
   });
 
-  // Collector-code input modal. Replaces window.prompt so the entry UX
-  // matches the rest of the app instead of using the native browser alert.
-  const [codeInputModal, setCodeInputModal] = useState({ show: false });
-  const [codeInputValue, setCodeInputValue] = useState("");
 
   // Separate ref for pending confirm action (to avoid stale closure issues)
   const pendingActionRef = React.useRef(null);
@@ -126,6 +124,10 @@ export default function OrderDetails() {
   // and don't fit the table's `percent`-only schema.
   const [flatDiscountAmount, setFlatDiscountAmount] = useState(0);
   const [flatDiscountCode, setFlatDiscountCode] = useState("");
+  // Which products each code is on (utils/codeScope.js): { CODE: [unticked line indexes] }.
+  // A code just added is on no product until staff choose them in the Codes window.
+  const [codeSkip, setCodeSkip] = useState({});
+  const [codeDrawer, setCodeDrawer] = useState(false);
 
   // SBFREESHIP (Release 18) — waives the international shipping charge. Not a
   // discount: it does not count toward the 2-code limit, so it clubs with any
@@ -210,6 +212,9 @@ export default function OrderDetails() {
     });
   };
 
+  const showPopupBase = showPopup;
+  const codeFailedRef = React.useRef(false);
+
   // Helper to close popup
   const closePopup = () => {
     setPopup((prev) => ({ ...prev, show: false }));
@@ -273,6 +278,26 @@ export default function OrderDetails() {
     [totalAmount, sanitizedAdvance]
   );
 
+  // The codes on the order, and what each takes off which product.
+  const appliedCodes = useMemo(() => ({
+    percents: [
+      discountApplied && { code: appliedCode, pct: Number(discountPercent) || 0 },
+      discountApplied2 && { code: appliedCode2, pct: Number(discountPercent2) || 0 },
+      birthdayApplied && { code: "SBBIRTHDAY", pct: Number(birthdayDiscount) || 0 },
+    ].filter(Boolean),
+    flat: flatDiscountAmount > 0 && flatDiscountCode
+      ? { code: flatDiscountCode, amount: Number(flatDiscountAmount) || 0, minSpend: SHOPMORE_CODES[flatDiscountCode]?.minSpend || 0 }
+      : null,
+  }), [discountApplied, appliedCode, discountPercent, discountApplied2, appliedCode2, discountPercent2, birthdayApplied, birthdayDiscount, flatDiscountAmount, flatDiscountCode]);
+  const appliedCodeNames = useMemo(
+    () => [...appliedCodes.percents.map((p) => p.code), appliedCodes.flat?.code].filter(Boolean),
+    [appliedCodes]
+  );
+  const codeSplit = useMemo(
+    () => retailCodeSplit(order?.items, { ...appliedCodes, skip: tidySkip(codeSkip, order?.items, appliedCodeNames) }),
+    [order?.items, appliedCodes, codeSkip, appliedCodeNames]
+  );
+
   // Calculate totalDiscount BEFORE pricing useMemo
   const totalDiscount = useMemo(() => {
     return (Number(discountPercent) || 0) + (Number(discountPercent2) || 0) + (Number(birthdayDiscount) || 0);
@@ -290,14 +315,12 @@ export default function OrderDetails() {
   const pricing = useMemo(() => {
     const pct = Math.min(100, Math.max(0, Number(totalDiscount) || 0));
 
-    // Calculate base amount for discount (excluding extras)
-    const baseAmountForDiscount = totalAmount - extrasTotal;
-    const percentDiscountAmount = (baseAmountForDiscount * pct) / 100;
-    // Flat-rupee SHOPMORE discount, applied after the % discount. Capped so
-    // it can never push the order below zero (defence — UI also enforces the
-    // min-spend threshold before applying).
-    const flatDiscount = Math.max(0, Number(flatDiscountAmount) || 0);
-    const cappedFlat = Math.min(flatDiscount, Math.max(0, totalAmount - percentDiscountAmount));
+    // Each code comes off only the products it is ticked for, extras and the
+    // dupatta / potli part of a price excluded (utils/codeScope.js). With every
+    // product ticked this is the whole order, as before. The flat code comes
+    // after the % codes and never takes a product below zero.
+    const percentDiscountAmount = codeSplit.percentAmount;
+    const cappedFlat = codeSplit.flatAmount;
     // Combined ₹ discount, persisted to orders.discount_amount.
     const discountAmount = percentDiscountAmount + cappedFlat;
 
@@ -384,14 +407,13 @@ export default function OrderDetails() {
       // loyaltyPointsUsed: loyaltyDiscount > 0 ? Math.ceil(loyaltyDiscount / 0.10) : 0,
     };
   }, [
+    codeSplit,
     totalDiscount,
     discountPercent,
     discountPercent2,
     birthdayDiscount,
-    flatDiscountAmount,
     flatDiscountCode,
     totalAmount,
-    extrasTotal,
     sanitizedAdvance,
     paymentMode,
     deliveryCountry,
@@ -569,6 +591,7 @@ export default function OrderDetails() {
         if (data.appliedCode2) setAppliedCode2(data.appliedCode2);
         if (data.flatDiscountAmount !== undefined) setFlatDiscountAmount(Number(data.flatDiscountAmount) || 0);
         if (data.flatDiscountCode) setFlatDiscountCode(data.flatDiscountCode);
+        if (data.codeSkip && typeof data.codeSkip === "object") setCodeSkip(data.codeSkip);
         if (data.shippingWaived !== undefined) setShippingWaived(!!data.shippingWaived);
         if (data.shippingWaiverReason) setShippingWaiverReason(data.shippingWaiverReason);
         if (data.advanceWaiverCode) setAdvanceWaiverCode(data.advanceWaiverCode);
@@ -616,6 +639,7 @@ export default function OrderDetails() {
   useEffect(() => {
     if (!restored || !order || !profile) return;
     const flat = SHOPMORE_CODES[flatDiscountCode];
+    // The whole order no longer reaches it (the products it is on are checked in the Codes window).
     if (flatDiscountAmount > 0 && flat && totalAmount - extrasTotal < flat.minSpend) {
       setFlatDiscountAmount(0);
       setFlatDiscountCode("");
@@ -637,6 +661,33 @@ export default function OrderDetails() {
     }
   }, [restored, order, profile, totalAmount, extrasTotal, flatDiscountAmount, flatDiscountCode, advanceWaiverCode, isSplitPayment, splitPayments, advancePayment, mostAdvance]);
 
+  // Codes taken off the order lose their ticks. A code just added starts on no
+  // product (an order of one product: on it) and opens the Codes window, so
+  // staff always choose the products themselves (owner, 17 Dec 2026).
+  const seenCodesRef = React.useRef(null);
+  useEffect(() => {
+    if (!restored || !order) return;
+    const seen = seenCodesRef.current;
+    seenCodesRef.current = appliedCodeNames;
+    const added = seen ? appliedCodeNames.filter((c) => !seen.includes(c)) : [];
+    const many = codeLines(order.items).length > 1;
+    setCodeSkip((prev) => {
+      const next = tidySkip(prev, order.items, appliedCodeNames);
+      if (many) added.forEach((c) => { next[c] = noLines(order.items); });
+      return JSON.stringify(next) === JSON.stringify(prev) ? prev : next;
+    });
+    if (added.length && many) setCodeDrawer(true);
+  }, [restored, order, appliedCodeNames]);
+
+  // Put a code on a product, or take it off.
+  const toggleCode = (code, index) => setCodeSkip((prev) => {
+    const off = prev[code] || [];
+    return { ...prev, [code]: off.includes(index) ? off.filter((i) => i !== index) : [...off, index] };
+  });
+  // A code on no product, or a flat code below its minimum: the window stays open.
+  const codesBlock = codesProblem(order?.items, appliedCodeNames.map((code) => ({ code })),
+    tidySkip(codeSkip, order?.items, appliedCodeNames), appliedCodes.flat, codeSplit.flatBase);
+
   // SESSION STORAGE SAVE
   useEffect(() => {
     if (!restored) return; // never write the empty form over what was entered before
@@ -652,6 +703,7 @@ export default function OrderDetails() {
       appliedCode2,
       flatDiscountAmount,
       flatDiscountCode,
+      codeSkip,
       shippingWaived,
       shippingWaiverReason,
       advanceWaiverCode,
@@ -694,6 +746,7 @@ export default function OrderDetails() {
     appliedCode2,
     flatDiscountAmount,
     flatDiscountCode,
+    codeSkip,
     shippingWaived,
     shippingWaiverReason,
     advanceWaiverCode,
@@ -786,6 +839,8 @@ export default function OrderDetails() {
       // would read as ₹0 received until its first collection.
       total_paid: sanitizedAdvance,
       remaining_payment: pricing.remaining,
+      // Each product carries what its codes took off (code_discount, codes).
+      items: withCodeLines(order.items, codeSplit),
       discount_percent: pricing.discountPercent,
       discount_amount: pricing.discountAmount,
       grand_total_after_discount: pricing.netAfterStoreCredit,
@@ -842,6 +897,8 @@ export default function OrderDetails() {
 
   // CONTINUE TO NEXT SCREEN
   const confirmOrder = () => {
+    // Every code must be on its products first.
+    if (codesBlock) { setCodeDrawer(true); return; }
     // Validate delivery address when Home Delivery is selected
     if (homeDelivery) {
       if (!deliveryAddress.trim() || !deliveryCity.trim() || !deliveryState.trim() || !deliveryCountry.trim()) {
@@ -889,14 +946,23 @@ export default function OrderDetails() {
     proceedWithOrder();
   };
 
-  // Entry point — opens the styled input modal. The submit handler on the
-  // modal calls applyCollectorCode() with the raw value.
-  const handleDiscount = () => {
-    setCodeInputValue("");
-    setCodeInputModal({ show: true });
+  // "+ Add code" opens the Codes window: type codes and choose their products there.
+  const handleDiscount = () => setCodeDrawer(true);
+  // A code typed in the Codes window. true = applied (the box is cleared).
+  const applyFromPanel = async (raw) => {
+    codeFailedRef.current = false;
+    await applyCollectorCode(raw, { fromPanel: true });
+    return !codeFailedRef.current;
   };
 
-  const applyCollectorCode = async (rawInput) => {
+  // From the Codes window: success needs no pop-up (the code shows up there),
+  // and a warning keeps the typed code in the box (codeFailedRef).
+  const applyCollectorCode = async (rawInput, { fromPanel = false } = {}) => {
+    const showPopup = (p) => {
+      if (p.type === "warning" || p.type === "error") codeFailedRef.current = true;
+      if (fromPanel && p.type === "success") return;
+      showPopupBase(p);
+    };
     if (rawInput == null) return;
     const code = rawInput.trim().toUpperCase();
     if (!code) {
@@ -1356,11 +1422,18 @@ export default function OrderDetails() {
   };
   const minAdvanceRounded = Math.min(maxAdvance, Math.ceil(pricing.minAdvanceAmount));
   const toPay = (storeCreditApplied || exchangeCtx) ? pricing.netAfterStoreCredit : pricing.netPayable;
+  // Which products a code is on: the chip says it, and opens the side panel.
+  const manyProducts = codeLines(order.items).length > 1;
+  const reachOf = (code) => {
+    if (!manyProducts) return null;
+    const { on, of } = codeReach(order.items, codeSkip, code);
+    return { code, text: on === of ? "all products" : on === 0 ? "choose products" : `${on} of ${of} products` };
+  };
   const chips = [
-    discountApplied && { key: "c1", text: `${appliedCode} · ${discountPercent}% off`, remove: removeRegularDiscount },
-    discountApplied2 && { key: "c2", text: `${appliedCode2} · ${discountPercent2}% off`, remove: removeRegularDiscount2 },
-    birthdayApplied && { key: "bd", text: `SBBIRTHDAY · ${birthdayDiscount}% off`, remove: removeBirthdayDiscount },
-    flatDiscountAmount > 0 && { key: "flat", text: `${flatDiscountCode} · ₹${formatIndianNumber(flatDiscountAmount)} off`, remove: removeFlatDiscount },
+    discountApplied && { key: "c1", code: appliedCode, text: `${appliedCode} · ${discountPercent}% off`, remove: removeRegularDiscount, reach: reachOf(appliedCode) },
+    discountApplied2 && { key: "c2", code: appliedCode2, text: `${appliedCode2} · ${discountPercent2}% off`, remove: removeRegularDiscount2, reach: reachOf(appliedCode2) },
+    birthdayApplied && { key: "bd", code: "SBBIRTHDAY", text: `SBBIRTHDAY · ${birthdayDiscount}% off`, remove: removeBirthdayDiscount, reach: reachOf("SBBIRTHDAY") },
+    flatDiscountAmount > 0 && { key: "flat", code: flatDiscountCode, text: `${flatDiscountCode} · ₹${formatIndianNumber(flatDiscountAmount)} off`, remove: removeFlatDiscount, reach: reachOf(flatDiscountCode) },
     advanceWaiverCode && { key: "adv", text: "Zero advance code", remove: removeAdvanceWaiver },
     pricing.shippingWaived && { key: "ship", text: `${SHIPPING_WAIVER_CODE} · shipping waived`, remove: removeShippingWaiver },
     storeCreditApplied && pricing.storeCreditUsed > 0 && { key: "sc", text: `Store credit · ₹${formatIndianNumber(pricing.storeCreditUsed)}`, remove: removeStoreCredit },
@@ -1370,6 +1443,7 @@ export default function OrderDetails() {
     homeDelivery && !postcodeOk(deliveryCountry, deliveryPincode) && (deliveryCountry === "India" ? "6-digit pincode" : "postcode"),
     !billingSame && ([billingAddress, billingCity, billingState].some((v) => !v.trim()) || !postcodeOk(billingCountry || "India", billingPincode)) && "billing address",
     isAdvanceBelowMinimum && `advance of at least ₹${formatIndianNumber(pricing.minAdvanceAmount)}`,
+    codesBlock && "products for the codes",
   ].filter(Boolean);
   const textInput = (value, onChange, extra = {}) => (
     <input type="text" className="of-input" value={value} onChange={(e) => onChange(e.target.value)} {...extra} />
@@ -1500,7 +1574,9 @@ export default function OrderDetails() {
               <div className="of-extras">
                 {chips.map((c) => (
                   <span className="of-chip" key={c.key} title={c.key === "ship" ? `Reason: ${shippingWaiverReason}` : undefined}>
-                    {c.text}<button type="button" aria-label={`Remove ${c.text}`} onClick={c.remove}>×</button>
+                    {c.text}
+                    {c.reach && <button type="button" className="of-chip-reach" aria-label={`Products for ${c.reach.code}: ${c.reach.text}`} onClick={() => setCodeDrawer(true)}>{c.reach.text}</button>}
+                    <button type="button" aria-label={`Remove ${c.text}`} onClick={c.remove}>×</button>
                   </span>
                 ))}
                 {[discountApplied, discountApplied2, birthdayApplied].filter(Boolean).length >= 2 && <b>{totalDiscount}% off in all</b>}
@@ -1645,51 +1721,30 @@ export default function OrderDetails() {
         />
       </Popup>
 
-      {/* Collector code input modal — replaces the native browser prompt. */}
-      <Popup
-        isOpen={codeInputModal.show}
-        onClose={() => setCodeInputModal({ show: false })}
-        title="Enter Collector Code"
-        message=""
-        type="info"
-        showCancel={true}
-        confirmText="Apply"
-        cancelText="Cancel"
-        onConfirm={() => {
-          const value = codeInputValue;
-          setCodeInputModal({ show: false });
-          // Defer the validation popup so the input modal fully closes first
-          // (avoids two popups stacking).
-          setTimeout(() => applyCollectorCode(value), 0);
-        }}
-        onCancel={() => setCodeInputModal({ show: false })}
+      <CodeProducts
+        open={codeDrawer}
+        codes={chips.filter((c) => ["c1", "c2", "bd", "flat"].includes(c.key)).map((c) => ({ code: c.code, label: c.text }))}
+        items={order.items}
+        skip={tidySkip(codeSkip, order.items, appliedCodeNames)}
+        onToggle={toggleCode}
+        onAll={(code, on) => setCodeSkip((prev) => ({ ...prev, [code]: on ? [] : noLines(order.items) }))}
+        onRemove={(code) => chips.find((c) => c.code === code)?.remove()}
+        onApply={applyFromPanel}
+        onClose={() => { if (!codesBlock) setCodeDrawer(false); }}
+        lineOff={codeSplit.lines.map((l) => l.discount)}
+        notes={[codesUsed >= 2 ? "This order has 2 codes, the most allowed. Remove one to add another." : ""]}
+        problem={codesBlock}
       >
-        <input
-          type="text"
-          autoFocus
-          value={codeInputValue}
-          onChange={(e) => setCodeInputValue(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") {
-              const value = codeInputValue;
-              setCodeInputModal({ show: false });
-              setTimeout(() => applyCollectorCode(value), 0);
-            }
-          }}
-          placeholder="e.g. SBBIRTHDAY, SHOPMORE28K, SBFREESHIP"
-          style={{
-            width: "100%",
-            padding: "10px 14px",
-            border: "1px solid #d5b85a",
-            borderRadius: "8px",
-            fontSize: "14px",
-            textTransform: "uppercase",
-            letterSpacing: "0.5px",
-            outline: "none",
-            marginTop: "4px",
-          }}
-        />
-      </Popup>
+        {suggestions.length > 0 && (
+          <div className="of-offers">
+            {suggestions.map((o) => (
+              <button key={o.code} type="button" onClick={() => applyFromPanel(o.code)}>
+                <span><b>{o.text}</b><small>{o.code}, {o.why}</small></span><i>Apply</i>
+              </button>
+            ))}
+          </div>
+        )}
+      </CodeProducts>
 
       {/* Split Payment Modal */}
       <SplitPaymentModal

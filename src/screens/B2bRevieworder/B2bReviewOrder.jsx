@@ -9,7 +9,8 @@ import { checkB2bRole } from "../../utils/b2bRoleGuard";
 import { NOTIFICATION_TYPES, sendNotification } from "../../utils/notificationService";
 import { isB2bStockOrder, clearB2bStockOrder, B2B_STOCK_DELIVERY, isB2bGifting, B2B_GIFTING_FLAG, PARTNER_GIFTING_TYPE, partnerGiftingNote } from "../../utils/b2bStockOrder";
 import { isValidStockHeadDesignation } from "../../utils/stockProductionHead";
-import { b2bPricing } from "../../utils/b2bPricing";
+import { withCodeLines, skipFromLines, codeReach, codeLines } from "../../utils/codeScope";
+import CodeProducts, { codesProblem, noLines } from "../OrderForm/CodeProducts";
 import { logB2bApproval } from "../../utils/b2bApprovalLog";
 import { CREDIT_COLUMNS, paidOn, creditCounted, updatePartnerCredit } from "../../utils/partnerCredit";
 import { cleanMerchandiserName } from "../../utils/merchandiserName";
@@ -18,7 +19,7 @@ import { planPieceSync, planToRpcArgs } from "../../utils/orderPieceEdit";
 import { canEditB2b } from "../B2b/b2bModel";
 import { Section, Field, Fact } from "../OrderForm/OrderFormUi";
 import { PreviewItems } from "../OrderForm/OrderPreview";
-import { ActionsTotal, B2bTop, B2bTotals, ForWhom, useLeaveB2b } from "../B2b/B2bFormBits";
+import { ActionsTotal, B2bTop, B2bTotals, ForWhom, useLeaveB2b, b2bMoney } from "../B2b/B2bFormBits";
 import useOrderStep from "../../hooks/useOrderStep";
 
 const VENDOR_SESSION_KEY = "b2bVendorData";
@@ -161,9 +162,19 @@ export default function B2bReviewOrder() {
     const deliveryAddress = detailsData?.deliveryAddress || "";
     const orderNotes = detailsData?.orderNotes || "";
 
+    // Which products the collector code is on (utils/codeScope.js). Staff
+    // choose them here: a new order starts on no product (owner, 17 Dec 2026);
+    // an edited order keeps the choice saved on its lines.
+    const codeCanPick = collectorDiscount > 0 && !!collectorCode && !isStockOrder && !isGifting && codeLines(items).length > 1;
+    const [codeSkip, setCodeSkip] = useState(null);
+    const [codeDrawer, setCodeDrawer] = useState(false);
+    const skip = codeSkip || skipFromLines(items, [collectorCode]) || (codeCanPick ? { [collectorCode]: noLines(items) } : {});
+    const reach = codeReach(items, skip, collectorCode);
+    const codesBlock = codeCanPick ? codesProblem(items, [{ code: collectorCode }], skip, null, 0) : "";
+
     // Collector code applies to the POST-markdown price, not MRP. See b2bPricing.js.
-    const { markdownAmount, collectorDiscountAmount, finalTotal } =
-        b2bPricing(grandTotal, discountPercent, collectorDiscount);
+    const { markdownAmount, collectorDiscountAmount, finalTotal, split: codeSplit } =
+        b2bMoney(grandTotal, vendorData, items, skip);
 
     const alreadyCounted = savedOrder?.vendor_id === vendor?.id ? creditCounted(savedOrder) : 0;
     const projectedCredit = (vendor?.current_credit_used || 0) - alreadyCounted + (orderType === "Buyout" ? Math.max(0, finalTotal - paidOn(savedOrder)) : 0);
@@ -175,6 +186,7 @@ export default function B2bReviewOrder() {
     // Submit Order (INSERT for new, UPDATE for edit)
     const handleSubmit = async () => {
         if (isSubmitting) return;
+        if (codesBlock) { setCodeDrawer(true); return; }
 
         if (pieceSync?.blocked.length) {
             showPopup({
@@ -248,7 +260,8 @@ export default function B2bReviewOrder() {
                 grand_total_after_discount: isStockOrder ? 0 : Math.round(finalTotal),
                 delivery_date: earliestDeliveryDate,
                 delivery_address: deliveryAddress,
-                items: items,
+                // Each line carries what the collector code took off it (code_discount, codes).
+                items: isStockOrder || isGifting ? items : withCodeLines(items, codeSplit),
                 comments: [
                     isGifting ? partnerGiftingNote(vendorData?.finalPurpose, vendorData?.pocName) : "",
                     remarks, orderNotes,
@@ -543,6 +556,13 @@ export default function B2bReviewOrder() {
     return (
         <div className="of of-b2b">
             {PopupComponent}
+            {codeCanPick && (
+                <CodeProducts open={codeDrawer} codes={[{ code: collectorCode, label: `${collectorCode} · ${collectorDiscount}% off, after the markdown` }]}
+                    items={items} skip={skip} problem={codesBlock} lineOff={(codeSplit?.lines || []).map((l) => l.discount)}
+                    onToggle={(code, index) => { const off = skip[code] || []; setCodeSkip({ ...skip, [code]: off.includes(index) ? off.filter((i) => i !== index) : [...off, index] }); }}
+                    onAll={(code, on) => setCodeSkip({ ...skip, [code]: on ? [] : noLines(items) })}
+                    onClose={() => { if (!codesBlock) setCodeDrawer(false); }} />
+            )}
             {isSubmitting && (
                 <div className="of-veil is-centre"><div className="of-busy" role="status"><LogoLoader /><p>Saving the order</p></div></div>
             )}
@@ -584,7 +604,12 @@ export default function B2bReviewOrder() {
                                     <Fact label="PO number">{poNumber}</Fact>
                                     <Fact label="Order type">{orderType}</Fact>
                                     <Fact label="Markdown">{`${discountPercent}%`}</Fact>
-                                    <Fact label="Collector code">{collectorDiscount > 0 ? `${collectorCode} (${collectorDiscount}%)` : null}</Fact>
+                                    <Fact label="Collector code">{collectorDiscount > 0 ? (
+                                        <>
+                                            {`${collectorCode} (${collectorDiscount}%)`}
+                                            {codeCanPick && <> · <button type="button" className="of-link" onClick={() => setCodeDrawer(true)}>{reach.on === reach.of ? "on all products" : reach.on === 0 ? "choose products" : `on ${reach.on} of ${reach.of} products`}</button></>}
+                                        </>
+                                    ) : null}</Fact>
                                 </>
                             )}
                             {isGifting && (
@@ -622,7 +647,7 @@ export default function B2bReviewOrder() {
                 <aside className="of-side">
                     <section className="of-card of-summary">
                         <div className="of-card-head"><div><h2>Order summary</h2></div></div>
-                        <B2bTotals amounts={{ subtotal, taxes, grandTotal, pieces: totalQuantity }} vendorData={vendorData} stock={isStockOrder} gifting={isGifting} />
+                        <B2bTotals amounts={{ subtotal, taxes, grandTotal, pieces: totalQuantity }} vendorData={vendorData} stock={isStockOrder} gifting={isGifting} items={items} skip={skip} />
                         {exceedsCredit && (
                             <div className="of-note" role="status"><span><b>Over the credit limit.</b> This order takes the partner past the limit{approvesItself ? "." : " and will need approval."}</span></div>
                         )}
@@ -633,7 +658,7 @@ export default function B2bReviewOrder() {
                         </p>
                     </section>
                     <div className="of-actions">
-                        <ActionsTotal grandTotal={grandTotal} vendorData={vendorData} stock={isStockOrder} gifting={isGifting} pieces={totalQuantity} />
+                        <ActionsTotal grandTotal={grandTotal} vendorData={vendorData} stock={isStockOrder} gifting={isGifting} pieces={totalQuantity} items={items} skip={skip} />
                         <button type="button" className="of-btn is-primary" onClick={handleSubmit} disabled={isSubmitting}>{submitText}</button>
                     </div>
                 </aside>

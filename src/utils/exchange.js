@@ -108,9 +108,13 @@ export function exchangeEligibility(order, now = Date.now()) {
   };
 }
 
-/** What one line is worth before discounts (price x quantity + extras). Same as exchange_item_gross. */
+/**
+ * A line's weight when the paid amount is shared out: price x quantity + extras,
+ * less its own collector-code discount when the order has codes on chosen
+ * products (code_discount, utils/codeScope.js). Same as exchange_item_gross (r52_01).
+ */
 export const itemGross = (item) =>
-  (Number(item?.price) || 0) * Math.max(Number(item?.quantity) || 1, 1) + extrasTotalOf(item);
+  Math.max(0, (Number(item?.price) || 0) * Math.max(Number(item?.quantity) || 1, 1) + extrasTotalOf(item) - (Number(item?.code_discount) || 0));
 
 /**
  * The value given back for these items: their share of what the client paid
