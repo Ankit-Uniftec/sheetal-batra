@@ -2,6 +2,7 @@ import React, { useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import formatIndianNumber from "../../utils/formatIndianNumber";
 import { b2bPricing } from "../../utils/b2bPricing";
+import { b2bCodeSplit, skipFromLines } from "../../utils/codeScope";
 import { checkB2bRole } from "../../utils/b2bRoleGuard";
 import { clearB2bOrderFlow, B2B_STOCK_DELIVERY } from "../../utils/b2bStockOrder";
 import { FlowTop } from "../OrderForm/OrderFormUi";
@@ -38,17 +39,33 @@ export function ForWhom({ vendorData, stock }) {
   );
 }
 
+/**
+ * Markdown, then the collector code. With the order's lines, the code comes off
+ * only the products it is ticked for (utils/codeScope.js; an edited order keeps
+ * its ticks from the saved lines). Without them, the whole order as before.
+ */
+export function b2bMoney(grandTotal, vendorData, items, skip) {
+  const md = Number(vendorData?.discountPercent) || 0;
+  const col = Number(vendorData?.collectorDiscount) || 0;
+  if (!Array.isArray(items) || !items.length) return b2bPricing(grandTotal, md, col);
+  const code = vendorData?.collectorCode || "";
+  const s = b2bCodeSplit(items, md, { code, pct: col }, skip || skipFromLines(items, [code]) || {});
+  // The order's own total stays the base (as b2bPricing); only the code's share moves.
+  const { markdownAmount } = b2bPricing(grandTotal, md, 0);
+  return { markdownAmount, collectorDiscountAmount: s.collectorAmount, finalTotal: (Number(grandTotal) || 0) - markdownAmount - s.collectorAmount, split: s };
+}
+
 const Line = ({ label, children, total }) => <div className={total ? "is-total" : undefined}><dt>{label}</dt><dd>{children}</dd></div>;
 
 /**
  * The money of the order. `amounts`: { subtotal, taxes, grandTotal, pieces }.
  * A stock order has no prices; a gift shows its value and a total of ₹0.
  */
-export function B2bTotals({ amounts, vendorData, stock, gifting }) {
+export function B2bTotals({ amounts, vendorData, stock, gifting, items, skip }) {
   const { subtotal = 0, taxes = 0, grandTotal = 0, pieces = 0 } = amounts;
   const md = Number(vendorData?.discountPercent) || 0;
   const col = Number(vendorData?.collectorDiscount) || 0;
-  const { markdownAmount, collectorDiscountAmount, finalTotal } = b2bPricing(grandTotal, md, col);
+  const { markdownAmount, collectorDiscountAmount, finalTotal } = b2bMoney(grandTotal, vendorData, items, skip);
   return (
     <dl className="of-totals">
       <Line label="Pieces">{formatIndianNumber(pieces)}</Line>
@@ -72,8 +89,8 @@ export function B2bTotals({ amounts, vendorData, stock, gifting }) {
 }
 
 /** The amount next to the buttons on a tablet or phone, where the totals are further up. */
-export function ActionsTotal({ grandTotal, vendorData, stock, gifting, pieces }) {
-  const pays = b2bPricing(grandTotal, vendorData?.discountPercent, vendorData?.collectorDiscount).finalTotal;
+export function ActionsTotal({ grandTotal, vendorData, stock, gifting, pieces, items, skip }) {
+  const pays = b2bMoney(grandTotal, vendorData, items, skip).finalTotal;
   return (
     <p className="of-actions-total">
       <small>{stock ? "Pieces" : gifting ? "Gift, no charge" : "Order total"}</small>

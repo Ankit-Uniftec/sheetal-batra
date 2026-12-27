@@ -222,14 +222,14 @@ export default function B2bOrderDetails() {
                 <aside className="of-side">
                     <section className="of-card of-summary">
                         <div className="of-card-head"><div><h2>Order summary</h2></div></div>
-                        <B2bTotals amounts={{ subtotal, taxes, grandTotal, pieces: totalQuantity }} vendorData={vendorData} stock={isStockOrder} gifting={isGifting} />
+                        <B2bTotals amounts={{ subtotal, taxes, grandTotal, pieces: totalQuantity }} vendorData={vendorData} stock={isStockOrder} gifting={isGifting} items={items} />
                         {!isStockOrder && !isGifting && orderType === "Buyout" && <p className="of-balance">Partner's available credit: <b>{rupees(availableCredit)}</b></p>}
                         {exceedsCredit && (
                             <div className="of-note" role="status"><span><b>Over the credit limit.</b> This order takes the partner past the limit.</span></div>
                         )}
                     </section>
                     <div className="of-actions">
-                        <ActionsTotal grandTotal={grandTotal} vendorData={vendorData} stock={isStockOrder} gifting={isGifting} pieces={totalQuantity} />
+                        <ActionsTotal grandTotal={grandTotal} vendorData={vendorData} stock={isStockOrder} gifting={isGifting} pieces={totalQuantity} items={items} />
                         <button type="button" className="of-btn is-primary" onClick={handleContinue}>Review Order</button>
                     </div>
                 </aside>

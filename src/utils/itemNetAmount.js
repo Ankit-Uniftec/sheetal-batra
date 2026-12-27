@@ -61,18 +61,40 @@ const orderProductOnlyGross = (order) =>
  * included, and customisations are already inside `price`. So each line is worth
  * its share of what the partner pays.
  */
+/**
+ * A line's own collector-code discount, when the order saved one per line
+ * (codes on chosen products, utils/codeScope.js). null on older orders.
+ */
+const ownCodeDiscount = (order, item) =>
+    (order?.items || []).some((it) => it && it.code_discount != null) ? Math.max(0, Number(item?.code_discount) || 0) : null;
+
+// B2B: a line's weight is what is left of it after the markdown and its own code.
+// Older orders (no per-line code) share out by the line's full value, as before.
+const b2bWeight = (order, item) => {
+    const own = ownCodeDiscount(order, item);
+    const gross = lineTotalOf(item);
+    if (own == null) return gross;
+    return Math.max(0, gross * (1 - (Number(order?.markdown_percent) || 0) / 100) - own);
+};
+
 const b2bItemAmounts = (order, item) => {
     const gross = lineTotalOf(item);
-    const all = (order.items || []).reduce((s, it) => s + lineTotalOf(it), 0);
+    const all = (order.items || []).reduce((s, it) => s + b2bWeight(order, it), 0);
     const net = order.net_total ?? order.grand_total_after_discount ?? order.grand_total;
     if (net == null) return { gross, discount: 0, final: gross };
-    const final = all > 0 ? (gross / all) * Math.max(0, Number(net) || 0) : 0;
+    const final = all > 0 ? (b2bWeight(order, item) / all) * Math.max(0, Number(net) || 0) : 0;
     return { gross, discount: Math.max(0, gross - final), final };
 };
 
 export const itemAmounts = (order, item) => {
     if (order?.is_b2b === true) return b2bItemAmounts(order, item);
     const gross = grossOf(item);
+    // Codes on chosen products: the line says exactly what came off it.
+    const own = ownCodeDiscount(order, item);
+    if (own != null) {
+        const discount = Math.min(productOnlyOf(item), own);
+        return { gross, discount, final: Math.max(0, gross - discount) };
+    }
     const basis = orderProductOnlyGross(order);
     const orderDiscount = Number(order?.discount_amount || 0);
     const ratio = basis > 0 ? productOnlyOf(item) / basis : 0;

@@ -244,6 +244,11 @@ const ProductItem = ({ item, order, showPricing = true }) => {
   const hasExtras = item?.extras && item.extras.length > 0;
   const hasDupatta = item?.includes_dupatta === true;
   const hasAdditionals = item?.additionals && item.additionals.filter(a => a.name && a.name.trim() !== "").length > 0;
+  // Collector codes on chosen products only (utils/codeScope.js): say which code
+  // came off this product. Orders with the codes on every product are unchanged.
+  const lines = (order?.items || []).filter((x) => x && !x.is_charge);
+  const codesVary = lines.some((x) => Array.isArray(x.codes)) && new Set(lines.map((x) => (x.codes || []).join(" + "))).size > 1;
+  const codeOff = Number(item?.code_discount) || 0;
 
   return (
     <View style={styles.productRow}>
@@ -253,7 +258,12 @@ const ProductItem = ({ item, order, showPricing = true }) => {
       <View style={styles.productDetails}>
         {/* Product Name and Delivery Date Row */}
         <View style={styles.rowSpaceBetween}>
-          <Text style={styles.productName}>{safeString(item?.product_name)}</Text>
+          <View>
+            <Text style={styles.productName}>{safeString(item?.product_name)}</Text>
+            {showPricing && codesVary && codeOff > 0 && (
+              <Text style={[styles.label, pdfStyles.inrText]}>Code {(item.codes || []).join(" + ")}: - {formatINR(codeOff)}</Text>
+            )}
+          </View>
           {order.delivery_date && (
             <View style={{ alignItems: "flex-end" }}>
               <Text style={styles.label}>Delivery Date:</Text>

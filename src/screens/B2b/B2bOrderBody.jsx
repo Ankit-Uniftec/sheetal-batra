@@ -18,6 +18,7 @@ import { colourHex, colourName, dueNote, fmtDate, orderAmount, plural } from "..
 import { StatePill, dateFor } from "./B2bBits";
 import { EDIT_HOURS, approvalOf, awaitsApproval, canEditB2b, editHoursLeft, hasPrice, isRejected, typeOf } from "./b2bModel";
 import { openB2bEdit } from "./b2bEdit";
+import { codeReach, skipFromLines } from "../../utils/codeScope";
 
 // ============================================================
 // One B2B order, the same in the dashboard's side panel and on its own page:
@@ -58,6 +59,14 @@ export function useB2bOrder(id, enabled = true) {
 }
 
 const Colour = ({ c }) => (colourName(c) ? <span className="sa-swatch"><i style={{ background: colourHex(c) || "#e8dfc8" }} />{colourName(c)}</span> : null);
+/** ", on 1 of 2 products" when the collector code was not on every product (utils/codeScope.js). */
+const codeNote = (o) => {
+  const skip = skipFromLines(o.items, [o.discount_code]);
+  if (!skip || !o.discount_code) return "";
+  const { on, of } = codeReach(o.items, skip, o.discount_code);
+  return on < of ? `, on ${on} of ${of} products` : "";
+};
+
 const Row = ({ label, children, due }) => <div className={due ? "is-due" : undefined}><span>{label}</span><b>{children}</b></div>;
 const Item = ({ label, wide, children }) => (children ? <div className={`pm-od-item${wide ? " is-wide" : ""}`}><span>{label}</span><b>{children}</b></div> : null);
 
@@ -168,7 +177,7 @@ export default function B2bOrderBody({ order: o, partner, contacts, role, showPo
                 <Row label="GST">{inr(o.taxes)}</Row>
                 {(o.markdown_percent > 0 || o.discount_percent > 0) && <Row label="Total before discounts">{inr(o.grand_total)}</Row>}
                 {o.markdown_percent > 0 && <Row label={`Markdown (${o.markdown_percent}%)`}>− {inr(o.markdown_amount)}</Row>}
-                {o.discount_percent > 0 && <Row label={`Collector code${o.discount_code ? ` ${o.discount_code}` : ""} (${o.discount_percent}%)`}>− {inr(o.discount_amount)}</Row>}
+                {o.discount_percent > 0 && <Row label={`Collector code${o.discount_code ? ` ${o.discount_code}` : ""} (${o.discount_percent}%)${codeNote(o)}`}>− {inr(o.discount_amount)}</Row>}
                 <Row label="Order value">{inr(orderAmount(o))}</Row>
                 {(pay.received > 0 || owes) && <Row label="Received">{inr(pay.received)}</Row>}
                 {pay.returned > 0 && <Row label="Returned">− {inr(pay.returned)}</Row>}
