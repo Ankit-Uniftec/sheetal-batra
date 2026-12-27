@@ -9,7 +9,7 @@ import { checkB2bRole } from "../../utils/b2bRoleGuard";
 import { NOTIFICATION_TYPES, sendNotification } from "../../utils/notificationService";
 import { isB2bStockOrder, clearB2bStockOrder, B2B_STOCK_DELIVERY, isB2bGifting, B2B_GIFTING_FLAG, PARTNER_GIFTING_TYPE, partnerGiftingNote } from "../../utils/b2bStockOrder";
 import { isValidStockHeadDesignation } from "../../utils/stockProductionHead";
-import { withCodeLines, skipFromLines, codeReach, codeLines } from "../../utils/codeScope";
+import { withCodeLines, b2bStartSkip, codeReach, codeLines } from "../../utils/codeScope";
 import CodeProducts, { codesProblem, noLines, shareNote } from "../OrderForm/CodeProducts";
 import { logB2bApproval } from "../../utils/b2bApprovalLog";
 import { CREDIT_COLUMNS, paidOn, creditCounted, updatePartnerCredit } from "../../utils/partnerCredit";
@@ -134,7 +134,7 @@ export default function B2bReviewOrder() {
         (async () => {
             try {
                 const { data: existing, error } = await supabase
-                    .from("orders").select(`id, order_no, items, ${CREDIT_COLUMNS}`).eq("id", editingOrderId).single();
+                    .from("orders").select(`id, order_no, items, discount_code, ${CREDIT_COLUMNS}`).eq("id", editingOrderId).single();
                 if (error) throw error;
                 if (!cancelled) setSavedOrder(existing);
                 const { components, packedIds } = await fetchLinePieces(editingOrderId);
@@ -164,11 +164,12 @@ export default function B2bReviewOrder() {
 
     // Which products the collector code is on (utils/codeScope.js). Staff
     // choose them here: a new order starts on no product (owner, 17 Dec 2026);
-    // an edited order keeps the choice saved on its lines.
+    // an edited order keeps the choice saved on its lines,
+    // or every product when it was placed before codes were per product.
     const codeCanPick = collectorDiscount > 0 && !!collectorCode && !isStockOrder && !isGifting && codeLines(items).length > 1;
     const [codeSkip, setCodeSkip] = useState(null);
     const [codeDrawer, setCodeDrawer] = useState(false);
-    const skip = codeSkip || skipFromLines(items, [collectorCode]) || (codeCanPick ? { [collectorCode]: noLines(items) } : {});
+    const skip = codeSkip || (codeCanPick ? b2bStartSkip(items, collectorCode, savedOrder?.discount_code) : {});
     const reach = codeReach(items, skip, collectorCode);
     const codesBlock = codeCanPick ? codesProblem(items, [{ code: collectorCode }], skip, null, 0) : "";
 

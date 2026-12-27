@@ -164,6 +164,18 @@ export function skipFromLines(items, codes) {
   return skip;
 }
 
+/**
+ * B2B review page: where the collector code starts. The choice saved on the
+ * lines; else, for a saved order that already had this code (placed before codes
+ * were per product), every product, as it was placed; else no product, so staff choose.
+ */
+export function b2bStartSkip(items, code, savedCode) {
+  const saved = skipFromLines(items, [code]);
+  if (saved) return saved;
+  if (savedCode && String(savedCode).toUpperCase() === String(code).toUpperCase()) return {};
+  return { [code]: codeLines(items).map(({ index }) => index) };
+}
+
 /** Drop unticked lines that are no longer on the order, and codes no longer applied. */
 export function tidySkip(skip, items, codes) {
   const n = (items || []).length;

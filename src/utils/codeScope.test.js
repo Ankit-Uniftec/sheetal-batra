@@ -1,4 +1,4 @@
-import { retailCodeSplit, b2bCodeSplit, withCodeLines, skipFromLines, tidySkip, codeReach } from "./codeScope";
+import { retailCodeSplit, b2bCodeSplit, withCodeLines, skipFromLines, b2bStartSkip, tidySkip, codeReach } from "./codeScope";
 import { b2bPricing } from "./b2bPricing";
 
 const lehenga = { product_name: "Lehenga", price: 50000, quantity: 1, extras: [{ name: "Belt", price: 2000 }] };
@@ -118,4 +118,12 @@ test("what each code takes off a line adds up to the line's discount", () => {
   const s = retailCodeSplit([lehenga, kurta], { percents: [{ code: "SB10", pct: 10 }, { code: "SB5", pct: 5 }], flat: { code: "SBFIRST", amount: 1000, minSpend: 0 } });
   s.lines.forEach((l) => expect(Object.values(l.byCode).reduce((a, v) => a + v, 0)).toBeCloseTo(l.discount, 2));
   expect(Object.keys(s.lines[0].byCode)).toEqual(["SB10", "SB5", "SBFIRST"]);
+});
+
+test("b2b: where the code starts on the review page", () => {
+  expect(b2bStartSkip([lehenga, kurta], "COL5")).toEqual({ COL5: [0, 1] });            // new order: staff choose
+  expect(b2bStartSkip([lehenga, kurta], "COL5", "col5")).toEqual({});                  // older order with this code: all, as placed
+  expect(b2bStartSkip([lehenga, kurta], "NEW10", "COL5")).toEqual({ NEW10: [0, 1] });  // the code was changed: staff choose
+  const saved = withCodeLines([lehenga, kurta], b2bCodeSplit([lehenga, kurta], 35, { code: "COL5", pct: 5 }, { COL5: [0] }));
+  expect(b2bStartSkip(saved, "COL5", "COL5")).toEqual({ COL5: [0] });                  // saved choice kept
 });
