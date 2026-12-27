@@ -61,23 +61,33 @@ export default function B2bFrame({ title, onBack, action, loading, problem, onRe
   );
 }
 
-/** Side panels on top of a page: a short list of orders, and one order. */
-export function useB2bPanels({ partners, role, showPopup }) {
+/**
+ * Side panels on top of a page: a short list of orders, one order, and what a
+ * dashboard adds of its own (`renderPanel(panel, { close, back })`, opened with openPanel).
+ * @param {object}   [byId]      the orders as they are now, so an open list never shows an old state
+ * @param {Function} [orderTools] what the dashboard adds to an order (see B2bOrderBody)
+ * @param {number}   [version]   a new number reads the open order again
+ */
+export function useB2bPanels({ partners, role, showPopup, byId, orderTools, version, renderPanel }) {
   const [stack, setStack] = useState([]);
   const close = useCallback(() => setStack([]), []);
   const openOrder = useCallback((o) => setStack((s) => [...s, { id: o.id, seed: o }]), []);
   const openOrders = useCallback((list) => setStack((s) => [...s, { list }]), []);
+  const openPanel = useCallback((extra) => setStack((s) => [...s, { extra }]), []);
+  const stepBack = useCallback(() => setStack((s) => s.slice(0, -1)), []);
   const top = stack[stack.length - 1];
-  const back = stack.length > 1 ? () => setStack((s) => s.slice(0, -1)) : undefined;
+  const back = stack.length > 1 ? stepBack : undefined;
   let panel = null;
-  if (top?.list) {
+  if (top?.extra) {
+    panel = renderPanel(top.extra, { close, back, done: stepBack });
+  } else if (top?.list) {
     panel = (
       <Drawer wide title={top.list.title} sub={top.list.sub} onClose={close} onBack={back}>
-        <B2bShortList orders={top.list.orders} partners={partners} title={top.list.title} onOpen={openOrder} />
+        <B2bShortList orders={byId ? top.list.orders.map((o) => byId[o.id] || o) : top.list.orders} partners={partners} title={top.list.title} onOpen={openOrder} />
       </Drawer>
     );
   } else if (top) {
-    panel = <B2bOrderDrawer key={top.id} id={top.id} seed={top.seed} role={role} showPopup={showPopup} onClose={close} onBack={back} />;
+    panel = <B2bOrderDrawer key={top.id} id={top.id} seed={top.seed} role={role} showPopup={showPopup} tools={orderTools} version={version} onClose={close} onBack={back} />;
   }
-  return { openOrder, openOrders, close, panel };
+  return { openOrder, openOrders, openPanel, stepBack, close, panel };
 }

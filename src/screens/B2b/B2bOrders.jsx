@@ -4,9 +4,9 @@ import { uniqueMerchandiserNames, isSameMerchandiser } from "../../utils/merchan
 import { Chips, FilterGroup, Pager, Seg, Select, Table } from "../CeoDashboard/CeoUi";
 import { FilterDrawer, ListTools, PeriodFacet, usePagePeriod } from "../CeoDashboard/dashKit";
 import { inr } from "../SaDashboard/SaCommon";
-import { isClosed, plural } from "../SaDashboard/saModel";
+import { plural } from "../SaDashboard/saModel";
 import { b2bColumns, exportB2bOrders } from "./B2bBits";
-import { approvalOf, awaitsApproval, b2bState, isB2bConsignment, isB2bSale, isRejected, matchesSearch, sumOf, typeOf } from "./b2bModel";
+import { awaitsApproval, b2bState, isB2bConsignment, isB2bSale, isRejected, matchesSearch, sumOf, typeOf } from "./b2bModel";
 
 // ============================================================
 // The B2B order list: status tabs, search, filters in a side panel, export and
@@ -15,44 +15,57 @@ import { approvalOf, awaitsApproval, b2bState, isB2bConsignment, isB2bSale, isRe
 // address, so Back and Refresh keep them.
 // ============================================================
 
+const RETURNED = new Set(["Returned", "Part Returned", "Exchange / Return", "Refund Requested"]);
+// Every order is in one tab besides All; In Progress is whatever is in none of the others.
+const OTHER = new Set(["Awaiting Approval", "Rejected", "Ready", "Dispatched", "Delivered", "Cancelled", ...RETURNED]);
 const TABS = [
   { value: "all", label: "All", test: () => true },
   { value: "pending", label: "Awaiting Approval", test: awaitsApproval },
   { value: "rejected", label: "Rejected", test: isRejected },
-  { value: "approved", label: "In Progress", test: (o) => approvalOf(o) === "approved" && !isClosed(o) },
+  { value: "approved", label: "In Progress", test: (o) => !OTHER.has(b2bState(o)) },
+  { value: "ready", label: "Ready & Dispatched", test: (o) => ["Ready", "Dispatched"].includes(b2bState(o)) },
   { value: "delivered", label: "Delivered", test: (o) => b2bState(o) === "Delivered" },
   { value: "cancelled", label: "Cancelled", test: (o) => b2bState(o) === "Cancelled" },
+  { value: "returned", label: "Returned", test: (o) => RETURNED.has(b2bState(o)), quiet: true },
 ];
-const TYPES = ["Buyout", "Consignment", "Client Order", "Partner Gifting", "Stock"].map((v) => ({ value: v.toLowerCase(), label: v }));
+const TYPES = ["Buyout", "Consignment", "Client Order", "Partner Gifting", "Stock"];
+const NO_TYPE = "Not Set"; // older orders were saved without a type
+const typeName = (o) => typeOf(o) || NO_TYPE;
 const FLAGS = [{ value: "urgent", label: "Urgent" }, { value: "credit", label: "Over the credit limit" }];
 const PAGE = 20;
 
-export default function B2bOrders({ orders, partners, title, onOpen, forProduction, hidePartner, empty }) {
+export default function B2bOrders({ orders, partners, title, onOpen, forProduction, hidePartner, oneType, empty }) {
   const [tab, setTab] = useFilterParam("status", "all");
   const [type, setType] = useFilterParam("type", "all");
   const [merch, setMerch] = useFilterParam("merch", "all");
+  const [vendor, setVendor] = useFilterParam("vendor", "all");
   const [q, setQ] = useFilterParam("q", "");
-  const clearParams = useClearFilterParams(["type", "merch"]);
+  const clearParams = useClearFilterParams(["type", "merch", "vendor"]);
   const [flags, setFlags] = useState([]);
   const [drawer, setDrawer] = useState(false);
   const [page, setPage] = useState(1);
   const p = usePagePeriod();
   const merchandisers = useMemo(() => uniqueMerchandiserNames(orders), [orders]);
+  const vendors = useMemo(() => (hidePartner ? [] : [...new Set(orders.map((o) => o.vendor_id).filter((id) => partners[id]?.store_brand_name))]
+    .map((id) => ({ value: String(id), label: [partners[id].store_brand_name, partners[id].location].filter(Boolean).join(", ") }))
+    .sort((a, b) => a.label.localeCompare(b.label))), [orders, partners, hidePartner]);
 
   const scoped = useMemo(() => orders.filter((o) => {
-    if (type !== "all" && typeOf(o).toLowerCase() !== type.toLowerCase()) return false;
+    if (type !== "all" && typeName(o).toLowerCase() !== type.toLowerCase()) return false;
     if (merch !== "all" && !isSameMerchandiser(o.merchandiser_name, merch)) return false;
+    if (vendor !== "all" && String(o.vendor_id) !== vendor) return false;
     if (flags.includes("urgent") && o.order_flag !== "Urgent") return false;
     if (flags.includes("credit") && !o.credit_exceeded) return false;
     if (p.range && !p.inPeriod(o.created_at)) return false;
     return matchesSearch(o, q, partners[o.vendor_id]);
-  }), [orders, partners, type, merch, flags, q, p.range]); // eslint-disable-line react-hooks/exhaustive-deps
-  const counts = useMemo(() => TABS.map((t) => ({ value: t.value, label: t.label, count: scoped.filter(t.test).length })), [scoped]);
+  }), [orders, partners, type, merch, vendor, flags, q, p.range]); // eslint-disable-line react-hooks/exhaustive-deps
+  const counts = useMemo(() => TABS.map((t) => ({ value: t.value, label: t.label, count: scoped.filter(t.test).length, quiet: t.quiet })).filter((t) => !t.quiet || t.count || t.value === tab), [scoped, tab]);
+  const types = useMemo(() => [...new Set([...TYPES, ...orders.map(typeName)])].map((v) => ({ value: v.toLowerCase(), label: v })), [orders]);
   const current = TABS.find((t) => t.value === tab) || TABS[0];
   const list = useMemo(() => scoped.filter(current.test), [scoped, current]);
-  useEffect(() => { setPage(1); }, [tab, type, merch, flags, q, p.range]);
+  useEffect(() => { setPage(1); }, [tab, type, merch, vendor, flags, q, p.range]);
 
-  const on = (type !== "all" ? 1 : 0) + (merch !== "all" ? 1 : 0) + flags.length + (p.active ? 1 : 0);
+  const on = (type !== "all" ? 1 : 0) + (merch !== "all" ? 1 : 0) + (vendor !== "all" ? 1 : 0) + flags.length + (p.active ? 1 : 0);
   const clear = () => { clearParams(); setFlags([]); p.reset(); };
   const sales = sumOf(list.filter(isB2bSale));
   const consigned = sumOf(list.filter(isB2bConsignment));
@@ -75,7 +88,12 @@ export default function B2bOrders({ orders, partners, title, onOpen, forProducti
 
       <FilterDrawer open={drawer} onClose={() => setDrawer(false)} onClear={clear} count={list.length} noun="orders">
         <PeriodFacet p={p} />
-        <FilterGroup label="Order type"><Chips options={TYPES} value={type.toLowerCase()} onChange={(v) => setType(v || "all")} /></FilterGroup>
+        {!oneType && <FilterGroup label="Order type"><Chips options={types} value={type.toLowerCase()} onChange={(v) => setType(v || "all")} /></FilterGroup>}
+        {vendors.length > 1 && (
+          <FilterGroup label="Partner">
+            <Select value={vendor} onChange={(v) => setVendor(v || "all")} label="Partner" options={[{ value: "all", label: "All partners" }, ...vendors]} />
+          </FilterGroup>
+        )}
         {merchandisers.length > 1 && (
           <FilterGroup label="Merchandiser">
             <Select

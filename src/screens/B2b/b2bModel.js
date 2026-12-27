@@ -27,9 +27,9 @@ export const isRejected = (o) => approvalOf(o) === "rejected" && !isFinished(o);
 
 export const typeOf = (o) => (isB2bStockOrderRow(o) ? "Stock" : o?.b2b_order_type || "");
 export const isConsignment = (o) => o?.b2b_order_type === "Consignment";
-/** Counts as a sale: not stock, a gift, cancelled or returned; consignment is counted on its own. */
-export const isB2bSale = (o) => isSaleOrder(o) && !isConsignment(o);
-export const isB2bConsignment = (o) => isSaleOrder(o) && isConsignment(o);
+/** Counts as a sale: not stock, a gift, rejected, cancelled or returned; consignment is counted on its own. */
+export const isB2bSale = (o) => isSaleOrder(o) && !isRejected(o) && !isConsignment(o);
+export const isB2bConsignment = (o) => isSaleOrder(o) && !isRejected(o) && isConsignment(o);
 /** A stock order or a gift has no price to show. */
 export const hasPrice = (o) => !isB2bStockOrderRow(o) && !isPartnerGiftingRow(o);
 export const sumOf = (list) => list.reduce((s, o) => s + orderAmount(o), 0);
@@ -75,10 +75,10 @@ export function canEditB2b(o, role, now = Date.now()) {
   return approval === "approved" && role === "merchandiser";
 }
 
-/** Search: order number, PO, partner, product or merchandiser. */
+/** Search: order number, PO, partner, product, merchandiser, or the client where the page reads it. */
 export const matchesSearch = (o, q, partner) => {
   const t = q.trim().toLowerCase();
-  return !t || [o.order_no, o.po_number, partner?.store_brand_name, partner?.vendor_code, o.gift_recipient_name, productsOf(o), o.merchandiser_name]
+  return !t || [o.order_no, o.legacy_order_no, o.po_number, partner?.store_brand_name, partner?.vendor_code, o.gift_recipient_name, productsOf(o), o.merchandiser_name, o.delivery_name]
     .some((v) => String(v || "").toLowerCase().includes(t));
 };
 

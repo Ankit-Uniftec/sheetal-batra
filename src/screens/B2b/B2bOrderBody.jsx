@@ -27,7 +27,7 @@ import { codeReach, skipFromLines } from "../../utils/codeScope";
 // ============================================================
 
 /** The order read in full, with its partner and the partner's contacts. */
-export function useB2bOrder(id, enabled = true) {
+export function useB2bOrder(id, enabled = true, version = 0) {
   const [state, setState] = useState({ loading: true });
   useEffect(() => {
     if (!enabled || !id) return undefined;
@@ -54,7 +54,7 @@ export function useB2bOrder(id, enabled = true) {
       if (!off) setState({ loading: false, order: full, partner, contacts });
     })();
     return () => { off = true; };
-  }, [id, enabled]);
+  }, [id, enabled, version]);
   return state;
 }
 
@@ -100,7 +100,8 @@ function Product({ it, money }) {
   );
 }
 
-export default function B2bOrderBody({ order: o, partner, contacts, role, showPopup }) {
+/** `tools(order, slot)` lets a dashboard add to the order: "top" (a decision), "buttons" and "below" (more sections). */
+export default function B2bOrderBody({ order: o, partner, contacts, role, showPopup, tools }) {
   const navigate = useNavigate();
   const [busy, setBusy] = useState("");
   const money = canSeeOrderMoney(role);
@@ -153,11 +154,12 @@ export default function B2bOrderBody({ order: o, partner, contacts, role, showPo
       {hours != null && <div className="sa-note"><Icon name="edit" /><span>This order can be changed for <b>{plural(hours, "more hour")}</b>. Orders waiting for approval can be edited up to {EDIT_HOURS} hours after they are sent.</span></div>}
       {editClosed && <div className="sa-note"><Icon name="edit" /><span>Editing closed {EDIT_HOURS} hours after this order was sent. For a change, ask a merchandiser to reject it; you can then edit it and send it again.</span></div>}
       {o.order_flag === "Urgent" && <div className="sa-note"><Icon name="alert" /><span><b>Urgent order.</b> {o.urgent_reason || ""}</span></div>}
-      {money && o.credit_exceeded && <div className="sa-note"><Icon name="inr" /><span><b>Over the credit limit.</b> This order is more than the credit the partner had left.</span></div>}
+      {money && o.credit_exceeded && !(tools && awaitsApproval(o)) && <div className="sa-note"><Icon name="inr" /><span><b>Over the credit limit.</b> This order is more than the credit the partner had left.</span></div>}
 
+      {tools?.(o, "top")}
       <div className="gm-actions">
         {canEdit && (
-          <button type="button" className="ceo-btn is-primary" disabled={!!busy} onClick={() => act("edit", "Order Not Opened", () => openB2bEdit(o.id, role, navigate))}>
+          <button type="button" className={`ceo-btn${tools ? "" : " is-primary"}`} disabled={!!busy} onClick={() => act("edit", "Order Not Opened", () => openB2bEdit(o.id, role, navigate))}>
             <Icon name="edit" />{busy === "edit" ? "Opening" : rejected ? "Edit and Send Again" : "Edit Order"}
           </button>
         )}
@@ -165,6 +167,7 @@ export default function B2bOrderBody({ order: o, partner, contacts, role, showPo
         {/* A work order means nothing before approval, so the executive gets it only then. */}
         {(approval === "approved" || role !== "executive") && <button type="button" className="ceo-btn" disabled={!!busy} onClick={() => act("wpdf", "PDF Not Ready", () => downloadWarehousePdf(o, null, true))}><Icon name="warehouse" />{busy === "wpdf" ? "Opening" : "Warehouse PDF"}</button>}
         {partner && ["executive", "merchandiser"].includes(role) && <button type="button" className="ceo-btn" onClick={() => navigate(`/b2b-vendor-orders/${partner.id}`)}><Icon name="orders" />Partner's Orders</button>}
+        {tools?.(o, "buttons")}
       </div>
 
       <div className="sa-od-grid">
@@ -216,6 +219,7 @@ export default function B2bOrderBody({ order: o, partner, contacts, role, showPo
         <section>
           <p className="pm-dsection">Products <span className="pm-dsection-note">{plural(products.length, "product")}</span></p>
           <div className="sa-products">{products.map((it, i) => <Product key={it._id || i} it={it} money={priced} />)}</div>
+          {tools?.(o, "below")}
         </section>
       </div>
     </div>
@@ -223,14 +227,14 @@ export default function B2bOrderBody({ order: o, partner, contacts, role, showPo
 }
 
 /** The order in a side panel. `seed` is the row already in the list, for the title. */
-export function B2bOrderDrawer({ id, seed, role, showPopup, onClose, onBack }) {
-  const { loading, error, order, partner, contacts } = useB2bOrder(id);
+export function B2bOrderDrawer({ id, seed, role, showPopup, tools, version, onClose, onBack }) {
+  const { loading, error, order, partner, contacts } = useB2bOrder(id, true, version);
   const o = order || seed;
   return (
     <Drawer wide title={o?.order_no || "Order"} sub={o?.created_at ? `Ordered ${fmtDate(o.created_at)}` : ""} onClose={onClose} onBack={onBack}>
       {loading && <Loading text="Loading the order" />}
       {error && <div className="ceo-empty">{error}</div>}
-      {order && <B2bOrderBody order={order} partner={partner} contacts={contacts} role={role} showPopup={showPopup} />}
+      {order && <B2bOrderBody order={order} partner={partner} contacts={contacts} role={role} showPopup={showPopup} tools={tools} />}
     </Drawer>
   );
 }

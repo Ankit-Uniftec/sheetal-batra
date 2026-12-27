@@ -39,7 +39,8 @@ export default function CalendarPage({ ctx }) {
   }, [month]);
 
   const monthOrders = cells.filter(Boolean).flatMap((d) => byDay.get(dayKey(d)) || []);
-  const openCount = monthOrders.filter((o) => !isClosed(o)).length;
+  const isOpen = ctx.isOpen || ((o) => !isClosed(o)); // a dashboard may count "open" its own way
+  const openCount = monthOrders.filter(isOpen).length;
   const canPrev = month > MIN;
   const shift = (n) => setMonth((m) => new Date(m.getFullYear(), m.getMonth() + n, 1));
   const label = month.toLocaleDateString("en-IN", { month: "long", year: "numeric" });
@@ -63,7 +64,7 @@ export default function CalendarPage({ ctx }) {
         {cells.map((d, i) => {
           if (!d) return <span key={`x${i}`} className="sa-cal-cell is-blank" />;
           const list = byDay.get(dayKey(d)) || [];
-          const open = list.filter((o) => !isClosed(o));
+          const open = list.filter(isOpen);
           const late = d < today && open.length > 0;
           const isToday = d.getTime() === today.getTime();
           const cls = ["sa-cal-cell", isToday && "is-today", late && "is-late", list.length && "has-orders", d < today && "is-past"].filter(Boolean).join(" ");

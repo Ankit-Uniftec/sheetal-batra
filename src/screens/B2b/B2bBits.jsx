@@ -53,7 +53,7 @@ export const b2bColumns = ({ partners, forProduction, hidePartner } = {}) => [
     ? { key: "po", label: "PO Number", hide: true, render: (o) => o.po_number || "—" }
     : { key: "partner", label: "Partner", hide: true, render: (o) => <span className="sa-cell2 b2b-partner"><b>{forWhom(o, partners)}</b>{o.po_number && <small>PO {o.po_number}</small>}</span> },
   { key: "type", label: "Type", hide: true, tab: true, render: (o) => <span className="sa-cell2"><b>{typeOf(o) || "—"}</b>{cleanMerchandiserName(o.merchandiser_name) && <small>{cleanMerchandiserName(o.merchandiser_name)}</small>}</span> },
-  { key: "placed", label: "Order Date", hide: true, tab: true, render: (o) => fmtDate(o.created_at) },
+  { key: "placed", label: "Order Date", hide: true, tab: true, render: (o) => <span className="b2b-date">{fmtDate(o.created_at)}</span> },
   { key: "due", label: forProduction ? "Dispatch By" : "Delivery", hide: true, render: (o) => <DueCell o={o} forProduction={forProduction} /> },
   { key: "state", label: "Status", hide: true, render: (o) => <span className="sa-cell2"><StatePill o={o} />{editHoursLeft(o) != null && <small>Editable {editHoursLeft(o)}h</small>}</span> },
   forProduction
