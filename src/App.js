@@ -35,6 +35,7 @@ const B2bOrderDetails = lazy(() => import("./screens/B2borderdetails/B2bOrderDet
 const B2bReviewOrder = lazy(() => import("./screens/B2bRevieworder/B2bReviewOrder"));
 const B2bOrderView = lazy(() => import("./screens/B2bOrderView/B2bOrderView"));
 const B2bOrderHistory = lazy(() => import("./screens/B2bOrderHistory/B2bOrderHistory"));
+const MerchDashboard = lazy(() => import("./screens/MerchDashboard/MerchDashboard"));
 const B2bMerchandiserDashboard = lazy(() => import("./screens/B2bMerchandiserDashboard/B2bMerchandiserDashboard"));
 const B2bVendorOrders = lazy(() => import("./screens/B2bVendorOrders/B2bVendorOrders"));
 const B2bProductionDashboard = lazy(() => import("./screens/B2bProductionDashboard/B2bProductionDashboard"));
@@ -114,7 +115,8 @@ function App() {
         <Route path="/b2b-review-order" element={<PrivateRoute><B2bReviewOrder /></PrivateRoute>} />
         <Route path="/b2b-order-view/:id" element={<PrivateRoute><B2bOrderView /></PrivateRoute>} />
         <Route path="/b2b-order-history" element={<PrivateRoute><B2bOrderHistory /></PrivateRoute>} />
-        <Route path="/b2b-merchandiser-dashboard" element={<PrivateRoute><B2bMerchandiserDashboard /></PrivateRoute>} />
+        <Route path="/b2b-merchandiser-dashboard" element={<PrivateRoute><MerchDashboard /></PrivateRoute>} />
+        <Route path="/b2b-merchandiser-dashboard/classic" element={<PrivateRoute><B2bMerchandiserDashboard /></PrivateRoute>} />
         <Route path="/b2b-vendor-orders/:vendorId" element={<PrivateRoute><B2bVendorOrders /></PrivateRoute>} />
         <Route path="/b2b-production-dashboard" element={<PrivateRoute><B2bProductionDashboard /></PrivateRoute>} />
         <Route path="/production-manager-dashboard" element={<PrivateRoute><PmDashboard /></PrivateRoute>} />

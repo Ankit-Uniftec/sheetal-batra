@@ -27,7 +27,7 @@ import { codeReach, skipFromLines } from "../../utils/codeScope";
 // ============================================================
 
 /** The order read in full, with its partner and the partner's contacts. */
-export function useB2bOrder(id, enabled = true) {
+export function useB2bOrder(id, enabled = true, version = 0) {
   const [state, setState] = useState({ loading: true });
   useEffect(() => {
     if (!enabled || !id) return undefined;
@@ -54,11 +54,13 @@ export function useB2bOrder(id, enabled = true) {
       if (!off) setState({ loading: false, order: full, partner, contacts });
     })();
     return () => { off = true; };
-  }, [id, enabled]);
+  }, [id, enabled, version]);
   return state;
 }
 
-const Colour = ({ c }) => (colourName(c) ? <span className="sa-swatch"><i style={{ background: colourHex(c) || "#e8dfc8" }} />{colourName(c)}</span> : null);
+/** `like`: the other colours of the product. A colour saved by name only borrows the shade of the same name. */
+const shadeOf = (c, like = []) => colourHex(c) || colourHex(like.find((x) => colourHex(x) && colourName(x).toLowerCase() === colourName(c).toLowerCase()));
+export const Colour = ({ c, like }) => (colourName(c) ? <span className="sa-swatch"><i style={{ background: shadeOf(c, like) || "#e8dfc8" }} />{colourName(c)}</span> : null);
 /** ", on 1 of 2 products" when the collector code was not on every product (utils/codeScope.js). */
 const codeNote = (o) => {
   const skip = skipFromLines(o.items, [o.discount_code]);
@@ -83,8 +85,8 @@ function Product({ it, money }) {
         <div className="sa-garments">
           {it.top && <span><em>Top</em> {it.top} <Colour c={it.top_color} /></span>}
           {it.bottom && <span><em>Bottom</em> {it.bottom} <Colour c={it.bottom_color} /></span>}
-          {it.includes_dupatta && <span><em>Dupatta</em> {colourName(it.dupatta_color) ? <Colour c={it.dupatta_color} /> : "Included"}</span>}
-          {(it.extras || []).map((x, i) => <span key={i}><em>Extra</em> {x.name}{price(x.price, extrasQty(it) > 1)} <Colour c={x.color} /></span>)}
+          {it.includes_dupatta && <span><em>Dupatta</em> {colourName(it.dupatta_color) ? <Colour c={it.dupatta_color} like={[it.top_color, it.bottom_color]} /> : "Included"}</span>}
+          {(it.extras || []).map((x, i) => <span key={i}><em>Extra</em> {x.name}{price(x.price, extrasQty(it) > 1)} <Colour c={x.color} like={[it.top_color, it.bottom_color]} /></span>)}
           {added.map((a, i) => <span key={`a${i}`}><em>Added</em> {a.name}{price(a.price)}</span>)}
         </div>
         {measured.length > 0 && (
@@ -100,7 +102,8 @@ function Product({ it, money }) {
   );
 }
 
-export default function B2bOrderBody({ order: o, partner, contacts, role, showPopup }) {
+/** `tools(order, slot)` lets a dashboard add to the order: "top" (a decision), "buttons", "below" (more sections) and "foot" (always in view; null for none). */
+export default function B2bOrderBody({ order: o, partner, contacts, role, showPopup, tools }) {
   const navigate = useNavigate();
   const [busy, setBusy] = useState("");
   const money = canSeeOrderMoney(role);
@@ -153,11 +156,12 @@ export default function B2bOrderBody({ order: o, partner, contacts, role, showPo
       {hours != null && <div className="sa-note"><Icon name="edit" /><span>This order can be changed for <b>{plural(hours, "more hour")}</b>. Orders waiting for approval can be edited up to {EDIT_HOURS} hours after they are sent.</span></div>}
       {editClosed && <div className="sa-note"><Icon name="edit" /><span>Editing closed {EDIT_HOURS} hours after this order was sent. For a change, ask a merchandiser to reject it; you can then edit it and send it again.</span></div>}
       {o.order_flag === "Urgent" && <div className="sa-note"><Icon name="alert" /><span><b>Urgent order.</b> {o.urgent_reason || ""}</span></div>}
-      {money && o.credit_exceeded && <div className="sa-note"><Icon name="inr" /><span><b>Over the credit limit.</b> This order is more than the credit the partner had left.</span></div>}
+      {money && o.credit_exceeded && !(tools && awaitsApproval(o)) && <div className="sa-note"><Icon name="inr" /><span><b>Over the credit limit.</b> This order is more than the credit the partner had left.</span></div>}
 
+      {tools?.(o, "top")}
       <div className="gm-actions">
         {canEdit && (
-          <button type="button" className="ceo-btn is-primary" disabled={!!busy} onClick={() => act("edit", "Order Not Opened", () => openB2bEdit(o.id, role, navigate))}>
+          <button type="button" className={`ceo-btn${tools ? "" : " is-primary"}`} disabled={!!busy} onClick={() => act("edit", "Order Not Opened", () => openB2bEdit(o.id, role, navigate))}>
             <Icon name="edit" />{busy === "edit" ? "Opening" : rejected ? "Edit and Send Again" : "Edit Order"}
           </button>
         )}
@@ -165,6 +169,7 @@ export default function B2bOrderBody({ order: o, partner, contacts, role, showPo
         {/* A work order means nothing before approval, so the executive gets it only then. */}
         {(approval === "approved" || role !== "executive") && <button type="button" className="ceo-btn" disabled={!!busy} onClick={() => act("wpdf", "PDF Not Ready", () => downloadWarehousePdf(o, null, true))}><Icon name="warehouse" />{busy === "wpdf" ? "Opening" : "Warehouse PDF"}</button>}
         {partner && ["executive", "merchandiser"].includes(role) && <button type="button" className="ceo-btn" onClick={() => navigate(`/b2b-vendor-orders/${partner.id}`)}><Icon name="orders" />Partner's Orders</button>}
+        {tools?.(o, "buttons")}
       </div>
 
       <div className="sa-od-grid">
@@ -216,6 +221,7 @@ export default function B2bOrderBody({ order: o, partner, contacts, role, showPo
         <section>
           <p className="pm-dsection">Products <span className="pm-dsection-note">{plural(products.length, "product")}</span></p>
           <div className="sa-products">{products.map((it, i) => <Product key={it._id || i} it={it} money={priced} />)}</div>
+          {tools?.(o, "below")}
         </section>
       </div>
     </div>
@@ -223,14 +229,14 @@ export default function B2bOrderBody({ order: o, partner, contacts, role, showPo
 }
 
 /** The order in a side panel. `seed` is the row already in the list, for the title. */
-export function B2bOrderDrawer({ id, seed, role, showPopup, onClose, onBack }) {
-  const { loading, error, order, partner, contacts } = useB2bOrder(id);
+export function B2bOrderDrawer({ id, seed, role, showPopup, tools, version, onClose, onBack }) {
+  const { loading, error, order, partner, contacts } = useB2bOrder(id, true, version);
   const o = order || seed;
   return (
-    <Drawer wide title={o?.order_no || "Order"} sub={o?.created_at ? `Ordered ${fmtDate(o.created_at)}` : ""} onClose={onClose} onBack={onBack}>
+    <Drawer wide title={o?.order_no || "Order"} sub={o?.created_at ? `Ordered ${fmtDate(o.created_at)}` : ""} onClose={onClose} onBack={onBack} footer={order && tools?.(order, "foot")}>
       {loading && <Loading text="Loading the order" />}
       {error && <div className="ceo-empty">{error}</div>}
-      {order && <B2bOrderBody order={order} partner={partner} contacts={contacts} role={role} showPopup={showPopup} />}
+      {order && <B2bOrderBody order={order} partner={partner} contacts={contacts} role={role} showPopup={showPopup} tools={tools} />}
     </Drawer>
   );
 }

@@ -716,20 +716,21 @@ export function DateRange({ from, to, onChange }) {
   );
 }
 
-/** Panel that slides in from the right. Closes on Escape or a click outside. */
-export function Drawer({ title, sub, onClose, onBack, children, footer, wide }) {
+/** Panel that slides in from the right. Closes on Escape or a click outside; `sticky` (a form) only with its own buttons, so nothing typed is lost. */
+export function Drawer({ title, sub, onClose, onBack, children, footer, wide, sticky }) {
   useEffect(() => {
+    if (sticky) return undefined;
     const onKey = (e) => { if (e.key === "Escape") onClose(); };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  }, [onClose, sticky]);
   // Drawn at the top of the dashboard, not inside the page: a fixed panel inside
   // a scrolling area is clipped to that area on iPhone Safari, so it opened
   // inside the page instead of over the whole window.
   const host = typeof document !== "undefined" ? document.querySelector(".ceo") : null;
   const panel = (
     <div className="ceo-drawer-root" role="dialog" aria-modal="true" aria-label={typeof title === "string" ? title : "Details"}>
-      <button type="button" className="ceo-drawer-back" aria-label="Close" onClick={onClose} />
+      <button type="button" className="ceo-drawer-back" aria-label="Close" onClick={sticky ? undefined : onClose} />
       <aside className={`ceo-drawer${wide ? " is-wide" : ""}`}>
         <header className="ceo-drawer-head">
           {onBack && (

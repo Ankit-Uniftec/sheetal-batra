@@ -34,8 +34,8 @@ const SHADES = [["#6f5414", "#fff"], ["#a9821f", "#fff"], ["#d4b04c", "#3b2f12"]
 const SORTS = [{ value: "", label: "Negatives first, then most units" }, { value: "most", label: "Most units" }, { value: "name", label: "Name, A to Z" }];
 const lc = (v) => String(v || "").toLowerCase();
 
-/** Loads every pool the Production Manager may see, exactly as StockPanel does. */
-async function loadPools(defs) {
+/** Loads the pools asked for, exactly as StockPanel does. The B2B Merchandiser dashboard uses it too. */
+export async function loadPools(defs) {
   const wantChannel = defs.filter((d) => d.kind === "channel");
   const wantWarehouse = defs.filter((d) => d.kind === "warehouse");
   const qty = {};
