@@ -206,3 +206,11 @@ test("15 Dec: a top or bottom other than the design's default makes the line Cus
   const bottom = designLineFields(withDefaults, { ...base, bottom: "Salwar", dupatta: "Light Dupatta" }, settings);
   expect(bottom.custom_why).toEqual(expect.arrayContaining(["Bottom is not the design's default"]));
 });
+
+test("a line that stops being the ready piece loses its location (release 59)", () => {
+  const start = { is_design: true, fulfilment: "ready", top: "Long Kurta", bottom: "Palazzo", top_color: { name: "Emerald" }, bottom_color: { name: "Emerald" }, fabric: "Velvet", size: "M", quantity: 1, stock_place: { id: "l1" } };
+  const made = repriceDesignLine({ ...start, fulfilment: "make" }, raha, settings);
+  expect(made.fulfilment).toBe("make");
+  expect(made.stock_place).toBeNull();
+  expect(repriceDesignLine({ ...start, stock_place: undefined }, raha, settings).stock_place).toBeUndefined();
+});

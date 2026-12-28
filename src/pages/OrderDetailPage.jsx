@@ -454,7 +454,7 @@ export default function OrderDetailPage() {
                       <Photo src={item.image_url} alt={item.product_name} />
                       <div>
                         <div className="of-pv-name"><h3>{item.product_name}</h3>{!ceoStock && <b>{inr(item.price)}</b>}</div>
-                        <ItemFacts item={item} />
+                        <ItemFacts item={item} staff={!!(fromAssociate || fromCeo)} />
                         {measured.length > 0 && (
                           <details className="of-pv-measures">
                             <summary>Measurements (inches)</summary>

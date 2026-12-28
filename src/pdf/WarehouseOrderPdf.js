@@ -4,6 +4,7 @@ import { getItemCategory } from "../utils/itemCategory";
 import { getWarehouseDateObj } from "../utils/warehouseDate";
 import { standardSizeMeasurementsByCategory } from "../utils/b2bSizeChart";
 import { mergeOrderNotes } from "../utils/orderNotes";
+import { placeLabel } from "../utils/stockPlaces";
 import { measurementsText } from "../utils/catalogue/customPieces";
 import {
   Document,
@@ -727,6 +728,14 @@ const ProductItem = ({ item }) => {
             <View style={warehouseStyles.productField}>
               <Text style={warehouseStyles.fieldLabel}>Size</Text>
               <Text style={warehouseStyles.fieldValue}>{safeString(item.size)}</Text>
+            </View>
+          )}
+
+          {/* Release 59: a ready piece, and the location it is taken from. */}
+          {placeLabel(item) && (
+            <View style={warehouseStyles.productField}>
+              <Text style={warehouseStyles.fieldLabel}>From Stock</Text>
+              <Text style={warehouseStyles.fieldValue}>{placeLabel(item).text}</Text>
             </View>
           )}
 

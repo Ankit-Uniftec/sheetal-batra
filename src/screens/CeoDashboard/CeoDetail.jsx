@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { LinePlace } from "../../components/StockPlace/StockPlace";
 import formatDate from "../../utils/formatDate";
 import { getOrderStatusLabel, getStageLabel, normalizeOrderStatus } from "../../utils/barcodeService";
 import { isSaleOrder } from "../../utils/revenue";
@@ -101,6 +102,7 @@ function OrderDetail({ order, ctx, open, close }) {
                 <small>
                   {[it.size && `Size ${it.size}`, it.top_color?.name || it.color?.name, Number(it.quantity) > 1 && `Qty ${it.quantity}`].filter(Boolean).join(" · ")}
                 </small>
+                <LinePlace item={it} />
               </span>
               <Icon name="chevron" width={1.6} />
             </button>

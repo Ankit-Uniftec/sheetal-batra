@@ -13,6 +13,9 @@ import { Chips, Drawer, FilterGroup, Icon, PageHead, Pager, Table, Thumb, Tile }
 import { FilterDrawer, ListTools, Stat } from "../CeoDashboard/dashKit";
 import { Dots, inr } from "./SaCommon";
 import { plural } from "./saModel";
+import { PlaceTags } from "../../components/StockPlace/StockPlace";
+import { loadLocations, placeName } from "../../utils/stockPlaces";
+import { rowPlaces, saleLocations } from "./saStockPlaces";
 
 // ============================================================
 // Inventory: ready pieces from the Stock Room (its own numbers), read only.
@@ -42,6 +45,8 @@ const unitsOf = (r) => (r.stock.unlimited ? Infinity : r.stock.total || 0);
 const isHeldNow = (x) => x.status === "held" && new Date(x.held_until) > new Date();
 
 export default function StockPage({ ctx }) {
+  const [locations, setLocations] = useState(null); // null: not on this database, nothing is shown by location
+  const [where, setWhere] = useState([]);
   const [catalogue, setCatalogue] = useState(null);
   const [sales, setSales] = useState(null);
   const [ledger, setLedger] = useState(null);
@@ -66,6 +71,7 @@ export default function StockPage({ ctx }) {
     loadSales(90).then((rows) => { if (!off) setSales(rows); }).catch(() => !off && setSales([]));
     loadLedger().then((l) => { if (!off) setLedger(l); }).catch(() => !off && setLedger({ installed: false }));
     loadPieces().then((r) => { if (!off) setPieces(r.pieces || []); }).catch(() => {});
+    loadLocations().then((l) => { if (!off) setLocations(l); });
     return () => { off = true; };
   }, []);
 
@@ -87,11 +93,24 @@ export default function StockPage({ ctx }) {
     return sortSizes([...all]).map((s) => ({ value: s, label: s }));
   }, [ready]);
 
+  // Where each design is: the SA's own store first, never more than the total.
+  const saleLocs = useMemo(() => saleLocations(locations, ctx?.sp?.store_name), [locations, ctx?.sp?.store_name]);
+  const placesById = useMemo(() => {
+    if (!saleLocs || !view?.ledger?.installed) return null;
+    return Object.fromEntries(ready.map((r) => [r.id, rowPlaces(r.stock, view.ledger.placementById[r.id], saleLocs)]));
+  }, [saleLocs, view, ready]);
+  const placeOptions = useMemo(() => {
+    if (!placesById) return [];
+    const used = new Set(Object.values(placesById).flat().map((p) => p.id || "ask"));
+    return [...saleLocs.map((l) => ({ value: l.id, label: placeName(l) })), { value: "ask", label: "To confirm" }].filter((o) => used.has(o.value));
+  }, [placesById, saleLocs]);
+
   const list = useMemo(() => {
     const t = q.trim().toLowerCase();
     const l = ready.filter((r) => {
       if (show === "stock" && !inStock(r)) return false;
       if (types.length && !types.includes(r.type)) return false;
+      if (where.length && !(placesById?.[r.id] || []).some((p) => where.includes(p.id || "ask") && (!sizes.length || !p.sizes.length || p.sizes.some((s) => sizes.includes(sizeLabel(canonicalSize(s.size))))))) return false;
       if (sizes.length && !sizeCounts(r).some((s) => sizes.includes(s.size) && (s.n == null || s.n > 0))) return false;
       return !t || `${r.product.name} ${r.product.sku_id || ""}`.toLowerCase().includes(t);
     });
@@ -99,8 +118,8 @@ export default function StockPage({ ctx }) {
     else if (sort === "price") l.sort((a, b) => (b.price || 0) - (a.price || 0));
     else l.sort((a, b) => unitsOf(b) - unitsOf(a));
     return l;
-  }, [ready, q, show, types, sizes, sort, heldOf]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { setPage(1); }, [q, show, types, sizes, sort]);
+  }, [ready, q, show, types, sizes, sort, heldOf, where, placesById]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setPage(1); }, [q, show, types, sizes, sort, where]);
 
   const stocked = ready.filter((r) => r.stock.tracked && !r.stock.unlimited && r.stock.total > 0);
   const units = stocked.reduce((s, r) => s + r.stock.total, 0);
@@ -127,9 +146,10 @@ export default function StockPage({ ctx }) {
 
   const exportCsv = () => downloadCsv({
     filename: "inventory",
-    headers: ["Design", "SKU", "Type", "In Stock", "Held by SAs", "Price", "Sizes"],
+    headers: ["Design", "SKU", "Type", "In Stock", "Held by SAs", "Price", "Sizes", ...(placesById ? ["Locations"] : [])],
     rows: list.map((r) => [r.product.name, r.product.sku_id || "", TYPE_LABELS[r.type], r.stock.unlimited ? "Unlimited" : r.stock.total, heldOf(r.id), r.price || "",
-      sizeCounts(r).map((s) => (s.n == null ? s.size : `${s.size} ${s.n}`)).join(" / ")]),
+      sizeCounts(r).map((s) => (s.n == null ? s.size : `${s.size} ${s.n}`)).join(" / "),
+      ...(placesById ? [(placesById[r.id] || []).map((p) => `${p.name || "To confirm"} ${p.qty}`).join(" / ")] : [])]),
   });
 
   const columns = [
@@ -138,17 +158,19 @@ export default function StockPage({ ctx }) {
       render: (r) => (
         <span className="sa-ordercell">
           <Thumb src={r.product.image_url} alt={r.product.name} />
-          <span><b>{r.product.name}</b><small>{r.product.sku_id || "No SKU"} · {TYPE_LABELS[r.type]}</small></span>
+          <span><b>{r.product.name}</b><small>{r.product.sku_id || "No SKU"} · {TYPE_LABELS[r.type]}</small>
+            {placesById?.[r.id]?.length > 0 && <span className="sa-sm-only"><PlaceTags places={placesById[r.id]} /></span>}</span>
         </span>
       ),
     },
     { key: "sizes", label: "Sizes in Stock", render: (r) => <SizeChips r={r} />, hide: true },
-    { key: "held", label: "Held", right: true, render: (r) => (heldOf(r.id) ? heldOf(r.id) : <span className="pm-muted">—</span>), hide: true },
+    ...(placesById ? [{ key: "where", label: "Location", render: (r) => (placesById[r.id]?.length ? <PlaceTags places={placesById[r.id]} /> : <span className="pm-muted">—</span>), hide: true }] : []),
+    { key: "held", label: "Held", right: true, render: (r) => (heldOf(r.id) ? heldOf(r.id) : <span className="pm-muted">—</span>), hide: true, tab: true },
     { key: "price", label: "Price", right: true, render: (r) => (r.price ? inr(r.price) : "—"), hide: true },
     { key: "units", label: "In Stock", right: true, render: (r) => <b className={r.stock.total > 0 || r.stock.unlimited ? "sa-units" : "sa-units is-out"}>{r.stock.unlimited ? "Unlimited" : r.stock.total > 0 ? r.stock.total.toLocaleString("en-IN") : "Sold out"}</b> },
   ];
 
-  const filterCount = (show !== "stock" ? 1 : 0) + (types.length ? 1 : 0) + (sizes.length ? 1 : 0) + (sort !== "units" ? 1 : 0);
+  const filterCount = (show !== "stock" ? 1 : 0) + (types.length ? 1 : 0) + (sizes.length ? 1 : 0) + (sort !== "units" ? 1 : 0) + (where.length ? 1 : 0);
   const row = open && view ? view.rowsById[open.productId] : null;
 
   return (
@@ -173,19 +195,20 @@ export default function StockPage({ ctx }) {
       <ListTools search={q} onSearch={setQ} placeholder="Search design or SKU" filters={filterCount} onFilters={() => setDrawer(true)} onExport={exportCsv} exportDisabled={!list.length} />
       <p className="sa-listnote">{view ? `${plural(list.length, "design")}${show === "stock" ? " in stock" : ""}` : "Loading the Stock Room…"}</p>
       {view
-        ? <Table columns={columns} rows={list.slice((page - 1) * PAGE, page * PAGE)} rowKey={(r) => r.id} onRow={(r) => setOpen({ productId: r.id })} empty="Nothing matches. Try clearing the filters." />
+        ? <div className="sa-stock"><Table columns={columns} rows={list.slice((page - 1) * PAGE, page * PAGE)} rowKey={(r) => r.id} onRow={(r) => setOpen({ productId: r.id })} empty="Nothing matches. Try clearing the filters." /></div>
         : <div className="sa-loading"><Dots /></div>}
       <Pager page={page} pages={Math.ceil(list.length / PAGE)} onChange={setPage} />
 
-      <FilterDrawer open={drawer} onClose={() => setDrawer(false)} onClear={() => { setShow("stock"); setTypes([]); setSizes([]); setSort("units"); }} count={list.length} noun="designs">
+      <FilterDrawer open={drawer} onClose={() => setDrawer(false)} onClear={() => { setShow("stock"); setTypes([]); setSizes([]); setSort("units"); setWhere([]); }} count={list.length} noun="designs">
         <FilterGroup label="Show"><Chips options={SHOW} value={show} onChange={(v) => setShow(v || "stock")} /></FilterGroup>
         <FilterGroup label="Sort by"><Chips options={SORTS} value={sort} onChange={(v) => setSort(v || "units")} /></FilterGroup>
         <FilterGroup label="Type"><Chips options={TYPES} value={types} onChange={setTypes} /></FilterGroup>
+        {placeOptions.length > 0 && <FilterGroup label="Location"><Chips options={placeOptions} value={where} onChange={setWhere} /></FilterGroup>}
         {sizeOptions.length > 0 && <FilterGroup label="Size available"><Chips options={sizeOptions} value={sizes} onChange={setSizes} /></FilterGroup>}
       </FilterDrawer>
 
       {row && (
-        <DesignDrawer row={row} view={view} piece={open.piece} pieces={piecesByProduct[row.id] || []} onClose={() => setOpen(null)}
+        <DesignDrawer row={row} view={view} located={placesById?.[row.id]} piece={open.piece} pieces={piecesByProduct[row.id] || []} onClose={() => setOpen(null)}
           onLabels={() => { setOpen(null); setLabelsFor(row.id); }} canLabel={!!ctx?.sp} />
       )}
 
@@ -211,14 +234,10 @@ function SizeChips({ r }) {
   return <span className="sa-sizes">{have.slice(0, 6).map((s) => <i key={s.size}>{s.size} <b>{s.n}</b></i>)}{have.length > 6 && <em>+{have.length - 6}</em>}</span>;
 }
 
-function DesignDrawer({ row, view, piece, pieces, onClose, onLabels, canLabel }) {
+function DesignDrawer({ row, view, located, piece, pieces, onClose, onLabels, canLabel }) {
   const p = row.product;
   const sizes = sizeCounts(row);
-  const ledger = view.ledger;
-  const placement = ledger?.installed ? ledger.placementById[row.id] : null;
-  const places = placement
-    ? ledger.locations.map((l) => ({ l, bySize: placement.byLocation[l.id] || {} })).filter((x) => Object.values(x.bySize).some((n) => n > 0))
-    : [];
+  const places = located || [];
   const sold90 = row.sold90 || 0;
   const live = pieces.filter((x) => x.status !== "void").sort((a, b) => String(a.code).localeCompare(String(b.code)));
   const held = live.filter(isHeldNow).length;
@@ -267,16 +286,13 @@ function DesignDrawer({ row, view, piece, pieces, onClose, onLabels, canLabel })
         <>
           <p className="pm-dsection">Where It Is</p>
           <div className="sa-places">
-            {places.map(({ l, bySize }) => {
-              const total = Object.values(bySize).reduce((a, n) => a + (n > 0 ? n : 0), 0);
-              return (
-                <div key={l.id}>
-                  <span><b>{l.name}</b><small>{l.kind === "store" ? "Store" : "Warehouse"}</small></span>
-                  <span className="sa-sizes">{sortSizes(Object.keys(bySize)).filter((s) => bySize[s] > 0).map((s) => <i key={s}>{sizeLabel(s)} <b>{bySize[s]}</b></i>)}</span>
-                  <b>{plural(total, "unit")}</b>
-                </div>
-              );
-            })}
+            {places.map((p) => (
+              <div key={p.id || "ask"}>
+                <span><b>{p.id ? p.fullName : "Location to confirm"}</b><small>{p.id ? (p.own ? "Your store" : p.kind === "store" ? "Store" : "Warehouse") : "Ask the inventory team"}</small></span>
+                <span className="sa-sizes">{sortSizes(p.sizes.map((x) => x.size)).map((sz) => <i key={sz}>{sizeLabel(sz)} <b>{p.sizes.find((x) => x.size === sz).qty}</b></i>)}</span>
+                <b>{plural(p.qty, "unit")}</b>
+              </div>
+            ))}
           </div>
         </>
       )}

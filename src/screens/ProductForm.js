@@ -38,6 +38,8 @@ import { GARMENT_GROUP, GROUP_DISPLAY_NAMES, ALL_GROUP_DISPLAY_NAMES, MEASUREMEN
 import { DELIVERY_CHOICES, storeByName } from "../utils/stores";
 import { DesignSummary, DesignLineEditor, designColourOptions, designDupattaOptions } from "../components/DesignPicker";
 import DesignStockPopup from "../components/DesignStockPopup";
+import { LinePlace, PlaceKey, PlacePicker } from "../components/StockPlace/StockPlace";
+import { loadLocations, loadPlaces, placeField, placeName, placesFor } from "../utils/stockPlaces";
 import { loadDesignStockNow, findCustomPieceByCode } from "../utils/catalogue/designData";
 import { advancePctFor } from "../utils/catalogue/designPrice";
 import {
@@ -367,7 +369,10 @@ export default function ProductForm() {
   const pendingStockScanRef = useRef(null);
   const [customPiece, setCustomPiece] = useState(null);
   const [stockBusy, setStockBusy] = useState(false);
-  const [stockLocations, setStockLocations] = useState([]);
+  // Release 59: where ready pieces are. Locations stay null until (and unless) the database has them.
+  const [locations, setLocations] = useState(null);
+  const [stockPlaces, setStockPlaces] = useState({}); // product id -> loadPlaces()
+  const [pickedPlace, setPickedPlace] = useState(null); // { key: product|combination|size, id }
   const selectedDesign = selectedProduct ? designs[selectedProduct.id] || null : null;
 
   const [modeOfDelivery, setModeOfDelivery] = useState(isStockOrder ? "WH Delhi" : defaultPickupForSa());
@@ -704,6 +709,13 @@ export default function ProductForm() {
     const price = linePriceNow(line);
     return price === null ? line : { ...line, price };
   };
+  // Release 59: another size or combination of a ready piece may be somewhere else:
+  // the SA's own store again if it is there, else the next place that has it.
+  const movePlace = (line, was, patch) => {
+    if (!line.stock_place || patch.stock_place !== undefined || (line.size === was.size && line.variation_id === was.variation_id)) return line;
+    return { ...line, stock_place: line.size === CUSTOM_SIZE ? null : placeField(placesAt(line.product_id, line.variation_id, line.size, Infinity, line._id)[0]) };
+  };
+
   const updateItem = (id, patch) =>
     setOrderItems((prev) =>
       prev.map((it) => {
@@ -714,7 +726,7 @@ export default function ProductForm() {
         if (isDesignLine(updated)) {
           const repriced = repriceDesignLine(updated, designs[updated.design_id], catalogueSettings, kidsPctFor, sizeChartRow);
           repriced.order_type = getItemOrderType(repriced);
-          return repriced;
+          return movePlace(repriced, it, patch);
         }
         // Recalculate order_type after update
         updated.order_type = getItemOrderType(updated);
@@ -726,7 +738,7 @@ export default function ProductForm() {
           if (price !== null) updated.price = price;
         }
 
-        return updated;
+        return movePlace(updated, it, patch);
       })
     );
 
@@ -888,6 +900,7 @@ export default function ProductForm() {
     put("selectedDupattaColor", setSelectedDupattaColor);
     put("designChoice", setDesignChoice);
     put("designReady", (v) => setDesignReady(!!v));
+    put("pickedPlace", setPickedPlace);
     put("customPiece", setCustomPiece);
     put("scannedPiece", setScannedPiece);
 
@@ -980,7 +993,7 @@ export default function ProductForm() {
       total: totalRef.current,
       selectedProduct, selectedColor, selectedTop, selectedBottom, selectedTopColor, selectedBottomColor,
       selectedExtrasWithColors, selectedAdditionals, workOpen, includesDupatta, selectedDupattaColor, designChoice,
-      designReady, customPiece, scannedPiece, selectedSize, quantity, measurements, orderItems,
+      designReady, pickedPlace, customPiece, scannedPiece, selectedSize, quantity, measurements, orderItems,
       deliveryDate, deliveryNotes, modeOfDelivery, productionHead, orderFlag, comments, attachments, isKidsProduct,
       isMenProduct, customMensPrice, isGiftingOrder, urgentReason, otherUrgentReason, availableSizes, tops, bottoms,
       showMeasurements, activeCategory, expandedItemCategories, isSyncProduct, productVariants, localInventory,
@@ -989,7 +1002,7 @@ export default function ProductForm() {
   }, [
     selectedProduct, selectedColor, selectedTop, selectedBottom, selectedTopColor, selectedBottomColor,
     selectedExtrasWithColors, selectedAdditionals, workOpen, includesDupatta, selectedDupattaColor, designChoice,
-    designReady, customPiece, scannedPiece, selectedSize, quantity, measurements, orderItems,
+    designReady, pickedPlace, customPiece, scannedPiece, selectedSize, quantity, measurements, orderItems,
     deliveryDate, deliveryNotes, modeOfDelivery, productionHead, orderFlag, comments, attachments, isKidsProduct,
     isMenProduct, customMensPrice, isGiftingOrder, urgentReason, otherUrgentReason, availableSizes, tops, bottoms,
     showMeasurements, activeCategory, expandedItemCategories, isSyncProduct, productVariants, localInventory,
@@ -1875,9 +1888,45 @@ export default function ProductForm() {
     if (selectedDesign && designReady && !designReadyOn) setDesignReady(false);
   }, [selectedDesign, designReady, designReadyOn]);
 
+  // ── Release 59: where the ready piece is ──
+  const placesOn = !isStockOrder && !isCommsOrder && !!locations;
+  const storeOfSA = () => { try { const sp = JSON.parse(sessionStorage.getItem("currentSalesperson") || "{}"); return sp.store || sp.store_name; } catch { return ""; } };
+  const readPlaces = async (pid) => {
+    if (isStockOrder || isCommsOrder || !pid || !(await loadLocations())) return;
+    const rows = await loadPlaces(pid);
+    if (rows) setStockPlaces((prev) => ({ ...prev, [pid]: rows }));
+  };
+  const placesAt = (pid, variationId, size, free, exceptId = null) => (placesOn ? placesFor({
+    rows: stockPlaces[pid], locations, variationId: variationId || null, size, free, storeName: storeOfSA(), productId: pid,
+    lines: orderItems.filter((it) => it._id !== exceptId && !it.custom_piece_id),
+  }) : []);
+  /** A custom piece carries its own location. */
+  const placeOfPiece = (piece) => {
+    const l = placesOn && (locations || []).find((x) => x.id === piece?.location_id);
+    if (!l) return null;
+    const own = placesFor({ rows: [{ location_id: l.id, variation_id: null, size: "", qty: 1 }], locations: [{ ...l, for_orders: true }], size: "", free: 1, storeName: storeOfSA() })[0]?.own;
+    return { id: l.id, name: placeName(l), size: piece.size, transfer: !own };
+  };
+  // The product being added: an LXRTS size, or a design's ready piece.
+  const readyNow = !selectedProduct || !selectedSize || activeCustomPiece ? null
+    : isSyncProduct ? { variationId: null, free: Number(localInventory[selectedSize]) || 0 }
+    : designReadyOn ? { variationId: variationFor(selectedDesign, currentDesignChoice())?.id || null, free: designReadyHere } : null;
+  const placeKeyOf = (pid, variationId, size) => [pid, variationId || "", canonicalSize(size)].join("|");
+  const formPlaces = readyNow ? placesAt(selectedProduct.id, readyNow.variationId, selectedSize, readyNow.free) : [];
+  // The SA's own store unless they chose another. A scanned piece that is not in their store must be chosen.
+  const formPlace = (pickedPlace && readyNow && pickedPlace.key === placeKeyOf(selectedProduct.id, readyNow.variationId, selectedSize) && formPlaces.find((p) => p.id === pickedPlace.id))
+    || (scannedPiece && formPlaces.length > 1 && !formPlaces[0].own ? undefined : formPlaces[0]);
+  const orderPlaceIds = orderItems.filter((it) => it.stock_place && !it.custom_piece_id).map((it) => it.product_id).join(",");
+  useEffect(() => {
+    // Also after Back or a refresh: the lines already in the order keep their limits.
+    const ids = new Set([...(isSyncProduct || selectedDesign ? [selectedProduct?.id] : []), ...orderPlaceIds.split(",")].filter(Boolean));
+    ids.forEach((id) => { if (!stockPlaces[id]) readPlaces(id); });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedProduct?.id, isSyncProduct, !!selectedDesign, orderPlaceIds]);
+
   /** What is free of a design right now, read fresh, less the pieces already in this order. */
   const stockNow = async (pid, lineId = null) => {
-    const { stock, pieces } = await loadDesignStockNow(pid);
+    const [{ stock, pieces }] = await Promise.all([loadDesignStockNow(pid), readPlaces(pid)]);
     setDesigns((prev) => (prev[pid] ? { ...prev, [pid]: { ...prev[pid], stock } } : prev));
     const mine = new Set(readCustomHolds());
     return {
@@ -1932,7 +1981,7 @@ export default function ProductForm() {
   }, [customPiece, selectedProduct?.id]);
 
   useEffect(() => {
-    supabase.from("stock_room_location").select("id, name").then(({ data }) => setStockLocations(data || []));
+    loadLocations().then(setLocations);
   }, []);
 
   /** Release 40: what a scanned label chose (see pendingStockScanRef). */
@@ -1964,8 +2013,9 @@ export default function ProductForm() {
     setSelectedExtrasWithColors(startingExtras(d, choice, extrasOnOffer({ product: d.product, design: d, all: globalExtras, choice }), outfitColour(d, colour), true));
     setSelectedSize(size);
   };
-  const pickStandardStock = (group, size) => {
+  const pickStandardStock = (group, size, place) => {
     dropCustomPiece();
+    setPickedPlace(place ? { key: placeKeyOf(selectedProduct.id, group.variation.id, size), id: place.id } : null);
     applyStockChoice({ ...group.variation, colour: group.colour }, size);
     setDesignReady(true);
     setStockPopup(null);
@@ -2001,7 +2051,7 @@ export default function ProductForm() {
   };
 
   // The same three choices for a product already in the order.
-  const NOT_A_PIECE = { custom_piece_id: null, custom_piece_code: null, customised: null, piece_measurements: null, custom_piece_photo: null };
+  const NOT_A_PIECE = { custom_piece_id: null, custom_piece_code: null, customised: null, piece_measurements: null, custom_piece_photo: null, stock_place: null };
   const lineColours = (d, colour, withDupatta) => {
     const row = designColour(d, colour);
     const named = findNamedColour(colour);
@@ -2026,7 +2076,7 @@ export default function ProductForm() {
     const added = (line.extras || []).filter((x) => !isOwn(x, line.design_extra) && !isOwn(x, v.extra));
     return { extras: [...startingExtras(d, v, extrasOnOffer({ product: d.product, design: d, all: globalExtras, choice: v }), outfitColour(d, colour), true), ...added] };
   };
-  const lineToStandard = (line, group, size) => {
+  const lineToStandard = (line, group, size, place) => {
     const v = group.variation;
     const withDupatta = hasDupatta(v.dupatta);
     const free = (stockPopup?.stock || []).filter((x) => x.variation_id === v.id && sameSize(x.size, size)).reduce((n, x) => n + x.inventory, 0);
@@ -2036,7 +2086,8 @@ export default function ProductForm() {
       fabric: v.fabric || null, top: v.top || "", bottom: v.bottom || "", design_extra: v.extra || "",
       ...extrasOfStock(line, v, group.colour || line.design_colour || ""),
       includes_dupatta: withDupatta, dupatta_type: withDupatta ? v.dupatta : null,
-      size, isKids: kids, category: kids ? "Kids" : "Women", quantity: Math.max(1, Math.min(line.quantity || 1, free)),
+      size, isKids: kids, category: kids ? "Kids" : "Women", quantity: Math.max(1, Math.min(line.quantity || 1, free, place?.qty ?? Infinity)),
+      stock_place: place ? placeField(place) : null,
       measurements: lineMeasurements(line, v.top, v.bottom, size), fulfilment: "ready",
     });
     if (line.custom_piece_id) letGoOfPiece(line.custom_piece_id);
@@ -2052,7 +2103,7 @@ export default function ProductForm() {
       const fields = customPieceLineFields({ ...piece, ...held }, d, advancePctFor(d.product, catalogueSettings, false));
       updateItem(line._id, {
         ...lineColours(d, piece.colour || "", fields.includes_dupatta),
-        image_url: designPhoto(d, piece), ...fields,
+        image_url: designPhoto(d, piece), ...fields, stock_place: placeOfPiece(piece),
         isKids: false, category: "Women", extras: [], additionals: [], quantity: 1,
         measurements: lineMeasurements(line, piece.top, piece.bottom, piece.size),
       });
@@ -2172,6 +2223,12 @@ export default function ProductForm() {
     if (designReadyOn && quantity > designReadyHere) {
       return { title: "Not enough ready pieces", message: `Only ${designReadyHere} ready piece(s) in size ${selectedSize}. Lower the quantity or choose Make to order.` };
     }
+    if (formPlaces.length && !formPlace) return { title: "Choose the location", message: "This piece is not in your store. Please choose where it is, under the size." };
+    if (formPlace && quantity > formPlace.qty) {
+      return { title: "Not enough pieces there", message: formPlace.id
+        ? `${formPlace.name} has only ${formPlace.qty} in size ${selectedSize}. Lower the quantity, then add the rest from another location as a second product.`
+        : `Only ${formPlace.qty} in size ${selectedSize} without a confirmed location. Lower the quantity or choose another location.` };
+    }
     return commsReservation();
   };
 
@@ -2215,6 +2272,7 @@ export default function ProductForm() {
     shopify_product_id: selectedProduct.shopify_product_id || null,
     // New-style design: built name, rule price, design fields (catalogue step 4).
     ...(designFieldsForNewLine() || {}),
+    ...(activeCustomPiece ? { stock_place: placeOfPiece(activeCustomPiece) } : formPlace ? { stock_place: placeField(formPlace) } : {}),
   });
 
   // One press at a time: a second tap while the first is checking does nothing.
@@ -3107,6 +3165,13 @@ export default function ProductForm() {
                     onReady={(v) => setDesignReady(!!v)}
                   />
                 )}
+                {formPlaces.length > 0 && !syncLoading && (
+                  <div className="of-places">
+                    <PlacePicker places={formPlaces} value={formPlace} label="Take it from"
+                      onPick={(p) => setPickedPlace({ key: placeKeyOf(selectedProduct.id, readyNow.variationId, selectedSize), id: p.id })} />
+                    <PlaceKey places={formPlaces} />
+                  </div>
+                )}
               </Section>
 
               {/* ---------- measurements ---------- */}
@@ -3205,6 +3270,7 @@ export default function ProductForm() {
                       <b>{item.product_name}</b>
                       <small>{[getItemCategory(item), `Size ${item.size}`, `Qty ${item.quantity}`].join(" · ")}</small>
                       <small>{item.delivery_date ? `Delivery ${formatDate(item.delivery_date)}` : "No delivery date"}</small>
+                      <LinePlace item={item} />
                       <span className="of-cart-foot">
                         <button type="button" onClick={() => toggleExpand(item._id)}>Edit</button>
                         {canSeeStock(item) && <button type="button" disabled={stockBusy} onClick={() => openStock(item.design_id, item._id)}>In stock</button>}
@@ -3262,6 +3328,9 @@ export default function ProductForm() {
         const fixed = onePiece || item.fulfilment === "ready";
         const readyMax = !onePiece && item.fulfilment === "ready" && designs[item.design_id]
           ? Math.max(1, readyCount(designs[item.design_id], choiceOfLine(item)) - readyInOrder(item.variation_id, item.size, item._id)) : Infinity;
+        // Release 59: where this ready piece is taken from, and how many are there.
+        const linePlaces = readyMax < Infinity && item.stock_place ? placesAt(item.product_id, item.variation_id, item.size, readyMax, item._id) : [];
+        const placeMax = Math.min(readyMax, linePlaces.find((p) => p.id === item.stock_place?.id)?.qty ?? Infinity);
         const activeName = expandedItemCategories[item._id] || "Kurta/Choga/Kaftan";
         const key = getCategoryKeyFromDisplayName(activeName) || activeName;
         const keys = new Set(["Height"]);
@@ -3280,6 +3349,9 @@ export default function ProductForm() {
               </div>
               <div className="of-drawer-body">
                 {canSeeStock(item) && <button type="button" className="of-btn of-see-stock" disabled={stockBusy} onClick={() => openStock(item.design_id, item._id)}>See pieces in stock</button>}
+                {item.stock_place && <div className="of-places">{linePlaces.length > 0
+                  ? <PlacePicker places={linePlaces} value={item.stock_place} label="Take it from" onPick={(p) => set({ stock_place: placeField(p), quantity: Math.min(item.quantity || 1, p.qty) })} />
+                  : <LinePlace item={item} />}</div>}
                 {isDesignLine(item) && (asIs
                   ? <div className="of-note is-custom">Custom piece {item.custom_piece_code}: sold as it is. {item.customised}</div>
                   : <DesignLineEditor design={designs[item.design_id]} item={item} onChange={(patch) => onDesignLineChange(item, patch)} hideColour />)}
@@ -3336,7 +3408,7 @@ export default function ProductForm() {
                 <h3>Quantity and delivery</h3>
                 <div className="of-grid is-pairs">
                   <Field label="Quantity">
-                    <Qty value={item.quantity || 1} plusDisabled={onePiece || (item.quantity || 1) >= readyMax} note={readyMax < Infinity ? `${readyMax} in stock` : ""}
+                    <Qty value={item.quantity || 1} plusDisabled={onePiece || (item.quantity || 1) >= placeMax} note={placeMax < Infinity ? `${placeMax} ${placeMax < readyMax ? "at this location" : "in stock"}` : ""}
                       onMinus={() => set({ quantity: Math.max(1, (item.quantity || 1) - 1) })} onPlus={() => set({ quantity: (item.quantity || 1) + 1 })} />
                   </Field>
                   {!isCommsOrder && (
@@ -3445,9 +3517,10 @@ export default function ProductForm() {
             pieces={stockPopup.pieces}
             busy={stockBusy}
             advanceCustom={advancePctFor(d.product, catalogueSettings, false)}
-            locationName={(id) => stockLocations.find((l) => l.id === id)?.name || ""}
+            placesOf={(g, size, qty) => placesAt(stockPopup.productId, g.variation.id, size, qty, stockPopup.lineId)}
+            placeOfPiece={placeOfPiece}
             note={losesWork ? "Choosing a custom piece removes the extras and customisation on this product." : ""}
-            onPickStandard={(g, size) => (line ? lineToStandard(line, g, size) : pickStandardStock(g, size))}
+            onPickStandard={(g, size, place) => (line ? lineToStandard(line, g, size, place) : pickStandardStock(g, size, place))}
             onPickCustom={(piece) => (line ? lineToCustomPiece(line, piece) : pickCustomPiece(piece))}
             onMakeToOrder={() => {
               if (line) { lineToMadeToOrder(line); return; }
