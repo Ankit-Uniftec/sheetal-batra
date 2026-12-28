@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { supabase } from "../../lib/supabaseClient";
 import { getItemCategory, sizeOptionsFor, CATEGORY_KIDS } from "../../utils/itemCategory";
 import { DELIVERY_CHOICES } from "../../utils/stores";
+import { changeOrderName } from "../../utils/clientName";
 
 // ============================================================
 // The Production Manager's order windows: Edit, Set Priority and Cancel.
@@ -111,6 +112,13 @@ export function PmEditOrderModal({ order, onClose, onSaved, showPopup }) {
         bottom_color: bottomColour,
         measurements: cleanMeasurements(m),
       } : it));
+      // A client's name goes through its own function, which keeps the old name on record.
+      // A B2B or stock order has no client: its name is saved as before.
+      const named = !order.is_b2b && !order.is_stock_order;
+      if (named && f.delivery_name.trim() !== (order.delivery_name || "").trim()) {
+        const r = await changeOrderName({ orderId: order.id, name: f.delivery_name, reason: "Changed by production while editing the order" });
+        if (!r.success) throw new Error(r.message);
+      }
       // The PDFs are made again on next open, so they show the change.
       try {
         if (order.order_no) {
@@ -121,7 +129,7 @@ export function PmEditOrderModal({ order, onClose, onSaved, showPopup }) {
       const { error } = await supabase.from("orders").update({
         items,
         delivery_date: f.delivery_date || null,
-        delivery_name: f.delivery_name,
+        ...(named ? {} : { delivery_name: f.delivery_name }),
         mode_of_delivery: f.mode_of_delivery,
         priority: f.priority || null,
         notes: f.notes || null,

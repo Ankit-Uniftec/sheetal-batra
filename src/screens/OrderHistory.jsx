@@ -11,6 +11,8 @@ import { birthdayMessage, birthdayWhen, upcomingBirthday, whatsappLink } from ".
 import { pts } from "../utils/loyalty";
 import ClientCircleDrawer from "../components/CollectorsCircle/ClientCircleDrawer";
 import { FlowTop } from "./OrderForm/OrderFormUi";
+import ProfileWindow from "./ClientName/ProfileWindow";
+import { savedPopup, withNewDetails } from "../utils/clientName";
 import useOrderActions from "./OrderView/useOrderActions";
 import { inr, Tag, Loading } from "./OrderView/OrderBits";
 import { creditNow, listed, summary } from "./ClientProfile/clientModel";
@@ -110,8 +112,9 @@ export default function OrderHistory() {
   const { showPopup, PopupComponent } = usePopup();
 
   // Customer info
-  const customerName = customerFromState?.name || profile?.full_name || "Customer";
-  const customerEmail = customerFromState?.email || profile?.email || "";
+  const [updating, setUpdating] = useState(false);
+  const customerName = (fromAssociate && profile?.full_name) || customerFromState?.name || profile?.full_name || "Customer";
+  const customerEmail = (fromAssociate && profile ? profile.email : customerFromState?.email || profile?.email) || "";
   const customerPhone = customerFromState?.phone || profile?.phone || "";
 
   // Load orders
@@ -323,6 +326,8 @@ export default function OrderHistory() {
 
   const { buttons, windows } = useOrderActions({
     setOrders, setProfile, staff: !!fromAssociate, readOnly, saEmail, showPopup,
+    // Only a store manager comes here without an SA's email; the database checks the role again.
+    nameAfterDelivery: !!fromAssociate && !saEmail,
     clientPhone: profile?.phone || customerFromState?.phone,
   });
   const openOrder = (order) => navigate(`/order/${order.id}`, {
@@ -388,6 +393,19 @@ export default function OrderHistory() {
     <div className="of ov cp">
       {PopupComponent}
       {windows}
+      {updating && (
+        <ProfileWindow profileId={clientId} onClose={() => setUpdating(false)}
+          onDone={(r) => {
+            setUpdating(false);
+            setProfile((p) => (p ? { ...p, full_name: r.name, email: r.email, gender: r.gender, dob: r.dob } : p));
+            setOrders((prev) => withNewDetails(prev, r));
+            // Coming back to this page must not bring the old details with it.
+            const kept = { ...customerFromState, name: r.name, email: r.email };
+            sessionStorage.setItem("oh_customer", JSON.stringify(kept));
+            if (location.state?.customer) navigate(`${location.pathname}${location.search}`, { replace: true, state: { ...location.state, customer: kept } });
+            showPopup(savedPopup(r));
+          }} />
+      )}
       <FlowTop title={title} onBack={handleBack} onLogo={handleBack} />
 
       <div className="ov-body">
@@ -440,7 +458,8 @@ export default function OrderHistory() {
         {tab === "drafts" && <ClientDrafts drafts={draftOrders} loading={draftsLoading} continuing={continuingDraft} deleting={deletingDraft} onContinue={handleContinueDraft} onDelete={handleDeleteDraft} />}
         {tab === "details" && (
           <ClientDetails client={{ name: customerName, phone: customerPhone, email: customerEmail }} profile={profile} orders={shown} measurements={measurementsHistory}
-            accounts={circle?.data?.accounts || []} visits={visits} first={sum.first} staff={staff} />
+            accounts={circle?.data?.accounts || []} visits={visits} first={sum.first} staff={staff}
+            clientId={clientId} onUpdate={staff && clientId && !readOnly ? () => setUpdating(true) : null} />
         )}
       </div>
     </div>

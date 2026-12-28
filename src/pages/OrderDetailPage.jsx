@@ -14,6 +14,7 @@ import PaymentProofsPanel from "../components/PaymentProofsPanel";
 import ExchangePanel from "../components/ExchangePanel";
 import { isExchangeOrder } from "../utils/exchange";
 import { FlowTop, Section, Fact } from "../screens/OrderForm/OrderFormUi";
+import NameHistory, { useNameChanges } from "../screens/ClientName/NameHistory";
 import useOrderActions, { OrderButtons } from "../screens/OrderView/useOrderActions";
 import { inr, orderAmount, measurementGroups, Photo, StatusPill, Tag, Loading, ItemFacts } from "../screens/OrderView/OrderBits";
 import "../screens/OrderForm/orderForm.css";
@@ -331,9 +332,10 @@ export default function OrderDetailPage() {
   const { buttons, windows } = useOrderActions({
     // One order here: run the list change on it and keep the result.
     setOrders: (change) => setOrder((cur) => (cur ? change([cur]).find((x) => x.id === cur.id) || cur : cur)),
-    staff: true, readOnly: !!location.state?.readOnly, saEmail: location.state?.saEmail || null, noExchange: fromCeo, askRevokeReason: fromCeo, stockRules: fromCeo,
+    staff: true, readOnly: !!location.state?.readOnly, saEmail: location.state?.saEmail || null, noExchange: fromCeo, askRevokeReason: fromCeo, stockRules: fromCeo, nameAfterDelivery: fromCeo || !location.state?.saEmail, // the CEO or a store manager
     clientPhone: customerFromState?.phone, showPopup,
   });
+  const nameChanges = useNameChanges({ orderId: canAct ? order?.id : null, refresh: order?.delivery_name });
 
   // Navigation. Back should WALK history, not push a fresh route — pushing
   // "/orderHistory" created a new entry, so the user's subsequent Back from
@@ -539,6 +541,9 @@ export default function OrderDetailPage() {
                 <Fact label="Sales associate">{order.salesperson && <>{order.salesperson}{order.salesperson_phone && <small>{formatPhoneNumber(order.salesperson_phone)}</small>}</>}</Fact>
               </dl>
             </Section>
+            {nameChanges?.length > 0 && (
+              <Section title="Name history" hint="Changes to the client's name or email on this order"><NameHistory rows={nameChanges} forOrder={order.id} /></Section>
+            )}
           </aside>
         </div>
       </div>

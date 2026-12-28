@@ -178,7 +178,7 @@ export default function CEODashboard() {
             updateSnapshotOrders(currentUserEmail, fresh);
         }).catch((err) => console.error("Order re-read failed:", err));
     }, [setOrders, currentUserEmail]);
-    const orderActions = useOrderActions({ setOrders: syncOrders, staff: true, noExchange: true, askRevokeReason: true, stockRules: true, showPopup });
+    const orderActions = useOrderActions({ setOrders: syncOrders, staff: true, noExchange: true, askRevokeReason: true, stockRules: true, nameAfterDelivery: true, showPopup });
 
     const applyExtras = useCallback((x) => {
         setQcRecords(x.qc || []);

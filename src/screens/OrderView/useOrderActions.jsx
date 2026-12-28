@@ -15,6 +15,9 @@ import UpdatePaymentModal from "../../components/UpdatePaymentModal";
 import { canUpdatePayment, recordPayment, paymentRecordedPopup } from "../../utils/recordPayment";
 import DeliveryPaymentModal from "../../components/DeliveryPaymentModal";
 import { canMarkDelivered, isDirectDelivery, markOrderDelivered, confirmDelivery } from "../../utils/deliverOrder";
+import Reasons from "./Reasons";
+import NameWindow from "../ClientName/NameWindow";
+import { canRenameOrder, withNewDetails } from "../../utils/clientName";
 import "./windows.css";
 
 // ============================================================
@@ -111,22 +114,6 @@ const REFUND_REASONS = [
   { value: "other", label: "Other" },
 ];
 
-/** One reason out of a few, one tap. */
-function Reasons({ options, value, onPick, other, onOther }) {
-  return (
-    <>
-      <div className="ov-reasons" role="radiogroup" aria-label="Reason">
-        {options.map((r) => (
-          <button key={r.value} type="button" role="radio" aria-checked={value === r.value} onClick={() => onPick(r.value)}>{r.label}</button>
-        ))}
-      </div>
-      {value === "other" && (
-        <textarea className="of-input" value={other} onChange={(e) => onOther(e.target.value)} placeholder="What is the reason?" aria-label="Reason in words" autoFocus />
-      )}
-    </>
-  );
-}
-
 const TITLES = { cancel: "Cancel this order?", revoke: "Revoke this order?", return: "Return for store credit", refund: "Ask for a refund" };
 const CONFIRM = { cancel: "Cancel the order", revoke: "Revoke the order", return: "Give store credit", refund: "Send the request" };
 
@@ -143,8 +130,9 @@ const CONFIRM = { cancel: "Cancel the order", revoke: "Revoke the order", return
  * @param {boolean} [p.askRevokeReason] a revoke needs a reason too, saved where a cancel's is
  * @param {boolean} [p.stockRules] a stock order has no client and no payment: leave out
  *   payment, edit, return, refund and the customer PDF for it
+ * @param {boolean} [p.nameAfterDelivery] the CEO and store managers may still change the client's name once delivered
  */
-export default function useOrderActions({ setOrders, setProfile, clientPhone, staff, readOnly, saEmail, noExchange, askRevokeReason, stockRules, showPopup }) {
+export default function useOrderActions({ setOrders, setProfile, clientPhone, staff, readOnly, saEmail, noExchange, askRevokeReason, stockRules, nameAfterDelivery, showPopup }) {
   const [actionLoading, setActionLoading] = useState(null);
   const [pdfLoading, setPdfLoading] = useState(null);
   const [warehousePdfLoading, setWarehousePdfLoading] = useState(null);
@@ -158,6 +146,7 @@ export default function useOrderActions({ setOrders, setProfile, clientPhone, st
   const [actionReason, setActionReason] = useState("");
   const [actionOtherReason, setActionOtherReason] = useState("");
   const [exchangeFor, setExchangeFor] = useState(null);
+  const [nameFor, setNameFor] = useState(null);
   const [selectedReturnItems, setSelectedReturnItems] = useState([]); // item indexes of a partial return
 
   // ==================== PERMISSION HELPERS ====================
@@ -651,6 +640,7 @@ export default function useOrderActions({ setOrders, setProfile, clientPhone, st
       pay: mine && canUpdatePayment(order),
       // Staff only: a customer must not be able to close their own order.
       deliver: staff && mine && canMarkDelivered(order),
+      rename: staff && mine && canRenameOrder(order, nameAfterDelivery),
       cancel: mine && canCancel(order),
       revoke: mine && canRevoke(order),
       exchange: !noExchange && mine && exchangeEligibility(order).canOpen,
@@ -677,6 +667,7 @@ export default function useOrderActions({ setOrders, setProfile, clientPhone, st
       !c.stock && { key: "cpdf", label: pdfLoading === order.id ? "Opening" : "Customer PDF", run: () => handlePrintPdf(order), disabled: pdfLoading === order.id },
       { key: "wpdf", label: warehousePdfLoading === order.id ? "Opening" : "Warehouse PDF", run: () => handlePrintWarehousePdf(order, c.stock), disabled: warehousePdfLoading === order.id },
       files > 0 && { key: "files", label: attachmentLoading === order.id ? "Downloading" : `Attachments (${files})`, run: () => handleDownloadAttachments(order), disabled: attachmentLoading === order.id },
+      c.rename && { key: "name", label: "Change client name", run: () => setNameFor(order) },
       c.exchange && { key: "exchange", label: order.is_gifting ? "Exchange gift" : "Exchange", run: () => setExchangeFor(order) },
       c.return && { key: "return", label: "Return for store credit", run: () => openActionModal("return", order) },
       c.refund && { key: "refund", label: "Refund request", run: () => openActionModal("refund", order) },
@@ -723,6 +714,14 @@ export default function useOrderActions({ setOrders, setProfile, clientPhone, st
             });
           }}
         />
+      )}
+      {nameFor && (
+        <NameWindow order={nameFor} onClose={() => setNameFor(null)}
+          onDone={(r) => {
+            setOrders((prev) => withNewDetails(prev, r));
+            setNameFor(null);
+            showPopup({ type: "success", title: "Name Changed", message: `Order ${nameFor.order_no} is now under ${r.name}. Its PDFs will show the new name.`, confirmText: "Ok" });
+          }} />
       )}
       {act && (
         <div className="of ov-layer">

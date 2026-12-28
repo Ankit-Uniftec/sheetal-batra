@@ -1,0 +1,23 @@
+/* The change-name and update-profile windows, and the history of changes. */
+.of .cn-window .of-field { margin-top: 16px; }
+.of .cn-window .of-field > span { font-size: 14px; font-weight: 500; color: var(--saf-ink-2) !important; }
+.of .cn-window h3 { margin: 20px 0 0; font-family: inherit !important; font-size: 15px; font-weight: 500; color: var(--saf-ink) !important; }
+.of .cn-window .ov-reasons { margin-top: 8px; }
+.of .cn-window .ov-reasons small { display: block; margin-top: 2px; font-size: 13.5px; color: var(--saf-ink-2) !important; }
+.of .cn-window .cn-note { margin-top: 12px; font-size: 13.5px; }
+.of .cn-window .cn-error { padding: 10px 14px; border-radius: 12px; background: #fbe6e0; color: #9c3a22 !important; }
+.of .cn-window .cn-warn { padding: 10px 14px; border-radius: 12px; background: #fdf1dc; color: #7a4a00 !important; }
+.of .cn-window .cn-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 16px; }
+.of .cn-window .cn-grid .of-field { margin: 0; }
+.of .cn-window .cn-grid .is-wide { grid-column: 1 / -1; }
+.of .cn-window .of-input:disabled { background: #f7f3e8; color: var(--saf-ink-2) !important; -webkit-text-fill-color: currentColor; opacity: 1; }
+.of .cn-pick { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.of .cn-pick button { min-height: 44px; border: 1px solid var(--saf-line); border-radius: 12px; background: #fff; font-size: 15px; color: var(--saf-ink) !important; cursor: pointer; }
+.of .cn-pick button[aria-checked="true"] { border-color: var(--saf-gold); background: var(--saf-gold-soft); font-weight: 500; color: var(--saf-gold-deep) !important; }
+@media (max-width: 420px) { .of .cn-window .cn-grid { grid-template-columns: 1fr; } }
+
+.cn-history { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.cn-history li + li { padding-top: 12px; border-top: 1px solid #f0e9d8; }
+.cn-history b { display: block; font-weight: 500; overflow-wrap: anywhere; }
+.cn-history em { display: inline-block; min-width: 74px; font-style: normal; font-weight: 400; opacity: .7; }
+.cn-history small { display: block; margin-top: 3px; font-size: 13.5px; line-height: 1.45; opacity: .8; }

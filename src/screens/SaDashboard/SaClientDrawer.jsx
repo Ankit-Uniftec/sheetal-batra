@@ -9,6 +9,8 @@ import { usualSize } from "../../utils/customerInsights";
 import { measurementGroups } from "../OrderView/OrderBits";
 import { Drawer, Icon, Seg, Table } from "../CeoDashboard/CeoUi";
 import { CsvButton, slug, Stat } from "../CeoDashboard/dashKit";
+import ProfileWindow from "../ClientName/ProfileWindow";
+import NameHistory, { useNameChanges } from "../ClientName/NameHistory";
 import { BirthdayBadge, WishButton } from "./SaBirthdays";
 import { Dots, inr, OrdersList } from "./SaCommon";
 import { DraftTable } from "./SaDrafts";
@@ -32,7 +34,9 @@ export default function ClientDrawer({ client: c, ctx, onClose, onBack }) {
   const [measures, setMeasures] = useState(undefined);
   const [circle, setCircle] = useState(undefined);
   const [circleOpen, setCircleOpen] = useState(false);
+  const [updating, setUpdating] = useState(false);
   const id = c.user_id;
+  const nameChanges = useNameChanges({ profileId: id, refresh: JSON.stringify([profile, c.orders.map((o) => o.delivery_name)]) });
 
   const loadCircle = useCallback(async () => {
     const [detail, s, tiers, me] = await Promise.all([loadClientDetail(id), loadSettings(), loadTiers(), loadMe()]);
@@ -158,10 +162,13 @@ export default function ClientDrawer({ client: c, ctx, onClose, onBack }) {
             <p className="pm-dsection">Personal Details</p>
             {profile === undefined ? <Dots /> : profile === null ? lost : (
               <div className="pm-od-details">
-                {[["Name", profile.full_name || c.name], ["Phone", profile.phone || c.phone], ["Email", profile.email || c.email], ["Gender", profile.gender], ["Birthday", birthdayDate(dob)]]
+                {[["Name", profile.full_name || c.name], ["Phone", profile.phone || c.phone], ["Email", profile.email], ["Gender", profile.gender], ["Birthday", birthdayDate(dob)]]
                   .map(([k, v]) => <div key={k} className="pm-od-item"><span>{k}</span><b>{v || "Not given"}</b></div>)}
               </div>
             )}
+            <p className="pm-dsection">Profile History</p>
+            <NameHistory rows={nameChanges} />
+            <div className="gm-actions sa-after"><button type="button" className="ceo-btn" onClick={() => setUpdating(true)}><Icon name="edit" />Update Profile</button></div>
             <p className="pm-dsection">Measurements <span className="pm-dsection-note">in inches, newest first</span></p>
             {measures === undefined ? <Dots /> : measures === null ? lost : !measures.length ? <p className="pm-muted">No saved measurements.</p> : (
               <div className="sa-measures">
@@ -178,6 +185,14 @@ export default function ClientDrawer({ client: c, ctx, onClose, onBack }) {
           </>
         )}
       </Drawer>
+      {updating && (
+        <ProfileWindow profileId={id} onClose={() => setUpdating(false)}
+          onDone={(r) => {
+            setUpdating(false);
+            setProfile((p) => (p ? { ...p, full_name: r.name, email: r.email, gender: r.gender, dob: r.dob } : p));
+            ctx.onProfileSaved(id, r);
+          }} />
+      )}
       {circleOpen && circle && (
         <ClientCircleDrawer profileId={id} onClose={() => setCircleOpen(false)} cfg={circle.cfg} tiers={circle.tiers} me={circle.me} />
       )}
