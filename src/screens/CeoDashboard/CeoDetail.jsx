@@ -176,8 +176,8 @@ function ClientDetail({ phone, ctx, open, onRenamed }) {
       <Pills title="Sales Associates" rows={p.people} />
       {profileId && (
         <Section title="Profile History">
-          <NameHistory rows={nameChanges} />
-          <button type="button" className="ceo-btn is-block" onClick={() => setUpdating(true)}>Update Profile</button>
+          <NameHistory rows={nameChanges} card />
+          <button type="button" className="ceo-btn is-block cn-under" onClick={() => setUpdating(true)}>Update Profile</button>
         </Section>
       )}
       <Section title={`All Orders (${num(p.orders.length)})`}><OrderList orders={p.orders} open={open} /></Section>

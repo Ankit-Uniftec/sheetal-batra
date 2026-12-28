@@ -18,6 +18,17 @@
 
 .cn-history { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
 .cn-history li + li { padding-top: 12px; border-top: 1px solid #f0e9d8; }
-.cn-history b { display: block; font-weight: 500; overflow-wrap: anywhere; }
-.cn-history em { display: inline-block; min-width: 74px; font-style: normal; font-weight: 400; opacity: .7; }
+.cn-history b { display: flex; font-weight: 500; overflow-wrap: anywhere; }
+.cn-history em { flex: 0 0 74px; font-style: normal; font-weight: 400; opacity: .7; }
 .cn-history small { display: block; margin-top: 3px; font-size: 13.5px; line-height: 1.45; opacity: .8; }
+.cn-more { min-height: 44px; margin-top: 8px; padding: 0; border: 0; background: none; font: inherit; font-size: 14px; font-weight: 500; color: #7a5a10 !important; cursor: pointer; }
+.cn-more:hover { text-decoration: underline; }
+
+/* In the side panels: the same white card as the details above it. */
+.cn-card { padding: 12px 14px; border: 1px solid #ece5d2; border-radius: 12px; background: #fff; }
+.cn-card p { margin: 0; }
+.cn-card .cn-history b { font-size: 14px; line-height: 1.55; }
+.cn-card .cn-history small { font-size: 13px; }
+.cn-card .cn-more { margin-bottom: -10px; }
+.cn-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.cn-under { margin-top: 12px; }

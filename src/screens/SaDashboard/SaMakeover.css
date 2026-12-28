@@ -307,8 +307,24 @@
 @media (max-width: 560px) { .ceo.sa .sa-bday-btns { flex: 1 1 100%; } .ceo.sa .sa-bday-btns .ceo-btn { flex: 1; justify-content: center; } }
 
 .ceo.sa .sa-measures { display: grid; gap: 8px; }
-.ceo.sa .sa-measures > div { padding: 11px 12px; border: 1px solid var(--ceo-line); border-radius: 11px; }
-.ceo.sa .sa-measures > div > b { font-weight: 500; }
-.ceo.sa .sa-measures p { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 6px; font-size: 13.5px; color: var(--ceo-ink-2) !important; }
-.ceo.sa .sa-measures p em { flex: 0 0 90px; font-style: normal; color: var(--ceo-ink-3) !important; }
-.ceo.sa .sa-measures p b { font-weight: 500; }
+.ceo.sa .sa-measures > div { padding: 12px 14px; border: 1px solid #ece5d2; border-radius: 12px; background: #fff; }
+.ceo.sa .sa-measures-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.ceo.sa .sa-measures-head b { font-size: 14px; font-weight: 500; }
+.ceo.sa .sa-measures small { display: block; margin-top: 2px; font-size: 12.5px; line-height: 1.45; color: var(--ceo-ink-3) !important; }
+.ceo.sa .sa-measures dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 18px; margin: 10px 0 0; font-size: 13.5px; }
+.ceo.sa .sa-measures dt { font-weight: 400; color: var(--ceo-ink-3) !important; }
+.ceo.sa .sa-measures dd { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0; color: var(--ceo-ink-2) !important; }
+.ceo.sa .sa-measures dd b { font-weight: 500; color: var(--ceo-ink) !important; }
+/* Straight inside the side panel, the panel's own gap already separates the parts. */
+.ceo.sa .ceo-drawer-body > :is(.gm-actions, .sa-tabs, .sa-client-tags, .sa-listnote) { margin: 0; }
+.ceo.sa .ceo-drawer-body > .ceo-tools { margin-top: 0; margin-bottom: 0; }
+.ceo.sa .ceo-drawer-body > .pm-dsection, .ceo.sa .cn-head .pm-dsection { margin: 0; }
+.ceo.sa .ceo-drawer-body > .pm-dsection { margin: 6px 0 -8px; }
+.ceo.sa .ceo-drawer-body > .cn-head { margin-bottom: -6px; }
+@media (min-width: 641px) { .ceo.sa .ceo-drawer-body .sa-ordercell b { max-width: 220px; } }
+@media (max-width: 640px) {
+  .ceo.sa .sa-lg-only { display: none; }
+  .ceo.sa .sa-client-acts .ceo-btn { flex: 1 1 auto; justify-content: center; padding-left: 9px; padding-right: 9px; }
+  .ceo.sa .ceo-drawer-body .sa-tabs .ceo-seg { width: 100%; }
+  .ceo.sa .ceo-drawer-body .sa-tabs .ceo-seg button { flex: 1 0 auto; justify-content: center; padding: 6px 8px; }
+}

@@ -96,7 +96,7 @@ export default function OrderDrawer({ order: o, ctx, onClose, onBack }) {
               {o.cancellation_reason && <div className="pm-od-item is-wide"><span>Cancellation reason</span><b>{o.cancellation_reason}</b></div>}
               {o.exchange_reason && <div className="pm-od-item is-wide"><span>Exchange / return reason</span><b>{o.exchange_reason}</b></div>}
             </div>
-            {nameChanges?.length > 0 && <><p className="pm-dsection">Name History</p><NameHistory rows={nameChanges} forOrder={o.id} /></>}
+            {nameChanges?.length > 0 && <><p className="pm-dsection">Name History</p><NameHistory rows={nameChanges} forOrder={o.id} date={fmtDate} card /></>}
           </section>
 
           <section>
