@@ -93,6 +93,17 @@ test("combinations export with the values a stock order names them by", () => {
   expect(rows).toEqual([expect.objectContaining({ sku_id: "", design_sku: "SKU-5000", color: "Red|Gold", top: "Kurta", dupatta_type: "Dupatta", sizes: "S|M", on_hand: 2 })]);
 });
 
+test("gender and category: read from the file, checked against the lists, and exported", () => {
+  const base = { design: "Raha", base_price: "100", colour: ctx.colours[0], top_options: "Kurta", sizes: "M" };
+  const tags = { ready: true, categories: ["Suits", "Gowns"] };
+  const one = (extra, more = { tags }) => readDesignFile({ headers: Object.keys({ ...base, ...extra }), data: [{ ...base, ...extra }] }, { ...ctx, ...more }).designs[0];
+  expect(one({ genders: "women|Kids", categories: "suits" }).draft).toMatchObject({ genders: ["Women", "Kids"], categories: ["Suits"] });
+  expect(one({}).draft).toMatchObject({ genders: [], categories: [] }); // both optional
+  expect(one({ genders: "Ladies", categories: "Capes" }).errors.join(" ")).toMatch(/genders "Ladies".*No category called "Capes"/);
+  expect(one({}, {}).draft.genders).toBeUndefined(); // fields not on this database yet
+  expect(designExportRows([{ product: { name: "Raha", genders: ["Women"], categories: ["Suits", "Gowns"] } }])[0]).toMatchObject({ genders: "Women", categories: "Suits|Gowns" });
+});
+
 test("the template's example row itself is never imported", () => {
   expect(read(DESIGN_TEMPLATE_ROWS).designs[0].errors[0]).toMatch(/template's example design/);
 });

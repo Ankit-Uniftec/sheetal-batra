@@ -5,6 +5,7 @@ import { colourRowsToAdd, comboKey, realOptions, rowsForSave } from "./designMod
 import { loadCustomPieces, isFreePiece } from "./customPieces";
 import { withoutPaused } from "./salePause";
 import { loadCelebrities, saveCelebrities } from "./celebrities";
+import { saveCategoryNames } from "./productTagsData";
 
 // ============================================================
 // Catalogue upgrade (Release 40), step 3: reading and saving new-style designs.
@@ -115,6 +116,7 @@ async function rememberOptionValues(draft, userEmail) {
 export async function saveDesign(draft, userEmail) {
   const { product, colours, variations, rules } = rowsForSave(draft);
   await rememberOptionValues(draft, userEmail);
+  if (draft.genders) await saveCategoryNames(draft.categories);
 
   // 1. the design row
   let productId = draft.id;

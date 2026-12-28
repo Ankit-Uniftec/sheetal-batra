@@ -6,6 +6,9 @@ import {
   createProduct, updateProduct, createCollection, setProductCollections, setCollectionYears, placeStock, newRequestId,
   setNoDiscountAmounts, checkStockRoomLogin,
 } from "./stockRoomData";
+import { TagFields } from "./TagFields";
+import { cleanGenders, cleanTags } from "../../utils/catalogue/productTags";
+import { loadCategoryList, saveCategoryNames } from "../../utils/catalogue/productTagsData";
 import { readShopifyStock } from "./stockRoomShopify";
 import { checkDuplicateName, SIZE_OPTIONS } from "../../components/AddProduct/csvHelpers";
 import { STORE_CATEGORIES, DEFAULT_STORE_CATEGORY } from "../../utils/storeCategory";
@@ -65,6 +68,8 @@ export default function ProductEditor({ productId, view, user, onClose, onDone }
   // Part of the price that % discount codes leave out (Release 39), e.g. a
   // dupatta or potli charge. Never shown to clients or on the order form.
   const [noDiscount, setNoDiscount] = useState("0");
+  const [tags, setTags] = useState(null); // { genders, categories }; null where the database has no such fields (r60_01)
+  const [categoryList, setCategoryList] = useState([]);
   const [applyTwin, setApplyTwin] = useState(true);
   const [imageUrl, setImageUrl] = useState("");
   const [storeCategory, setStoreCategory] = useState(DEFAULT_STORE_CATEGORY);
@@ -93,10 +98,12 @@ export default function ProductEditor({ productId, view, user, onClose, onDone }
     let alive = true;
     (async () => {
       try {
-        const [opts, names] = await Promise.all([loadProductFormOptions(), loadLiveProductNames()]);
+        const [opts, names, cats] = await Promise.all([loadProductFormOptions(), loadLiveProductNames(), loadCategoryList()]);
         if (!alive) return;
         setOptions(opts);
         setLiveNames(names);
+        setCategoryList(cats.categories);
+        if (cats.ready) setTags({ genders: [], categories: [] });
         if (!isEdit) {
           const next = await fetchNextSku();
           if (alive) setSku(next);
@@ -112,6 +119,7 @@ export default function ProductEditor({ productId, view, user, onClose, onDone }
         setBasePrice(product.base_price != null ? String(product.base_price) : "");
         setNoDiscount(String(Math.round(Number(product.discount_exempt_amount) || 0)));
         setImageUrl(product.image_url || "");
+        if (product.genders) setTags({ genders: product.genders, categories: product.categories || [] });
         setStoreCategory(product.store_category || DEFAULT_STORE_CATEGORY);
         setTops(product.top_options || []);
         setBottoms(product.bottom_options || []);
@@ -315,7 +323,9 @@ export default function ProductEditor({ productId, view, user, onClose, onDone }
         has_dupatta: hasDupatta === "yes",
         default_dupatta_color: hasDupatta === "yes" ? (dupattaColor.trim() || defaultColor.trim() || null) : null,
         discount_exempt_amount: Math.round(Number(noDiscount || 0)),
+        ...(tags ? { genders: cleanGenders(tags.genders), categories: cleanTags(tags.categories) } : {}),
       };
+      if (tags) await saveCategoryNames(tags.categories);
       const variantId = (s) => normalizeShopifyId(grid[s].vid, "ProductVariant") || null;
 
       let saved;
@@ -596,6 +606,7 @@ export default function ProductEditor({ productId, view, user, onClose, onDone }
           {chosenCollections.length % 2 === (chosenCollections.length ? 1 : 0) && <div />}
         </FieldRow>
       )}
+      {tags && <TagFields id="pf" listed={categoryList} genders={tags.genders} categories={tags.categories} onChange={(c) => setTags((t) => ({ ...t, ...c }))} />}
       <FieldRow>
         <PField label="SKU Code" htmlFor="pf-sku" help={isEdit ? "SKUs are printed on tags, so they never change." : "Generated as the next free SKU-NNNN."}>
           <input id="pf-sku" className="sr-input" value={sku} placeholder="Assigned on save" disabled />

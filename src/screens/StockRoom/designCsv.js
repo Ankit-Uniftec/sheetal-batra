@@ -15,13 +15,14 @@
 import { buildCombos, comboKey, optionsOf, validateDesign, OPTION_KINDS, NO_DUPATTA, NO_PART } from "../../utils/catalogue/designModel";
 import { hasDupatta } from "../../utils/catalogue/designPrice";
 import { STORE_CATEGORIES, DEFAULT_STORE_CATEGORY } from "../../utils/storeCategory";
+import { GENDERS } from "../../utils/catalogue/productTags";
 import { SIZE_OPTIONS } from "../../components/AddProduct/csvHelpers";
 
 export const DESIGN_SIZES = SIZE_OPTIONS.filter((s) => s !== "7XL" && s !== "8XL" && s !== "XXL");
 
 export const DESIGN_COLUMNS = [
   "design_sku", "design", "store_category", "base_price", "no_discount_amount", "sizes",
-  "collections", "on_sale", "advance_standard_pct", "advance_custom_pct", "design_image_url",
+  "collections", "genders", "categories", "on_sale", "advance_standard_pct", "advance_custom_pct", "design_image_url",
   "colour", "colour_image_url",
   "fabric_options", "top_options", "bottom_options", "dupatta_options", "extra_options", "add_on_extras",
   "combinations_off", "price_rules",
@@ -43,7 +44,7 @@ const pick = (list, v) => (list || []).find((x) => low(x) === low(v));
 export const DESIGN_TEMPLATE_ROWS = [
   {
     design_sku: "", design: "Raha (EXAMPLE - DELETE BEFORE IMPORT)", store_category: "All Stores", base_price: "37500", no_discount_amount: "0",
-    sizes: "XS|S|M|L|XL|2XL", collections: "", on_sale: "no", advance_standard_pct: "", advance_custom_pct: "",
+    sizes: "XS|S|M|L|XL|2XL", collections: "", genders: "Women", categories: "", on_sale: "no", advance_standard_pct: "", advance_custom_pct: "",
     design_image_url: "", colour: "Burnt Orange", colour_image_url: "https://cdn.shopify.com/s/files/example-orange.jpg",
     fabric_options: "", top_options: "Kurta|Long Kurta", bottom_options: "Palazzo|Salwar", dupatta_options: "Dupatta|Without Dupatta", extra_options: "", add_on_extras: "",
     combinations_off: "Long Kurta, Palazzo, Without Dupatta", price_rules: "top=Long Kurta:+2000; size=2XL:+1500",
@@ -62,6 +63,7 @@ const DESIGN_GUIDE = [
   "extra_options: an extra that makes a combination of its own, with its own stock (e.g. a Dress with Slip). The outfit is also sold without it. To switch a mix off, add the extra at the end of its combinations_off entry.",
   "add_on_extras: extras a client can add to any combination (e.g. Potli). The order forms offer these and the extra_options only.",
   "bottom_options: add No bottom when one of the tops is sold on its own (e.g. a Dress).",
+  "genders: optional, any of Women, Men, Kids (e.g. Women|Kids). categories: optional, names from the category list (Products > Categories).",
   "price_rules: separated by ; as values:amount. +2000 / -500 adds to the starting price, =48000 sets the price. Values: colour, fabric, top, bottom, dupatta, extra, size, joined by & (e.g. colour=Red&top=Kurta:=48000).",
   "on_sale: yes puts the design on the order form; blank or no saves it as a draft.",
 ];
@@ -213,6 +215,19 @@ export function readDesignFile(parsed, ctx) {
       else if (!collectionIds.includes(c.id)) collectionIds.push(c.id);
     });
 
+    const genders = [];
+    pipes(head.genders).forEach((v) => {
+      const hit = pick(GENDERS, v);
+      if (!hit) errors.push(`genders "${v}" is not one of ${GENDERS.join(", ")}.`);
+      else if (!genders.includes(hit)) genders.push(hit);
+    });
+    const categories = [];
+    pipes(head.categories).forEach((v) => {
+      const hit = pick(ctx.tags?.categories, v);
+      if (!hit) errors.push(`No category called "${v}". Add it first: Products, then Categories.`);
+      else if (!categories.includes(hit)) categories.push(hit);
+    });
+
     const colours = [];
     g.rows.forEach((r) => {
       if (blank(r.raw.colour)) { errors.push(`${at(r)}: colour is required.`); return; }
@@ -227,6 +242,7 @@ export function readDesignFile(parsed, ctx) {
       basePrice: nums.base_price, noDiscount: nums.no_discount_amount === "" ? 0 : nums.no_discount_amount,
       advanceStandard: nums.advance_standard_pct, advanceCustom: nums.advance_custom_pct,
       sizes: orderedSizes, imageUrl: clean(head.design_image_url), colours, options, addOns, off: [], rules: [],
+      ...(ctx.tags?.ready ? { genders, categories } : {}),
     };
 
     // combinations to switch off
@@ -275,7 +291,7 @@ export function designExportRows(designs) {
     const head = {
       design_sku: p.sku_id || "", design: p.name, store_category: p.store_category || DEFAULT_STORE_CATEGORY,
       base_price: Math.round(Number(p.base_price) || 0), no_discount_amount: Math.round(Number(p.discount_exempt_amount) || 0),
-      sizes: (p.available_size || []).join("|"), collections: collections.join("|"), on_sale: p.is_draft ? "no" : "yes",
+      sizes: (p.available_size || []).join("|"), collections: collections.join("|"), genders: (p.genders || []).join("|"), categories: (p.categories || []).join("|"), on_sale: p.is_draft ? "no" : "yes",
       advance_standard_pct: p.advance_standard_pct ?? "", advance_custom_pct: p.advance_custom_pct ?? "", design_image_url: p.image_url || "",
       fabric_options: opts.fabric.join("|"), top_options: opts.top.join("|"), bottom_options: opts.bottom.join("|"),
       dupatta_options: opts.dupatta.join("|"), extra_options: opts.extra.join("|"), add_on_extras: (p.extra_options || []).join("|"),
@@ -289,7 +305,7 @@ export function designExportRows(designs) {
 
 export const COMBINATION_COLUMNS = [
   "sku_id", "design_sku", "design", "combination", "color", "fabric", "top", "bottom", "dupatta_type", "design_extra",
-  "sizes", "on_hand", "mrp", "stock_value", "status",
+  "sizes", "on_hand", "mrp", "stock_value", "status", "genders", "categories",
 ];
 
 /**
@@ -308,6 +324,7 @@ export function combinationExportRows(rows) {
       dupatta_type: c.dupatta || "", design_extra: c.extra || "",
       sizes: (r.stock?.sizes || []).join("|"), on_hand: r.stock?.total ?? 0, mrp: Math.round(r.price || 0), stock_value: Math.round(r.value || 0),
       status: c.active === false ? "Not sold any more" : p.is_draft ? "Draft" : p.sale_paused || p.combo_paused ? "Switched off" : r.status || "",
+      genders: (p.genders || []).join("|"), categories: (p.categories || []).join("|"),
     };
   });
 }

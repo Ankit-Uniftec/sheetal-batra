@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { extrasQty, withExtrasRule } from "../utils/orderLine";
 import { getItemCategory, KIDS_SIZE_OPTIONS, isCustomMensProduct } from "../utils/itemCategory";
+import { listedFor } from "../utils/catalogue/productTags";
 import { useNavigate, useLocation } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { supabase } from "../lib/supabaseClient";
@@ -1352,7 +1353,7 @@ export default function ProductForm() {
     if ((syncEnabled || selectedProduct.is_custom_piece === true) && isKidsProduct) {
       setIsKidsProduct(false);
     }
-    if (syncEnabled || selectedProduct.is_custom_piece === true) setIsMenProduct(false);
+    if ((syncEnabled || selectedProduct.is_custom_piece === true) && !listedFor(selectedProduct, "men")) setIsMenProduct(false);
     // The Custom Men's Product is always Men.
     if (isCustomMensProduct(selectedProduct)) {
       setIsMenProduct(true);
@@ -1710,7 +1711,7 @@ export default function ProductForm() {
         return;
       }
       // Women / Men / Kids follows the garment that was scanned.
-      setIsMenProduct(isCustomMensProduct(product));
+      setIsMenProduct(listedFor(product, "men") && !listedFor(product, "women"));
       setIsKidsProduct(!product.sync_enabled && !product.is_custom_piece && KIDS_SIZE_OPTIONS.includes(piece.size));
       // Scanned again for the same product: wait for its fresh stock, not the old count.
       if (selectedProduct?.id === product.id) setVariantsReadyFor(null);
@@ -2853,9 +2854,8 @@ export default function ProductForm() {
   const pickAudience = (v) => {
     setIsKidsProduct(v === "kids");
     setIsMenProduct(v === "men");
-    // Men lists only the Custom Men's Product and Women / Kids never do: drop
-    // a picked product that no longer belongs.
-    if (selectedProduct && (v === "men") !== isCustomMensProduct(selectedProduct)) setSelectedProduct(null);
+    // Each list shows its own products (listedFor): drop a picked one that no longer belongs.
+    if (selectedProduct && !listedFor(selectedProduct, v)) setSelectedProduct(null);
   };
   const pickGifting = (v) => {
     const next = v === "gifting";
@@ -2885,7 +2885,8 @@ export default function ProductForm() {
   };
   const productOptionList = products
     .filter((p) => isProductVisibleForStore(p, saStore))
-    .filter((p) => (isMenProduct ? isCustomMensProduct(p) : !isCustomMensProduct(p)))
+    // A scanned or reopened product stays in the list whatever its gender.
+    .filter((p) => p.id === selectedProduct?.id || listedFor(p, isKidsProduct ? "kids" : isMenProduct ? "men" : "women"))
     .map((p) => ({
       label: p.name,
       value: p.id,

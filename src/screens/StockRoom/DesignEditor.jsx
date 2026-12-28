@@ -14,6 +14,8 @@ import { loadCatalogueSettings } from "../../utils/catalogue/catalogueSettings";
 import { loadDesign, loadDesignOptions, saveDesign, setDesignOnSale } from "../../utils/catalogue/designData";
 import CustomPiecesPanel from "./CustomPiecesPanel";
 import DesignShopifyPanel from "./DesignShopifyPanel";
+import { TagFields } from "./TagFields";
+import { loadCategoryList } from "../../utils/catalogue/productTagsData";
 import { lookValue, lookOf, lookLabel } from "../../utils/catalogue/celebrities";
 
 // ============================================================
@@ -75,6 +77,7 @@ export default function DesignEditor({ productId, user, canSave, ledger, onClose
   const [colors, setColors] = useState([]);
   const [designNames, setDesignNames] = useState([]);
   const [settings, setSettings] = useState(null);
+  const [categoryList, setCategoryList] = useState([]);
   const [errors, setErrors] = useState([]);
   const [saving, setSaving] = useState(false);
   const [showAllPrices, setShowAllPrices] = useState(false);
@@ -89,14 +92,17 @@ export default function DesignEditor({ productId, user, canSave, ledger, onClose
     let alive = true;
     (async () => {
       try {
-        const [opts, s, saved] = await Promise.all([
-          loadDesignOptions(), loadCatalogueSettings(), isEdit ? loadDesign(productId) : Promise.resolve(null),
+        const [opts, s, saved, tags] = await Promise.all([
+          loadDesignOptions(), loadCatalogueSettings(), isEdit ? loadDesign(productId) : Promise.resolve(null), loadCategoryList(),
         ]);
         if (!alive) return;
         setLists(opts.lists);
         setColors(opts.colors);
         setDesignNames(opts.designNames);
         setSettings(s);
+        setCategoryList(tags.categories);
+        // The two fields show only where the database has them (r60_01).
+        if (!saved && tags.ready) setDraft((d) => ({ ...d, genders: [], categories: [] }));
         if (saved) {
           setDraft({ ...draftFromRows(saved.product, saved.colours, saved.variations, saved.rules),
             celebs: (saved.celebs || []).map((r) => ({ name: r.name, look: lookValue(r.colour, r.combo_key) })) });
@@ -323,6 +329,7 @@ export default function DesignEditor({ productId, user, canSave, ledger, onClose
               ))}
             </FieldRow>
           )}
+          {draft.genders && <TagFields id="de" listed={categoryList} genders={draft.genders} categories={draft.categories} onChange={set} />}
           <FieldRow three>
             <PField label="Starting price (₹, incl. GST)" htmlFor="de-price">
               <input id="de-price" className="sr-input" type="number" min="0" value={draft.basePrice} onChange={(e) => set({ basePrice: e.target.value })} />

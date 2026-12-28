@@ -82,6 +82,7 @@ export default function DesignDetail({ group, view, onClose, openAction, openPro
       <StockBadge status={group.status} />
       <SaleBadge row={group} />
       <span className="sr-muted">{colourCount} colour{colourCount === 1 ? "" : "s"} · {combos.length} combination{combos.length === 1 ? "" : "s"}</span>
+      {[...(p.genders || []), ...(p.categories || [])].map((t) => <Badge key={`tag-${t}`} tone="plain">{t}</Badge>)}
       {collections.map((c) => <Badge key={c.id} tone="gold">{collectionLabel(c)}</Badge>)}
       {allCelebs(p).length > 0 && <span className="sr-celeb-badge" title={allCelebs(p).join(", ")}>★ {wornByText(allCelebs(p), 3)}</span>}
     </>
