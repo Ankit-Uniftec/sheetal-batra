@@ -40,7 +40,7 @@ async function fetchPieces(ids) {
 }
 
 export function StockOrdersPage({ ctx }) {
-  const { orders, open } = ctx;
+  const { orders, open, historyLoading } = ctx;
   const [pieces, setPieces] = useState(null);
   const [failed, setFailed] = useState(false);
   const [search, setSearch] = useState("");
@@ -64,7 +64,9 @@ export function StockOrdersPage({ ctx }) {
       .catch((e) => { console.error("Stock order pieces failed:", e); if (!dead) setFailed(true); });
     return () => { dead = true; };
   }, [idsKey]);
-  const ready = pieces !== null || failed;
+  // Older orders arrive in batches: an empty list is "still loading" until the last one is in.
+  const waiting = historyLoading && !rows.length;
+  const ready = (pieces !== null || failed) && !waiting;
 
   const lists = useMemo(() => ({
     channels: [...new Set(rows.map((r) => getOrderChannelLabel(r.order)))].sort(),
@@ -139,12 +141,12 @@ export function StockOrdersPage({ ctx }) {
           <Select label="Sort" value={sort} onChange={setSort} options={SORTS} search={false} />
         </div>
         <div className="ceo-tools">
-          <Seg label="Status" value={tab} onChange={setTab} options={STOCK_STATUS_TABS.map((t) => ({ ...t, count: scoped.filter((r) => t.value === "all" || r.tab === t.value).length }))} />
+          <Seg label="Status" value={tab} onChange={setTab} options={STOCK_STATUS_TABS.map((t) => ({ ...t, count: waiting ? undefined : scoped.filter((r) => t.value === "all" || r.tab === t.value).length }))} />
         </div>
         <Table
           rowKey={(r) => r.id}
           rows={list.slice((page - 1) * PAGE, page * PAGE)}
-          empty={rows.length ? "No stock orders match." : "No stock orders have been placed yet."}
+          empty={waiting ? "Loading stock orders. This can take up to a minute." : rows.length ? "No stock orders match." : "No stock orders have been placed yet."}
           onRow={(r) => open({ type: "order", order: r.order })}
           columns={[
             {
