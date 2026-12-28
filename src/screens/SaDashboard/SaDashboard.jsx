@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom";
 import { supabase } from "../../lib/supabaseClient";
 import { fetchAllRows } from "../../utils/fetchAllRows";
+import { birthdayList, fetchBirthdays } from "../../utils/birthdays";
 import { usePopup } from "../../components/Popup";
 import useTabParam from "../../hooks/useTabParam";
 import NotificationBell from "../../components/NotificationBell";
@@ -25,7 +26,7 @@ import "../CeoDashboard/CeoMakeover.css";
 import "../GMDashboard/GmMakeover.css";
 import "../ProductionManager/PmMakeover.css";
 import "./SaMakeover.css";
-import { buildClients, dayKey, displayable, isOwn, plural } from "./saModel";
+import { buildClients, dayKey, displayable, isCancelled, isOwn, plural } from "./saModel";
 import { OrdersList } from "./SaCommon";
 import OrderDrawer from "./SaOrderDrawer";
 import ClientDrawer from "./SaClientDrawer";
@@ -199,6 +200,14 @@ export default function SaDashboard() {
     const people = [...new Map(drafts.filter((d) => d.client).map((d) => [d.client.id, d.client])).values()];
     return buildClients(orders.filter((o) => !services || isOwn(o, email)), people);
   }, [orders, drafts, services, email]);
+  // Dates of birth are read after the page is up, so they never slow it down.
+  const [dobs, setDobs] = useState({});
+  useEffect(() => {
+    let off = false;
+    if (clients.length) fetchBirthdays(clients.map((c) => c.user_id)).then((d) => { if (!off) setDobs(d); }).catch(() => { /* no badges */ });
+    return () => { off = true; };
+  }, [clients]);
+  const birthdays = useMemo(() => birthdayList(clients, dobs, { isCancelled }), [clients, dobs]);
   const ordersById = useMemo(() => Object.fromEntries(orders.map((o) => [o.id, o])), [orders]);
   const clientsById = useMemo(() => Object.fromEntries(clients.map((c) => [c.user_id, c])), [clients]);
   const salesTarget = monthlyTarget > 0 ? monthlyTarget : Number(sp?.sales_target) > 0 ? Number(sp.sales_target) : 800000;
@@ -358,7 +367,7 @@ export default function SaDashboard() {
   };
 
   const ctx = {
-    sp, email, services, storeName, orders, shown, mine, clients, drafts, period, salesTarget, ordersById, clientsById,
+    sp, email, services, storeName, orders, shown, mine, clients, drafts, period, salesTarget, ordersById, clientsById, dobs, birthdays,
     openOrder, openOrders, openClient, go, startOrder, showPopup,
     actions: {
       draftBusy, continueDraft, removeDraft, busy, customerPdf, warehousePdf, attachments, markDelivered, viewFull, viewClientHistory,
