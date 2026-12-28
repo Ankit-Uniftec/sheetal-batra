@@ -6,6 +6,10 @@ import {
   POINT_STATUS, REQUEST_STATUS, pts, ptsValue, dmy,
 } from "../../utils/loyalty";
 import { SidePanel, Dots, Def, Pill, inr } from "./circleUi";
+import "./CollectorsCircle.css";
+
+/** "order_received" -> "Order received" */
+const words = (s) => { const t = String(s || "").replace(/_/g, " ").trim(); return t && t[0].toUpperCase() + t.slice(1); };
 
 // ============================================================
 // Everything about one Collectors Circle client (policy section 7):
@@ -20,11 +24,14 @@ const SECTIONS = [
   { key: "benefits", label: "Tier & benefits" },
 ];
 
-export default function ClientCircleDrawer({ profileId, onClose, cfg, tiers, me, onChanged }) {
-  const [d, setD] = useState(null);
+/** `inline`: drawn inside a page or a tab instead of its own window. `initial`: details the page already read.
+    `onOrder(id)` opens an order, for the ones `canOpen(id)` allows. */
+export default function ClientCircleDrawer({ profileId, onClose, cfg, tiers, me, onChanged, inline = false, initial = null, onOrder = null, canOpen = () => false }) {
+  const [d, setD] = useState(initial);
   const [error, setError] = useState("");
   const [section, setSection] = useState("orders");
   const [form, setForm] = useState(null); // { id?, sign, points, reason, evidence }
+  const [find, setFind] = useState({ q: "", status: "", tier: "", entry: "" }); // filters of the orders and ledger lists
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState("");
   const [notice, setNotice] = useState("");
@@ -34,7 +41,7 @@ export default function ClientCircleDrawer({ profileId, onClose, cfg, tiers, me,
     if (r.error) { setError(r.error); setD({}); return; }
     setD(r.data || {});
   }, [profileId]);
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { if (initial) setD(initial); else load(); }, [load, initial]);
 
   const client = d?.client || {};
   const tier = d?.tier || null;
@@ -98,6 +105,15 @@ export default function ClientCircleDrawer({ profileId, onClose, cfg, tiers, me,
     return ev.reverse();
   }, [orders, adjustments, cfg]);
 
+  const text = find.q.trim().toLowerCase();
+  const has = (...v) => !text || v.some((x) => String(x || "").toLowerCase().includes(text));
+  const statuses = [...new Set(orders.map((o) => o.points_status))].filter(Boolean);
+  const buckets = [...new Set(ledger.map((e) => e.bucket))];
+  const ordersShown = orders.filter((o) => (!find.status || o.points_status === find.status) && (!find.tier || !!o.counts_for_tier === (find.tier === "yes")) && has(o.order_no, o.channel, o.salesperson, o.order_status));
+  const ledgerShown = ledger.filter((e) => (!find.entry || e.bucket === find.entry) && has(e.ref, e.entry, e.note));
+  const setF = (k) => (e) => setFind((f) => ({ ...f, [k]: e.target.value }));
+  const orderNo = (id, no) => (onOrder && id && canOpen(id) ? <button type="button" className="cc-link" onClick={() => onOrder(id)}>{no}</button> : no);
+  const idOf = Object.fromEntries(orders.map((o) => [o.order_no, o.order_id]));
   const lastActivity = wallet.last_activity;
   const openReq = adjustments.filter((a) => ["pending_gm", "pending_admin", "returned"].includes(a.status)).length;
 
@@ -105,14 +121,14 @@ export default function ClientCircleDrawer({ profileId, onClose, cfg, tiers, me,
     filename: `collectors_circle_${(client.name || "client").replace(/\W+/g, "_")}_orders`,
     headers: ["Order", "Date", "Store / channel", "Sales associate", "Order status", "MRP", "Returned MRP", "Eligible MRP",
       "Counts for tier", "Points earned", "Points reversed", "Net points", "Points status", "Note", "Delivered", "Return window ends", "Available from", "Expires"],
-    rows: orders.map((o) => [o.order_no, dmy(o.order_date), o.channel, o.salesperson || "", o.order_status || "", o.mrp, o.returned_mrp, o.eligible_mrp,
+    rows: ordersShown.map((o) => [o.order_no, dmy(o.order_date), o.channel, o.salesperson || "", words(o.order_status), o.mrp, o.returned_mrp, o.eligible_mrp,
       o.counts_for_tier ? "Yes" : "No", o.points_earned, o.points_reversed, o.points_net, POINT_STATUS[o.points_status]?.label || o.points_status,
       o.status_note || "", dmy(o.delivered_at), dmy(o.return_window_end), dmy(o.activation_date), dmy(o.expiry_date)]),
   });
   const exportLedger = () => downloadCsv({
     filename: `collectors_circle_${(client.name || "client").replace(/\W+/g, "_")}_ledger`,
     headers: ["Date", "Entry", "Reference", "Points", "Bucket", "Available balance after"],
-    rows: ledger.map((e) => [dmy(e.at), e.entry, e.ref, e.points, e.bucket, e.balance]),
+    rows: ledgerShown.map((e) => [dmy(e.at), e.entry, e.ref, e.points, e.bucket, e.balance]),
   });
 
   const openForm = (a) => {
@@ -145,9 +161,9 @@ export default function ClientCircleDrawer({ profileId, onClose, cfg, tiers, me,
     </>
   );
 
-  return (
-    <SidePanel title={title} sub={sub} onClose={onClose} width={1080}
-      actions={d && !error ? <button type="button" className="cc-btn" onClick={() => openForm(null)}>Request points adjustment</button> : null}>
+  const askButton = d && !error ? <button type="button" className="cc-btn" onClick={() => openForm(null)}>Request points adjustment</button> : null;
+  const body = (
+    <>
       {!d && <div className="cc-center"><Dots label="Loading client" /></div>}
       {error && <p className="cc-error">{error}</p>}
       {d && !error && (
@@ -215,37 +231,42 @@ export default function ClientCircleDrawer({ profileId, onClose, cfg, tiers, me,
             <>
               <div className="cc-row-between">
                 <p className="cc-muted">Every order on this client's accounts. Points: {cfg.earn_rate} per ₹1 of eligible MRP, rounded down.</p>
-                <button type="button" className="cc-btn" onClick={exportOrders} disabled={!orders.length}>Export CSV</button>
+                <button type="button" className="cc-btn" onClick={exportOrders} disabled={!ordersShown.length}>Export CSV</button>
+              </div>
+              <div className="cc-tools cc-find">
+                <input type="search" value={find.q} onChange={setF("q")} placeholder="Search order no., store or sales associate" aria-label="Search orders" />
+                <select className="cc-select" value={find.status} onChange={setF("status")} aria-label="Points status"><option value="">All points</option>{statuses.map((x) => <option key={x} value={x}>{POINT_STATUS[x]?.label || x}</option>)}</select>
+                <select className="cc-select" value={find.tier} onChange={setF("tier")} aria-label="Counts for tier"><option value="">Tier: all orders</option><option value="yes">Counts for tier</option><option value="no">Does not count</option></select>
               </div>
               <div className="cc-table-wrap">
                 <table className="cc-table">
                   <thead>
                     <tr>
-                      <th>Order</th><th>Date</th><th>Store / channel</th><th>Sales associate</th><th>Order status</th>
+                      <th>Order</th><th>Date</th><th className="r">Points earned</th><th>Points status</th>
                       <th className="r"><Def text="MRP of the merchandise on the order (extras and add-ons included, charges like shipping left out).">MRP</Def></th>
                       <th className="r">Returned</th>
                       <th><Def text="Fully paid, eligible order in the last 12 months: its MRP counts toward the tier.">Counts for tier</Def></th>
-                      <th className="r">Points earned</th><th>Points status</th><th>Delivered</th>
+                      <th>Order status</th><th>Store / channel</th><th>Sales associate</th><th>Delivered</th>
                       <th><Def text={`Delivery + ${cfg.return_window_days} days (${cfg.gifting_return_window_days} for gifting orders).`}>Return window ends</Def></th>
                       <th><Def text={`The later of the return window end and ${cfg.hold_days} days after delivery.`}>Available from</Def></th>
                       <th>Expires</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {orders.map((o) => {
+                    {ordersShown.map((o) => {
                       const st = POINT_STATUS[o.points_status] || { label: o.points_status, tone: "muted" };
                       return (
                         <tr key={o.order_id}>
-                          <td className="nw cc-mono">{o.order_no}</td>
+                          <td className="nw cc-mono">{orderNo(o.order_id, o.order_no)}</td>
                           <td className="nw">{dmy(o.order_date)}</td>
-                          <td>{o.channel}</td>
-                          <td>{o.salesperson || "—"}</td>
-                          <td className="nw">{o.order_status || "—"}</td>
+                          <td className="r nw"><b>{pts(o.points_net)}</b>{o.points_reversed > 0 && <small>{pts(o.points_earned)} − {pts(o.points_reversed)} reversed</small>}{o.points_net > 0 && <small>{value(o.points_net)}</small>}</td>
+                          <td className="wrap"><Pill tone={st.tone}>{st.label}</Pill>{o.status_note && <small>{o.status_note}</small>}</td>
                           <td className="r nw">{inr(o.mrp)}</td>
                           <td className="r nw">{o.returned_mrp > 0 ? inr(o.returned_mrp) : "—"}</td>
                           <td className="nw">{o.counts_for_tier ? "Yes" : "No"}</td>
-                          <td className="r nw"><b>{pts(o.points_net)}</b>{o.points_reversed > 0 && <small>{pts(o.points_earned)} − {pts(o.points_reversed)} reversed</small>}{o.points_net > 0 && <small>{value(o.points_net)}</small>}</td>
-                          <td className="wrap"><Pill tone={st.tone}>{st.label}</Pill>{o.status_note && <small>{o.status_note}</small>}</td>
+                          <td className="nw">{words(o.order_status) || "—"}</td>
+                          <td>{o.channel}</td>
+                          <td>{o.salesperson || "—"}</td>
                           <td className="nw">{dmy(o.delivered_at)}</td>
                           <td className="nw">{dmy(o.return_window_end)}</td>
                           <td className="nw">{o.points_earned > 0 ? dmy(o.activation_date) : "—"}</td>
@@ -253,7 +274,7 @@ export default function ClientCircleDrawer({ profileId, onClose, cfg, tiers, me,
                         </tr>
                       );
                     })}
-                    {!orders.length && <tr><td colSpan={14} className="cc-empty">No orders.</td></tr>}
+                    {!ordersShown.length && <tr><td colSpan={14} className="cc-empty">{orders.length ? "No orders match." : "No orders."}</td></tr>}
                   </tbody>
                 </table>
               </div>
@@ -267,22 +288,27 @@ export default function ClientCircleDrawer({ profileId, onClose, cfg, tiers, me,
             <>
               <div className="cc-row-between">
                 <p className="cc-muted">Every points movement, newest first. The balance column is the available balance after each entry.</p>
-                <button type="button" className="cc-btn" onClick={exportLedger} disabled={!ledger.length}>Export CSV</button>
+                <button type="button" className="cc-btn" onClick={exportLedger} disabled={!ledgerShown.length}>Export CSV</button>
+              </div>
+              <div className="cc-tools cc-find">
+                <input type="search" value={find.q} onChange={setF("q")} placeholder="Search order no. or entry" aria-label="Search ledger" />
+                <select className="cc-select" value={find.entry} onChange={setF("entry")} aria-label="Kind of entry"><option value="">All entries</option>{buckets.map((x) => <option key={x}>{x}</option>)}</select>
               </div>
               <div className="cc-table-wrap">
                 <table className="cc-table">
                   <thead><tr><th>Date</th><th>Entry</th><th>Reference</th><th className="r">Points</th><th>Bucket</th><th className="r">Available balance</th></tr></thead>
                   <tbody>
-                    {ledger.map((e, i) => (
+                    {ledgerShown.map((e, i) => (
                       <tr key={i}>
                         <td className="nw">{dmy(e.at)}</td>
                         <td className="wrap">{e.entry}{e.note && <small>{e.note}</small>}</td>
-                        <td className="nw cc-mono">{e.ref}</td>
+                        <td className="nw cc-mono">{orderNo(idOf[e.ref], e.ref)}</td>
                         <td className={`r nw${e.points < 0 ? " cc-neg" : ""}`}>{e.points > 0 ? "+" : ""}{pts(e.points)}</td>
                         <td className="nw">{e.bucket}</td>
                         <td className="r nw"><b>{pts(e.balance)}</b></td>
                       </tr>
                     ))}
+                    {ledger.length > 0 && !ledgerShown.length && <tr><td colSpan={6} className="cc-empty">No entries match.</td></tr>}
                     {!ledger.length && <tr><td colSpan={6} className="cc-empty">No points movements yet. Orders placed before {dmy(cfg.points_start_date)} earn no points.</td></tr>}
                   </tbody>
                 </table>
@@ -373,6 +399,8 @@ export default function ClientCircleDrawer({ profileId, onClose, cfg, tiers, me,
           )}
         </div>
       )}
-    </SidePanel>
+    </>
   );
+  if (inline) return <div className="cc cc-inline">{askButton && <div className="cc-row-between"><p className="cc-muted">Tier, points and privileges of this client. All their orders count, whoever sold them.</p>{askButton}</div>}{body}</div>;
+  return <SidePanel title={title} sub={sub} onClose={onClose} width={1080} actions={askButton}>{body}</SidePanel>;
 }

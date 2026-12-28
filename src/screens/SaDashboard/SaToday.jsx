@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from "react";
 import { buildOutstanding } from "../../utils/outstandingAnalytics";
 import { Card, Columns, Icon, Insight, Table, Tile } from "../CeoDashboard/CeoUi";
+import { BirthdaysCard } from "./SaBirthdays";
 import { inr, orderColumns } from "./SaCommon";
 import {
   DAY, balanceOf, daysToDelivery, editHoursLeft, isCancelled, isClosed, isOwn, isRevenue, orderAmount, plural, startOfDay,
@@ -151,6 +152,8 @@ export default function TodayPage({ ctx, openPeriod }) {
               </div>
             )}
         </Card>
+
+        <BirthdaysCard ctx={ctx} />
 
         <Card span={12} title="Sales" sub={`${period.label} · ${period.days > 62 ? "by month" : "by day"}`} action="Change range" onAction={openPeriod}
           info="The value of your sales on each day (or month) of the range. Tap a bar to see its orders.">

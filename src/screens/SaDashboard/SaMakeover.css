@@ -279,3 +279,36 @@
 .ceo.sa .sa-drafts td:first-child { white-space: normal; min-width: 190px; }
 @media (max-width: 1180px) { .ceo.sa.pm .sa-drafts .ceo-table:not(.pmo-table) :is(.ceo-hide-tab, .ceo-hide-lap) { display: none; } }
 @media (max-width: 640px) { .ceo.sa .sa-draft-do { flex-direction: column; } }
+
+/* ---------- client profile and birthdays ---------- */
+.ceo.sa .sa-pill.sa-bday { background: #fff; border: 1px solid var(--ceo-gold-line); color: var(--ceo-gold-deep) !important; }
+.ceo.sa .sa-pill.sa-bday.is-today { background: var(--ceo-gold-deep); border-color: var(--ceo-gold-deep); color: #fff !important; }
+.ceo.sa .sa-cell2 .sa-bday { margin-top: 3px; }
+.ceo.sa .sa-client-link { padding: 0; border: 0; background: none; font: inherit; font-weight: 500; text-align: left; color: var(--ceo-ink) !important; text-decoration: underline; text-decoration-color: var(--ceo-gold); text-underline-offset: 3px; cursor: pointer; }
+.ceo.sa .sa-client-link:hover { color: var(--ceo-gold-deep) !important; text-decoration-color: currentColor; }
+.ceo.sa .sa-client-link:focus-visible, .ceo.sa .sa-bday-who:focus-visible { outline: 2px solid var(--ceo-gold); outline-offset: 2px; border-radius: 4px; }
+.ceo.sa .sa-client-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
+.ceo.sa .sa-after { margin-top: 12px; }
+.ceo.sa .sa-keep > span { white-space: nowrap; }
+@media (max-width: 640px) { .ceo.sa .sa-client-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } .ceo.sa .sa-client-stats > :first-child { grid-column: 1 / -1; } }
+.ceo.sa a.ceo-btn { text-decoration: none; }
+
+.ceo.sa .sa-bdays { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 8px; }
+.ceo.sa .sa-bday-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 9px 12px; border: 1px solid var(--ceo-line); border-radius: 11px; background: #fff; }
+.ceo.sa .sa-bday-row.is-today { grid-column: 1 / -1; background: var(--ceo-gold-soft); border-color: var(--ceo-gold-line); }
+.ceo.sa .sa-bday-who { flex: 1 1 260px; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px; min-width: 0; padding: 0; border: 0; background: none; font: inherit; text-align: left; cursor: pointer; }
+.ceo.sa .sa-bday-who:hover .sa-attn-text b { color: var(--ceo-gold-deep) !important; }
+.ceo.sa .sa-bday-date { display: grid; place-items: center; align-content: center; width: 40px; height: 40px; border-radius: 10px; background: var(--ceo-gold-soft); line-height: 1.1; }
+.ceo.sa .sa-bday-row.is-today .sa-bday-date { background: #fff; }
+.ceo.sa .sa-bday-date b { font-weight: 600; font-size: 15px; color: var(--ceo-gold-deep) !important; }
+.ceo.sa .sa-bday-date small { font-size: 11px; color: var(--ceo-ink-3) !important; }
+.ceo.sa .sa-bday-btns { display: flex; gap: 8px; }
+.ceo.sa .sa-bday-btns .ceo-btn { min-height: 40px; }
+@media (max-width: 560px) { .ceo.sa .sa-bday-btns { flex: 1 1 100%; } .ceo.sa .sa-bday-btns .ceo-btn { flex: 1; justify-content: center; } }
+
+.ceo.sa .sa-measures { display: grid; gap: 8px; }
+.ceo.sa .sa-measures > div { padding: 11px 12px; border: 1px solid var(--ceo-line); border-radius: 11px; }
+.ceo.sa .sa-measures > div > b { font-weight: 500; }
+.ceo.sa .sa-measures p { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 6px; font-size: 13.5px; color: var(--ceo-ink-2) !important; }
+.ceo.sa .sa-measures p em { flex: 0 0 90px; font-style: normal; color: var(--ceo-ink-3) !important; }
+.ceo.sa .sa-measures p b { font-weight: 500; }

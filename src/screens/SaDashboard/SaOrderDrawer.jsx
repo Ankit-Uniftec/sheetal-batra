@@ -4,7 +4,7 @@ import { fetchProofStatus } from "../../utils/paymentProofs";
 import { getItemCategory } from "../../utils/itemCategory";
 import { Drawer, Icon, Thumb } from "../CeoDashboard/CeoUi";
 import { Stat } from "../CeoDashboard/dashKit";
-import { inr, StatusPill } from "./SaCommon";
+import { ClientName, inr, StatusPill } from "./SaCommon";
 import {
   balanceOf, colourHex, colourName, dueNote, editHoursLeft, fmtDate, isOwn, orderAmount, paidOf, plural,
 } from "./saModel";
@@ -82,7 +82,7 @@ export default function OrderDrawer({ order: o, ctx, onClose, onBack }) {
             <p className="pm-dsection">Client &amp; Delivery</p>
             <div className="pm-od-details">
               {[
-                ["Client", o.delivery_name], ["Phone", o.delivery_phone], ["Email", o.delivery_email],
+                ["Client", o.delivery_name && <ClientName ctx={ctx} order={o} />], ["Phone", o.delivery_phone], ["Email", o.delivery_email],
                 ["Delivery", o.mode_of_delivery], ["Address", address], ["Salesperson", ctx.services ? o.salesperson : null],
               ].filter(([, v]) => v).map(([k, v]) => <div key={k} className={`pm-od-item${k === "Address" ? " is-wide" : ""}`}><span>{k}</span><b>{v}</b></div>)}
               {o.cancellation_reason && <div className="pm-od-item is-wide"><span>Cancellation reason</span><b>{o.cancellation_reason}</b></div>}

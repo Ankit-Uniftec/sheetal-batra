@@ -55,9 +55,19 @@ export function MoneyCell({ o }) {
   );
 }
 
-export const orderColumns = ({ email, services } = {}) => [
+/** The client's name; opens their profile when they are in the SA's client book. */
+export function ClientName({ ctx = {}, order: o, fallback = "—" }) {
+  const c = ctx.openClient && !o.is_stock_order && ctx.clientsById?.[o.user_id];
+  if (!c) return <b>{o.delivery_name || fallback}</b>;
+  return (
+    <button type="button" className="sa-client-link" title="Open client profile" onKeyDown={(e) => e.stopPropagation()}
+      onClick={(e) => { e.stopPropagation(); ctx.openClient(c); }}>{o.delivery_name || c.name || c.phone || "Client"}</button>
+  );
+}
+
+export const orderColumns = ({ email, services, ...ctx } = {}) => [
   { key: "order", label: "Order", render: (o) => <OrderCell o={o} /> },
-  { key: "client", label: "Client", render: (o) => <span className="sa-cell2"><b>{o.delivery_name || (o.is_stock_order ? "Stock order" : "—")}</b>{services && !isOwn(o, email) && <small>SA: {o.salesperson}</small>}</span>, hide: true },
+  { key: "client", label: "Client", render: (o) => <span className="sa-cell2"><ClientName ctx={ctx} order={o} fallback={o.is_stock_order ? "Stock order" : "—"} />{services && !isOwn(o, email) && <small>SA: {o.salesperson}</small>}</span>, hide: true },
   { key: "placed", label: "Order Date", render: (o) => fmtDate(o.created_at), hide: true },
   { key: "due", label: "Delivery", render: (o) => <DueCell o={o} />, hide: true },
   { key: "status", label: "Status", render: (o) => <span className="sa-cell2"><StatusPill o={o} />{editHoursLeft(o) != null && isOwn(o, email) && <small>Editable {editHoursLeft(o)}h</small>}</span>, hide: true },

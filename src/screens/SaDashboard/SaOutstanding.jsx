@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { AGE_BUCKETS, buildOutstanding, matchesOutstandingSearch } from "../../utils/outstandingAnalytics";
 import { Chips, FilterGroup, Insight, PageHead, Pager, Table, Tile } from "../CeoDashboard/CeoUi";
 import { FilterDrawer, ListTools } from "../CeoDashboard/dashKit";
-import { exportOrders, inr, OrderCell } from "./SaCommon";
+import { ClientName, exportOrders, inr, OrderCell } from "./SaCommon";
 import { fmtDate, isOwn, plural } from "./saModel";
 
 // ============================================================
@@ -39,7 +39,7 @@ export default function OutstandingPage({ ctx }) {
   const old60 = base.buckets.find((b) => b.key === "d60");
   const columns = [
     { key: "order", label: "Order", render: (r) => <OrderCell o={r.order} /> },
-    { key: "client", label: "Client", render: (r) => r.customer || "—", hide: true },
+    { key: "client", label: "Client", render: (r) => <ClientName ctx={ctx} order={r.order} fallback={r.customer || "—"} />, hide: true },
     { key: "due", label: "Delivery Date", render: (r) => (r.deliveryDate ? fmtDate(r.deliveryDate) : "—"), hide: true },
     {
       key: "age", label: "Age",
