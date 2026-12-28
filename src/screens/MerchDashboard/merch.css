@@ -14,32 +14,40 @@
 .ceo.mer .pmx-field .ceo-select { width: 100%; }
 .ceo.mer .pmx-field input[type="file"] { padding: 7px 10px; }
 
-/* a decision on top of an order */
-.ceo.mer .mer-decide { display: grid; gap: 10px; padding: 14px; border: 1px solid var(--ceo-gold-line); border-radius: 12px; background: var(--ceo-soft); }
-.ceo.mer .mer-decide .sa-note { margin: 0; background: #fff; }
-.ceo.mer .mer-decide > div:last-child { display: flex; justify-content: flex-end; gap: 10px; }
-
 /* today */
 .ceo.mer .mer-open { flex: 1; min-width: 0; padding: 0; text-align: left; background: none; border: 0; cursor: pointer; }
 .ceo.mer .mer-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 @media (min-width: 1000px) { .ceo.mer .mer-attn { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
 /* approvals */
-.ceo.mer .mer-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); gap: 16px; }
-.ceo.mer .mer-card { display: flex; flex-direction: column; gap: 12px; padding: 16px; border: 1px solid var(--ceo-line); border-radius: var(--ceo-r); background: #fff; box-shadow: var(--ceo-shadow); }
-.ceo.mer .mer-card-main { display: flex; gap: 14px; padding: 0; text-align: left; background: none; border: 0; cursor: pointer; }
-.ceo.mer .mer-card-main > span:last-child { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
-.ceo.mer .mer-card-main b { font-weight: 500; font-size: 16px; }
-.ceo.mer .mer-card-main small { font-size: 12.8px; line-height: 1.4; color: var(--ceo-ink-3) !important; }
-.ceo.mer .mer-card-item { font-size: 14px; color: var(--ceo-ink-2) !important; }
-.ceo.mer .mer-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
-.ceo.mer .mer-card-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 12px; padding: 12px; border-radius: 10px; background: var(--ceo-soft); }
-.ceo.mer .mer-card-facts small { display: block; font-size: 11.8px; color: var(--ceo-ink-3) !important; }
-.ceo.mer .mer-card-facts b { font-weight: 500; font-size: 14px; overflow-wrap: anywhere; }
-.ceo.mer .mer-card-note { display: -webkit-box; overflow: hidden; font-size: 13.2px; line-height: 1.45; color: var(--ceo-ink-2) !important; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
-.ceo.mer .mer-card footer { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin-top: auto; }
-.ceo.mer .mer-card footer small { font-size: 12.5px; color: var(--ceo-ink-3) !important; }
-@media (max-width: 480px) { .ceo.mer .mer-card footer .mer-btns { width: 100%; } .ceo.mer .mer-card footer .ceo-btn { flex: 1; justify-content: center; } }
+.ceo.mer .mer-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 460px), 1fr)); gap: 16px; }
+.ceo.mer .mer-card { display: flex; flex-direction: column; border: 1px solid var(--ceo-line); border-radius: var(--ceo-r); background: #fff; box-shadow: var(--ceo-shadow); overflow: hidden; }
+.ceo.mer .mer-card small { font-size: 12.8px; line-height: 1.4; color: var(--ceo-ink-3) !important; }
+.ceo.mer .mer-card b { font-weight: 500; }
+.ceo.mer .mer-card-main { display: block; width: 100%; padding: 0; text-align: left; background: none; border: 0; cursor: pointer; }
+.ceo.mer .mer-card-main header { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; padding: 14px 18px; background: var(--ceo-soft); border-bottom: 1px solid var(--ceo-line); }
+.ceo.mer .mer-card-main header > span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ceo.mer .mer-card-main header b { font-size: 17px; line-height: 1.3; }
+.ceo.mer .mer-card-amount { flex-shrink: 0; text-align: right; }
+.ceo.mer .mer-card-amount b { color: var(--ceo-gold-deep) !important; }
+.ceo.mer .mer-card-item { display: flex; gap: 14px; padding: 16px 18px; }
+.ceo.mer .mer-card-item > span:last-child { display: flex; flex-direction: column; gap: 8px; flex: 1; min-width: 0; }
+.ceo.mer .mer-card-item b { font-size: 15px; line-height: 1.4; }
+.ceo.mer .mer-card-item .sa-garments { margin: 0; }
+.ceo.mer .mer-card-facts { display: grid; grid-template-columns: 1.25fr .7fr .9fr 1.3fr; margin: 0 18px; border-top: 1px solid var(--ceo-line); }
+.ceo.mer .mer-card-facts > div { padding: 12px 8px 14px 0; min-width: 0; }
+.ceo.mer .mer-card-facts small { display: block; margin-bottom: 2px; }
+.ceo.mer .mer-card-facts b { font-size: 14.5px; }
+.ceo.mer .mer-card-read { display: grid; gap: 8px; margin: 0 18px; padding: 12px 0 14px; border-top: 1px solid var(--ceo-line); }
+.ceo.mer .mer-card-read p { margin: 0; display: -webkit-box; overflow: hidden; font-size: 13.5px; line-height: 1.5; color: var(--ceo-ink-2) !important; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.ceo.mer .mer-card-read .pm-tag { margin-right: 6px; }
+.ceo.mer .mer-card footer { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin-top: auto; padding: 14px 18px; border-top: 1px solid var(--ceo-line); }
+@media (max-width: 560px) {
+  .ceo.mer .mer-card-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); padding-bottom: 6px; }
+  .ceo.mer .mer-card-facts > div { padding: 10px 8px 6px 0; }
+  .ceo.mer .mer-card footer .mer-btns { width: 100%; }
+  .ceo.mer .mer-card footer .ceo-btn { flex: 1; justify-content: center; padding-left: 8px; padding-right: 8px; }
+}
 
 /* credit */
 .ceo.mer .mer-credit { display: grid; gap: 4px; min-width: 150px; }

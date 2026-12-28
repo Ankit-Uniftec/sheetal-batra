@@ -4,7 +4,8 @@ import { Chips, FilterGroup, Icon, PageHead, Pager, Seg, Select, Table, Thumb } 
 import { FilterDrawer, ListTools } from "../CeoDashboard/dashKit";
 import { publicImageUrl } from "../OrderView/OrderBits";
 import { inr } from "../SaDashboard/SaCommon";
-import { colourName, firstItem, fmtDate, isCancelled, orderAmount, plural } from "../SaDashboard/saModel";
+import { firstItem, fmtDate, isCancelled, orderAmount, plural } from "../SaDashboard/saModel";
+import { Colour } from "../B2b/B2bOrderBody";
 import { b2bColumns, exportB2bOrders, forWhom } from "../B2b/B2bBits";
 import { awaitsApproval, hasPrice, matchesSearch, sumOf, typeOf } from "../B2b/b2bModel";
 import { creditCounted } from "../../utils/partnerCredit";
@@ -16,40 +17,57 @@ import { CANCEL_HOURS, creditOf, stopChoice } from "./merchModel";
 // ============================================================
 
 const Fact = ({ label, children }) => (children ? <div><small>{label}</small><b>{children}</b></div> : null);
-const garments = (it) => [["Top", it.top, it.top_color], ["Bottom", it.bottom, it.bottom_color], ["Dupatta", it.includes_dupatta && "Yes", it.dupatta_color]]
-  .filter(([, v]) => v && !/^n\/?a$/i.test(v)).map(([label, v, c]) => `${label === "Dupatta" ? "Dupatta" : v}${colourName(c) ? ` (${colourName(c)})` : ""}`).concat((it.extras || []).map((x) => x.name)).filter(Boolean).join(", ");
+const garments = (it) => [["Top", it.top, it.top_color], ["Bottom", it.bottom, it.bottom_color], ["Dupatta", it.includes_dupatta && "Dupatta", it.dupatta_color]]
+  .filter(([, v]) => v && !/^n\/?a$/i.test(v)).concat((it.extras || []).filter((x) => x.name).map((x) => ["Extra", x.name, x.color]));
 
+/** One order to decide: who and how much, what, when and for whom, anything to read first, then the buttons. */
 function ApprovalCard({ order: o, ctx }) {
   const items = (o.items || []).filter((i) => !i.is_charge);
   const it = firstItem(o);
   const vendor = ctx.vendorsById[o.vendor_id];
+  const again = ctx.rejectedBefore[o.id];
   const c = creditOf(vendor);
   const over = o.b2b_order_type === "Buyout" && c.limit > 0 ? c.used + creditCounted({ ...o, approval_status: "approved" }) - c.limit : 0;
   const notes = [...new Set([o.order_notes, o.delivery_notes].filter(Boolean))].join(" · ");
+  const more = items.length - 1;
   return (
     <article className="mer-card">
       <button type="button" className="mer-card-main" onClick={() => ctx.openOrder(o)}>
-        <Thumb src={publicImageUrl(it.image_url)} alt={it.product_name} large />
-        <span>
-          <b>{forWhom(o, ctx.partners)}</b>
-          <small className="b2b-no">{o.order_no}</small>
-          <span className="mer-card-item">{it.product_name || "—"}{items.length > 1 ? ` and ${items.length - 1} more` : ""}</span>
-          {items.length === 1 && <small>{[garments(it), it.size && `Size ${it.size}`].filter(Boolean).join(" · ")}</small>}
-          {(o.order_flag === "Urgent" || over > 0) && <span className="mer-tags">{o.order_flag === "Urgent" && <i className="pm-tag is-urgent">Urgent</i>}{over > 0 && <i className="pm-tag is-urgent">Over credit by {inr(over)}</i>}</span>}
+        <header>
+          <span className="mer-card-who"><b>{forWhom(o, ctx.partners)}</b><small className="b2b-no">{o.order_no}</small></span>
+          <span className="mer-card-amount"><b>{hasPrice(o) ? inr(orderAmount(o)) : "No charge"}</b><small>{typeOf(o) || "Type not set"}</small></span>
+        </header>
+        <span className="mer-card-item">
+          <Thumb src={publicImageUrl(it.image_url)} alt={it.product_name} large />
+          <span>
+            <b>{it.product_name || "—"}</b>
+            {more > 0 ? <small>and {plural(more, "more product")}</small> : (
+              <span className="sa-garments">
+                {garments(it).map(([part, name, c], i) => <span key={i}>{name} <Colour c={c} like={part === "Dupatta" || part === "Extra" ? [it.top_color, it.bottom_color] : []} /></span>)}
+                {it.size && <span>Size {it.size}</span>}
+              </span>
+            )}
+          </span>
         </span>
       </button>
       <div className="mer-card-facts">
-        <Fact label="Amount">{hasPrice(o) ? inr(orderAmount(o)) : "No charge"}</Fact>
-        <Fact label="Type">{typeOf(o) || "—"}</Fact>
         <Fact label="Delivery">{fmtDate(o.delivery_date) || "—"}</Fact>
         <Fact label="Pieces">{Number(o.total_quantity) || 1}</Fact>
         <Fact label="Markdown">{Number(o.markdown_percent) ? `${o.markdown_percent}%` : "None"}</Fact>
-        <Fact label="Merchandiser">{cleanMerchandiserName(o.merchandiser_name)}</Fact>
+        <Fact label="Merchandiser">{cleanMerchandiserName(o.merchandiser_name) || "—"}</Fact>
       </div>
-      {notes && <p className="mer-card-note">{notes}</p>}
+      {(o.order_flag === "Urgent" || over > 0 || again || notes) && (
+        <div className="mer-card-read">
+          {o.order_flag === "Urgent" && <p><i className="pm-tag is-urgent">Urgent</i></p>}
+          {over > 0 && <p><i className="pm-tag is-urgent">Over credit</i> by {inr(over)} if approved</p>}
+          {again && <p><i className="pm-tag">Sent again</i> {again.reason ? `Rejected before: ${again.reason}` : "Rejected before, no reason given"}</p>}
+          {notes && <p><i className="pm-tag">Note</i> {notes}</p>}
+        </div>
+      )}
       <footer>
         <small>Placed {fmtDate(o.created_at)}{o.salesperson ? ` by ${o.salesperson}` : ""}</small>
         <span className="mer-btns">
+          <button type="button" className="ceo-btn" onClick={() => ctx.openOrder(o)}>View Details</button>
           <button type="button" className="ceo-btn" onClick={() => ctx.openPanel({ type: "decide", order: o, approve: false })}>Reject</button>
           <button type="button" className="ceo-btn is-primary" onClick={() => ctx.openPanel({ type: "decide", order: o, approve: true })}>Approve</button>
         </span>

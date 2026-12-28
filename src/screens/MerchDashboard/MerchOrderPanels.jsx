@@ -15,7 +15,6 @@ import { pieceName } from "../ProductionManager/pmModel";
 import { inr } from "../SaDashboard/SaCommon";
 import { fmtDate, orderAmount, plural } from "../SaDashboard/saModel";
 import { forWhom } from "../B2b/B2bBits";
-import { awaitsApproval } from "../B2b/b2bModel";
 import { decideOrder, loadPieces, stopOrder } from "./merchActions";
 import { creditOf, stopChoice } from "./merchModel";
 import { Field, Problem, saveCsv } from "./MerchBits";
@@ -44,17 +43,35 @@ export function CreditCheck({ order, vendor }) {
   );
 }
 
-/** Approve and Reject, on top of an order that waits for a decision. */
-export function DecisionBar({ order, ctx }) {
-  if (!awaitsApproval(order)) return null;
+/** The order was rejected before, corrected and sent again: what had to be corrected. */
+export function SentAgain({ order, ctx }) {
+  const last = ctx.rejectedBefore[order.id];
+  if (!last) return null;
   return (
-    <div className="mer-decide">
-      <CreditCheck order={order} vendor={ctx.vendorsById[order.vendor_id]} />
-      <div>
-        <button type="button" className="ceo-btn" onClick={() => ctx.openPanel({ type: "decide", order, approve: false })}>Reject</button>
-        <button type="button" className="ceo-btn is-primary" onClick={() => ctx.openPanel({ type: "decide", order, approve: true })}><Icon name="sale" />Approve Order</button>
-      </div>
+    <div className="sa-note">
+      <Icon name="refresh" />
+      <span><b>Sent again after a rejection{last.created_at ? ` on ${fmtDate(last.created_at)}` : ""}.</b> {last.reason ? `Reason given: ${last.reason}` : "No reason was given."}</span>
     </div>
+  );
+}
+
+/** What to know before deciding, on top of an order that waits for a decision. */
+export function DecisionNotes({ order, ctx }) {
+  return (
+    <>
+      <SentAgain order={order} ctx={ctx} />
+      <CreditCheck order={order} vendor={ctx.vendorsById[order.vendor_id]} />
+    </>
+  );
+}
+
+/** Reject and Approve, at the foot of the panel so they stay in view while the order is read. */
+export function DecisionButtons({ order, ctx }) {
+  return (
+    <>
+      <button type="button" className="ceo-btn" onClick={() => ctx.openPanel({ type: "decide", order, approve: false })}>Reject</button>
+      <button type="button" className="ceo-btn is-primary" onClick={() => ctx.openPanel({ type: "decide", order, approve: true })}><Icon name="sale" />Approve Order</button>
+    </>
   );
 }
 
@@ -112,12 +129,11 @@ export function OrderPieces({ order: o, ctx }) {
     return () => { off = true; };
   }, [o.id, version]);
   const actions = ctx.actionsByOrder[o.id] || [];
-  const waiting = awaitsApproval(o);
   return (
     <>
       <p className="pm-dsection">Pieces {state.pieces.length > 0 && <span className="pm-dsection-note">{plural(state.pieces.length, "barcode")}</span>}</p>
       {state.loading ? <Loading text="Loading the pieces" /> : state.failed ? <p className="mer-hint">The pieces could not be loaded. Close this order and open it again.</p>
-        : !state.pieces.length ? <p className="mer-hint">{waiting ? "Barcodes are made when the order is approved." : "No barcodes for this order."}</p> : (
+        : !state.pieces.length ? <p className="mer-hint">No barcodes for this order yet.</p> : (
           <div className="mer-pieces">
             {state.pieces.map((c) => (
               <div key={c.id}><span><b>{pieceName(c)}</b><small>{c.barcode}</small></span><span className="ceo-keep"><ComponentStageBadge comp={c} look="brand" /></span></div>
@@ -174,8 +190,8 @@ export function DecidePanel({ order: o, approve, ctx, close, back, done }) {
       )}
     >
       <OrderLine order={o} ctx={ctx} />
-      {approve && <CreditCheck order={o} vendor={ctx.vendorsById[o.vendor_id]} />}
-      <p className="mer-hint">{approve ? "Production can start as soon as you approve: a barcode is made for every piece." : "The order goes back to the person who placed it. They can change it and send it again."}</p>
+      {approve && <DecisionNotes order={o} ctx={ctx} />}
+      <p className="mer-hint">{approve ? "The order goes to production as soon as you approve it." : "The order goes back to the person who placed it. They can change it and send it again."}</p>
       <Field label={approve ? "Note (optional)" : "Reason"} need={!approve}>
         <textarea rows={4} value={reason} onChange={(e) => setReason(e.target.value)} placeholder={approve ? "Anything to keep with this approval" : "What has to be corrected?"} />
       </Field>

@@ -54,3 +54,5 @@
 .ceo.b2b .b2b-hello-btns { display: flex; gap: 10px; }
 @media (max-width: 560px) { .ceo.b2b .b2b-hello-btns > * { flex: 1; } }
 .ceo.b2b .b2b-date, .ceo.b2b .sa-due b { white-space: nowrap; }
+/* on a phone the status and the date need half the width each */
+@media (max-width: 560px) { .ceo.b2b .b2b-od .ceo-dstats { grid-template-columns: repeat(2, minmax(0, 1fr)); } .ceo.b2b .b2b-od .ceo-dstat:last-child:nth-child(odd) { grid-column: 1 / -1; } }

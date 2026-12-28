@@ -25,7 +25,7 @@ import B2bOrders from "../B2b/B2bOrders";
 import { awaitsApproval, b2bState, isRejected } from "../B2b/b2bModel";
 import { loadPieces } from "./merchActions";
 import MerchInsights from "./MerchInsights";
-import { AfterPanel, DecidePanel, DecisionBar, OrderButtons, OrderPieces, QcPanel, StopPanel } from "./MerchOrderPanels";
+import { AfterPanel, DecidePanel, DecisionButtons, DecisionNotes, OrderButtons, OrderPieces, QcPanel, StopPanel } from "./MerchOrderPanels";
 import { ChartPanel, ChartsPanel, PartnerFormPanel, PartnerPanel, PartnerPayPanel } from "./MerchPartnerPanels";
 import { ConsignmentPage, PartnersPage } from "./MerchPartners";
 import { ApprovalsPage, CancelPage } from "./MerchQueues";
@@ -116,7 +116,8 @@ export default function MerchDashboard() {
   const ctxRef = useRef({});
   const orderTools = useCallback((o, slot) => {
     const ctx = ctxRef.current;
-    if (slot === "top") return <DecisionBar order={o} ctx={ctx} />;
+    if (slot === "top") return awaitsApproval(o) ? <DecisionNotes order={o} ctx={ctx} /> : null;
+    if (slot === "foot") return awaitsApproval(o) ? <DecisionButtons order={o} ctx={ctx} /> : null;
     if (slot === "buttons") return <OrderButtons order={o} ctx={ctx} />;
     return <OrderPieces order={o} ctx={ctx} />;
   }, []);
@@ -128,7 +129,7 @@ export default function MerchDashboard() {
     try {
       const components = await loadPieces(o.id);
       if (components.length) { setJourney({ orderNo: o.order_no, components }); return; }
-      showPopup({ type: "info", title: "No Pieces Yet", message: `${o.order_no} has no barcoded pieces, so there is no journey to show.${awaitsApproval(o) ? " They are made when the order is approved." : ""}`, confirmText: "Ok" });
+      showPopup({ type: "info", title: "No Pieces Yet", message: `${o.order_no} has no barcoded pieces, so there is no journey to show.`, confirmText: "Ok" });
     } catch (e) { showPopup({ type: "error", title: "Journey Not Loaded", message: e.message, confirmText: "Ok" }); }
     setJourney(null);
   };

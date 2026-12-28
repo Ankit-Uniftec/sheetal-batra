@@ -58,7 +58,9 @@ export function useB2bOrder(id, enabled = true, version = 0) {
   return state;
 }
 
-const Colour = ({ c }) => (colourName(c) ? <span className="sa-swatch"><i style={{ background: colourHex(c) || "#e8dfc8" }} />{colourName(c)}</span> : null);
+/** `like`: the other colours of the product. A colour saved by name only borrows the shade of the same name. */
+const shadeOf = (c, like = []) => colourHex(c) || colourHex(like.find((x) => colourHex(x) && colourName(x).toLowerCase() === colourName(c).toLowerCase()));
+export const Colour = ({ c, like }) => (colourName(c) ? <span className="sa-swatch"><i style={{ background: shadeOf(c, like) || "#e8dfc8" }} />{colourName(c)}</span> : null);
 /** ", on 1 of 2 products" when the collector code was not on every product (utils/codeScope.js). */
 const codeNote = (o) => {
   const skip = skipFromLines(o.items, [o.discount_code]);
@@ -83,8 +85,8 @@ function Product({ it, money }) {
         <div className="sa-garments">
           {it.top && <span><em>Top</em> {it.top} <Colour c={it.top_color} /></span>}
           {it.bottom && <span><em>Bottom</em> {it.bottom} <Colour c={it.bottom_color} /></span>}
-          {it.includes_dupatta && <span><em>Dupatta</em> {colourName(it.dupatta_color) ? <Colour c={it.dupatta_color} /> : "Included"}</span>}
-          {(it.extras || []).map((x, i) => <span key={i}><em>Extra</em> {x.name}{price(x.price, extrasQty(it) > 1)} <Colour c={x.color} /></span>)}
+          {it.includes_dupatta && <span><em>Dupatta</em> {colourName(it.dupatta_color) ? <Colour c={it.dupatta_color} like={[it.top_color, it.bottom_color]} /> : "Included"}</span>}
+          {(it.extras || []).map((x, i) => <span key={i}><em>Extra</em> {x.name}{price(x.price, extrasQty(it) > 1)} <Colour c={x.color} like={[it.top_color, it.bottom_color]} /></span>)}
           {added.map((a, i) => <span key={`a${i}`}><em>Added</em> {a.name}{price(a.price)}</span>)}
         </div>
         {measured.length > 0 && (
@@ -100,7 +102,7 @@ function Product({ it, money }) {
   );
 }
 
-/** `tools(order, slot)` lets a dashboard add to the order: "top" (a decision), "buttons" and "below" (more sections). */
+/** `tools(order, slot)` lets a dashboard add to the order: "top" (a decision), "buttons", "below" (more sections) and "foot" (always in view; null for none). */
 export default function B2bOrderBody({ order: o, partner, contacts, role, showPopup, tools }) {
   const navigate = useNavigate();
   const [busy, setBusy] = useState("");
@@ -231,7 +233,7 @@ export function B2bOrderDrawer({ id, seed, role, showPopup, tools, version, onCl
   const { loading, error, order, partner, contacts } = useB2bOrder(id, true, version);
   const o = order || seed;
   return (
-    <Drawer wide title={o?.order_no || "Order"} sub={o?.created_at ? `Ordered ${fmtDate(o.created_at)}` : ""} onClose={onClose} onBack={onBack}>
+    <Drawer wide title={o?.order_no || "Order"} sub={o?.created_at ? `Ordered ${fmtDate(o.created_at)}` : ""} onClose={onClose} onBack={onBack} footer={order && tools?.(order, "foot")}>
       {loading && <Loading text="Loading the order" />}
       {error && <div className="ceo-empty">{error}</div>}
       {order && <B2bOrderBody order={order} partner={partner} contacts={contacts} role={role} showPopup={showPopup} tools={tools} />}

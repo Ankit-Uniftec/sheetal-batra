@@ -4,7 +4,7 @@ import { fetchAllRows } from "../../utils/fetchAllRows";
 import { runLimited } from "../../utils/fetchAllRowsParallel";
 import { fetchPostDispatchActions, groupActionsByOrder } from "../../utils/postDispatch";
 import { isCancelled, normStatus } from "../SaDashboard/saModel";
-import { approvalOf } from "../B2b/b2bModel";
+import { approvalOf, awaitsApproval } from "../B2b/b2bModel";
 import useB2bOrders from "../B2b/useB2bOrders";
 import { loadPieces } from "./merchActions";
 
@@ -31,6 +31,16 @@ async function readPieces(ids) {
   return by;
 }
 
+/** The last rejection of each of these orders: they were corrected and sent again. */
+async function readRejections(ids) {
+  const groups = [];
+  for (let i = 0; i < ids.length; i += 100) groups.push(ids.slice(i, i + 100));
+  const found = await runLimited(groups.map((g) => () => fetchAllRows("b2b_approvals", (q) => q.select("id, order_id, reason, created_at").eq("action", "rejected").in("order_id", g).order("created_at").order("id"))), 4);
+  const bad = found.find((r) => r.error);
+  if (bad) throw bad.error;
+  return Object.fromEntries(found.flatMap((r) => r.data).map((a) => [a.order_id, a]));
+}
+
 export default function useMerchData(enabled) {
   const base = useB2bOrders(enabled ? "all" : null, undefined, MORE);
   const { orders, load: loadOrders, refresh } = base;
@@ -38,6 +48,7 @@ export default function useMerchData(enabled) {
   const [charts, setCharts] = useState([]);
   const [actions, setActions] = useState([]);
   const [pieces, setPieces] = useState({});
+  const [rejectedBefore, setRejectedBefore] = useState({});
   const [failed, setFailed] = useState("");
   const [version, setVersion] = useState(0);
 
@@ -63,6 +74,14 @@ export default function useMerchData(enabled) {
     return () => { off = true; };
   }, [running, version]);
 
+  const waiting = useMemo(() => orders.filter(awaitsApproval).map((o) => o.id).sort().join(","), [orders]);
+  useEffect(() => {
+    if (!waiting) return undefined;
+    let off = false;
+    readRejections(waiting.split(",")).then((by) => { if (!off) setRejectedBefore(by); }).catch((e) => console.warn("Earlier rejections not loaded:", e.message));
+    return () => { off = true; };
+  }, [waiting, version]);
+
   /** Something was done to this order: read it, its partner's credit and its pieces again. */
   const changed = useCallback(async (id, { actions: withActions } = {}) => {
     await Promise.all([refresh(id), loadPartners(), withActions && loadActions(), loadPieces(id).then((list) => setPieces((p) => ({ ...p, [id]: list }))).catch(() => {})]);
@@ -73,7 +92,7 @@ export default function useMerchData(enabled) {
   const byId = useMemo(() => Object.fromEntries(orders.map((o) => [o.id, o])), [orders]);
   const vendorsById = useMemo(() => Object.fromEntries(vendors.map((v) => [v.id, v])), [vendors]);
   const actionsByOrder = useMemo(() => groupActionsByOrder(actions), [actions]);
-  return { ...base, failed, vendors, setVendors, vendorsById, charts, actions, actionsByOrder, pieces, byId, version, loadPartners, changed, load };
+  return { ...base, failed, vendors, setVendors, vendorsById, charts, actions, actionsByOrder, pieces, rejectedBefore, byId, version, loadPartners, changed, load };
 }
 
 /** Units sent, sold, left and lost on consignment, for all partners together. */
