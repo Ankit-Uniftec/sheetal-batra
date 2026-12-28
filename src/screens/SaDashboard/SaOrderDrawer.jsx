@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { LinePlace } from "../../components/StockPlace/StockPlace";
 import OrderProofLine from "../../components/OrderProofLine";
 import { fetchProofStatus } from "../../utils/paymentProofs";
 import { getItemCategory } from "../../utils/itemCategory";
@@ -115,6 +116,7 @@ export default function OrderDrawer({ order: o, ctx, onClose, onBack }) {
                       {(it.extras || []).map((x, k) => <span key={k}><em>Extra</em> {x.name} <Swatch c={x.color} /></span>)}
                       {(it.additionals || []).filter((a) => a?.name?.trim()).map((a, k) => <span key={`a${k}`}><em>Added</em> {a.name}{Number(a.price) ? ` · ${inr(a.price)}` : ""}</span>)}
                     </div>
+                    <LinePlace item={it} />
                     {it.notes && <small className="sa-product-note">Note: {it.notes}</small>}
                   </div>
                   <b className="sa-product-price">{inr(it.price)}</b>

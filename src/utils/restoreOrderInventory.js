@@ -2,6 +2,7 @@ import { supabase } from "../lib/supabaseClient";
 import { getOrderChannelKey } from "./barcodeService";
 import { changeShopifyStock } from "./shopifyInventory";
 import { stockActionFor, moveDesignReadyStock } from "./orderStock";
+import { returnToPlaces } from "./stockPlaces";
 import { returnCustomPieces } from "./catalogue/customPieces";
 
 // ============================================================
@@ -97,6 +98,8 @@ export async function restoreOrderInventory(order) {
                 }
             }
         }
+        // Release 59: and each ready piece back to the location it was taken from.
+        await returnToPlaces(order);
     } catch (err) {
         console.error("restoreOrderInventory: unexpected error (cancellation not blocked):", err);
     }

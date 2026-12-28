@@ -245,7 +245,10 @@ export function repriceDesignLine(line, design, settings, kidsPctFor = () => 0, 
     measurements: line.measurements,
     extras: line.extras,
   });
-  return { ...line, ...fields, design_extra: choice.extra || null };
+  // Release 59: a line that is no longer that ready piece is not taken from that location.
+  const place = !line.stock_place ? {} : fields.fulfilment !== "ready" ? { stock_place: null }
+    : fields.variation_id !== line.variation_id ? { stock_place: { id: null } } : {};
+  return { ...line, ...fields, ...place, design_extra: choice.extra || null };
 }
 
 /**

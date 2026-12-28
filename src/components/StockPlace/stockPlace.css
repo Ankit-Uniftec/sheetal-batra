@@ -1,0 +1,19 @@
+/* Location pills. Written with !important colours because index.css and the old
+   screens force their own on every element. */
+.spl { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+.spl-pill { display: inline-flex; align-items: center; gap: 5px; min-height: 44px; padding: 4px 12px; border: 1px solid #e6dcc3; border-radius: 22px; background: #fff; font-size: 13.5px !important; font-weight: 400; line-height: 1.2; white-space: nowrap; color: #1f1a10 !important; }
+.spl-pill svg { flex: none; width: 16px; height: 16px; color: #8a7a55 !important; }
+.spl-pill b { font-weight: 600; color: inherit !important; }
+button.spl-pill { cursor: pointer; }
+button.spl-pill:hover:not(:disabled) { border-color: #b98a24; }
+button.spl-pill:focus-visible { outline: 2px solid #b98a24; outline-offset: 2px; }
+button.spl-pill:disabled { cursor: not-allowed; opacity: .6; }
+button.spl-pill[aria-pressed="true"] { background: #fbf3df; border-color: #b98a24; color: #6a4f0c !important; font-weight: 500; }
+button.spl-pill[aria-pressed="true"] svg { color: #7f5c0d !important; }
+.spl-pill.is-ask { border-style: dashed; color: #6b6252 !important; }
+.spl-pill.is-tag { justify-self: start; align-self: flex-start; width: fit-content; min-height: 24px; padding: 2px 9px; gap: 4px; font-size: 12.5px !important; background: #fffdf8; }
+.spl-pill.is-tag svg { width: 14px; height: 14px; }
+.spl-pill.is-tag.is-move { background: #fbf3df; border-color: #ecd9a6; color: #6a4f0c !important; }
+.spl-key { display: flex; flex-wrap: wrap; gap: 2px 14px; margin: 8px 0 0; font-size: 12.5px !important; color: #7d7464 !important; }
+.spl-key span { display: inline-flex; align-items: center; gap: 5px; color: inherit !important; }
+.spl-key svg { width: 14px; height: 14px; }

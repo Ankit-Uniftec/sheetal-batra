@@ -4,6 +4,7 @@ import { extrasQty } from "../../utils/orderLine";
 import formatIndianNumber from "../../utils/formatIndianNumber";
 import { getItemCategory } from "../../utils/itemCategory";
 import { measurementsText } from "../../utils/catalogue/customPieces";
+import { LinePlace } from "../../components/StockPlace/StockPlace";
 import { Fact } from "../OrderForm/OrderFormUi";
 
 // ============================================================
@@ -50,8 +51,8 @@ export const measurementGroups = (m) => Object.entries(m || {})
 
 const named = (list) => (list || []).filter((a) => a?.name && a.name.trim() !== "");
 
-/** Everything about one product of a placed order. */
-export function ItemFacts({ item }) {
+/** Everything about one product of a placed order. `staff`: also where a ready piece is taken from (never on the client's own page). */
+export function ItemFacts({ item, staff = false }) {
   const garment = (what, colour) => (what || colour ? <>{what || ""}<Colour color={colour} /></> : null);
   const dupatta = item.dupatta_type || (item.includes_dupatta ? "Included" : "");
   const pieceText = [item.customised, measurementsText(item.piece_measurements)].filter(Boolean).join(", ");
@@ -65,6 +66,7 @@ export function ItemFacts({ item }) {
       <Fact label="Quantity">{item.quantity || 1}</Fact>
       <Fact label="Category">{getItemCategory(item)}</Fact>
       <Fact label="SKU">{item.sku_id}</Fact>
+      {staff && item.stock_place && <div><dt>From stock</dt><dd><LinePlace item={item} /></dd></div>}
       {item.extras?.length > 0 && (
         <div className="is-wide"><dt>Extras</dt><dd>{item.extras.map((ex, i) => <span className="ov-extra" key={i}>{ex.name}<Colour color={ex.color} /><em>{inr(ex.price)}{extrasQty(item) > 1 && Number(ex.price) > 0 ? " each" : ""}</em></span>)}</dd></div>
       )}

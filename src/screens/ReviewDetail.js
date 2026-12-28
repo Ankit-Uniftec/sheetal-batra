@@ -32,6 +32,7 @@ import { shortReadyLines } from "../utils/catalogue/designData";
 import { linesOffSale, offSaleMessage } from "../utils/catalogue/salePause";
 import { holdCustomPiece, sellCustomPieces, writeCustomHolds } from "../utils/catalogue/customPieces";
 import { stockActionFor, moveDesignReadyStock } from "../utils/orderStock";
+import { takeFromPlaces } from "../utils/stockPlaces";
 import useOrderStep from "../hooks/useOrderStep";
 
 // Auto Signature Logo URL
@@ -691,6 +692,16 @@ export default function ReviewDetail() {
     // for this component instance. The lock will not be released by `finally` below.
     orderInsertSucceeded = true;
     rememberPlaced(normalizedOrder.items || order.items, insertedOrder.order_no);
+
+    // Release 59: the ready pieces leave the locations chosen on the order. Before
+    // the PDFs, so a location that was emptied meanwhile prints as "to confirm".
+    if (!isStockOrder) {
+      const placedItems = await takeFromPlaces(insertedOrder.id, insertedOrder.items);
+      if (placedItems) {
+        insertedOrder = { ...insertedOrder, items: placedItems };
+        if (normalizedOrder.items) normalizedOrder.items = normalizedOrder.items.map((it, i) => (it?.stock_place ? { ...it, stock_place: placedItems[i]?.stock_place } : it));
+      }
+    }
 
     // 4.1 STORE CREDIT, straight after the order is saved
     // The database takes the credit off in the same moment the order is saved

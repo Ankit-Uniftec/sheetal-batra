@@ -328,3 +328,12 @@
   .ceo.sa .ceo-drawer-body .sa-tabs .ceo-seg { width: 100%; }
   .ceo.sa .ceo-drawer-body .sa-tabs .ceo-seg button { flex: 1 0 auto; justify-content: center; padding: 6px 8px; }
 }
+/* Inventory (release 59): the In Stock column always fits; location pills stack when space is short. */
+@media (max-width: 1180px) {
+  .ceo.sa.pm .sa-stock .ceo-table:not(.pmo-table) .ceo-hide-tab { display: none; }
+  .ceo.sa .sa-stock td > .spl { flex-direction: column; align-items: flex-start; gap: 4px; }
+  .ceo.sa.pm .sa-stock .ceo-table-wrap .ceo-table:not(.pmo-table) :is(th, td) { padding-left: 9px; padding-right: 9px; }
+  .ceo.sa .sa-stock .sa-sizes { max-width: 170px; }
+  .ceo.sa.pm .sa-stock .ceo-table td:first-child { width: 100%; max-width: 0; }
+}
+@media (max-width: 640px) { .ceo.sa .sa-stock .sa-ordercell .sa-sm-only { display: block; margin-top: 5px; } }

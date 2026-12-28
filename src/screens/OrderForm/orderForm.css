@@ -244,6 +244,19 @@
 .of .dsp h4 { margin: 18px 0 8px; font-size: 15px; font-weight: 600; }
 .of .dsp-group { padding: 12px 14px; margin-bottom: 8px; border: 1px solid var(--saf-line); border-radius: 12px; }
 .of .dsp-group > p { margin-bottom: 8px; }
+.of .dsp-size { display: grid; grid-template-columns: 34px 48px minmax(0, 1fr); align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid #f1e9d6; }
+.of .dsp-size small { font-size: 13px; color: var(--saf-ink-3) !important; }
+.of-places { margin-top: 12px; }
+.of .spl-key { margin: 2px 0 10px; }
+.of .of-drawer-body > .of-places { margin: 0 0 14px; }
+.of .of-places .spl-key { margin: 8px 0 0; }
+@media (max-width: 480px) {
+  .of .dsp-size { grid-template-columns: 44px minmax(0, 1fr); gap: 0 8px; }
+  .of .dsp-size small { grid-area: 2 / 1; align-self: start; }
+  .of .dsp-size > b { align-self: end; }
+  .of .dsp-size .spl { grid-area: 1 / 2 / 3 / 3; }
+  .of .dsp-size .spl-pill { padding: 4px 9px; gap: 4px; font-size: 13px !important; }
+}
 .of .dsp-piece { display: flex; align-items: center; gap: 12px; font-size: 14px; }
 .of .dsp-piece > div { flex: 1; min-width: 0; }
 .of .dsp-piece img { width: 56px; height: 74px; object-fit: cover; border-radius: 8px; }

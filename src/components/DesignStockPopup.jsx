@@ -1,5 +1,6 @@
 import React from "react";
 import { comboLabel } from "../utils/catalogue/designModel";
+import { LinePlace, PlaceKey, PlacePicker } from "./StockPlace/StockPlace";
 import { measurementsText, pieceChoiceText } from "../utils/catalogue/customPieces";
 
 // ============================================================
@@ -35,9 +36,11 @@ export function standardStockGroups(design, stock) {
     }));
 }
 
-export default function DesignStockPopup({ design, stock, pieces, locationName, advanceCustom, onPickStandard, onPickCustom, onMakeToOrder, onClose, note, busy }) {
+export default function DesignStockPopup({ design, stock, pieces, placesOf = () => [], placeOfPiece = () => null, advanceCustom, onPickStandard, onPickCustom, onMakeToOrder, onClose, note, busy }) {
   const name = design?.product?.name || "Design";
-  const groups = standardStockGroups(design, stock);
+  // Release 59: each size with the places it can be taken from. Without them (not set up), sizes alone.
+  const groups = standardStockGroups(design, stock).map((g) => ({ ...g, sizes: g.sizes.map((s) => ({ ...s, places: placesOf(g, s.size, s.qty) || [] })) }));
+  const allPlaces = groups.flatMap((g) => g.sizes.flatMap((s) => s.places));
   return (
     <div role="dialog" aria-modal="true" aria-label={`${name} in stock`} data-testid="design-stock-popup"
       style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.45)", zIndex: 2000, display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}>
@@ -51,16 +54,23 @@ export default function DesignStockPopup({ design, stock, pieces, locationName, 
         {groups.length > 0 && (
           <section>
             <h4>Ready pieces</h4>
+            <PlaceKey places={allPlaces} />
             {groups.map((g) => (
               <div key={g.variation.id} className="dsp-group">
                 <p>{g.label}</p>
-                <div className="of-sizes">
-                  {g.sizes.map((s) => (
+                {g.sizes.filter((s) => s.places.length).map((s) => (
+                  <div key={s.size} className="dsp-size">
+                    <b>{s.size}</b><small>{s.qty} left</small>
+                    <PlacePicker places={s.places} disabled={busy} label={`Size ${s.size}`} onPick={(p) => onPickStandard(g, s.size, p)} />
+                  </div>
+                ))}
+                {g.sizes.some((s) => !s.places.length) && <div className="of-sizes">
+                  {g.sizes.filter((s) => !s.places.length).map((s) => (
                     <button key={s.size} type="button" disabled={busy} data-testid={`stock-${g.variation.id}-${s.size}`} onClick={() => onPickStandard(g, s.size)}>
                       {s.size}<small>{s.qty} left</small>
                     </button>
                   ))}
-                </div>
+                </div>}
               </div>
             ))}
           </section>
@@ -78,7 +88,7 @@ export default function DesignStockPopup({ design, stock, pieces, locationName, 
                   <div>{pieceChoiceText(p)}</div>
                   <div>Customised: {p.customised}</div>
                   {measurementsText(p.measurements) && <div>Measurements: {measurementsText(p.measurements)}</div>}
-                  {locationName(p.location_id) && <div>At {locationName(p.location_id)}</div>}
+                  <LinePlace item={{ stock_place: placeOfPiece(p) }} />
                 </div>
                 <button type="button" className="of-btn is-strong" disabled={busy} data-testid={`pick-piece-${p.id}`} onClick={() => onPickCustom(p)}>Choose</button>
               </div>
