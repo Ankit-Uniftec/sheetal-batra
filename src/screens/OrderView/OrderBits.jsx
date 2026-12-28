@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { supabase } from "../../lib/supabaseClient";
 import { extrasQty } from "../../utils/orderLine";
+import { topLabel } from "../../utils/catalogue/accessories";
 import formatIndianNumber from "../../utils/formatIndianNumber";
 import { getItemCategory } from "../../utils/itemCategory";
 import { measurementsText } from "../../utils/catalogue/customPieces";
@@ -58,7 +59,7 @@ export function ItemFacts({ item, staff = false }) {
   const pieceText = [item.customised, measurementsText(item.piece_measurements)].filter(Boolean).join(", ");
   return (
     <dl className="of-facts">
-      <Fact label="Top">{garment(item.top, item.top_color)}</Fact>
+      <Fact label={topLabel(item)}>{garment(item.top, item.top_color)}</Fact>
       <Fact label="Bottom">{garment(item.bottom, item.bottom_color)}</Fact>
       <Fact label="Dupatta">{dupatta && garment(dupatta, item.dupatta_color)}</Fact>
       <Fact label="Fabric">{item.fabric}</Fact>

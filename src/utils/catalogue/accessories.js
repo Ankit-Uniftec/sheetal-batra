@@ -124,6 +124,9 @@ export const settleLinks = (items) => (items || []).map((it) => {
   return alone;
 });
 
+/** What the main garment is called on screens and PDFs: a potli is a piece, not a top. */
+export const topLabel = (item) => (isAccessory(item) ? "Piece" : "Top");
+
 /** "With Raha", or "" for a line that goes with nothing. */
 export const goesWithText = (item) => (norm(item?.goes_with?.name) ? `With ${norm(item.goes_with.name)}` : "");
 

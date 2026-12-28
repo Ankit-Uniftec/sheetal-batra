@@ -11,6 +11,7 @@ import { STOCK_STATUS_TABS, stockHeadOf, stockQty, stockRows } from "./ceoStock"
 import { FilterFooter, PeriodFacet, usePagePeriod } from "./CeoWork";
 import { Card, Chips, Drawer, FilterButton, FilterGroup, Icon, num, PageHead, Pager, SearchBox, Seg, Select, Table, Thumb, Tile } from "./CeoUi";
 import { storeNameOf } from "../../utils/stores";
+import { topLabel } from "../../utils/catalogue/accessories";
 
 const PAGE = 15;
 const IDS_PER_READ = 200; // more ids than this in one address and the server refuses it
@@ -245,7 +246,7 @@ export function StockOrderBody({ order: o, ctx, open }) {
               </button>
             </div>
             <dl className="ceo-dl">
-              {it.top && <><dt>Top</dt><dd>{[it.top, colour(it.top_color) || colour(it.color)].filter(Boolean).join(", ")}</dd></>}
+              {it.top && <><dt>{topLabel(it)}</dt><dd>{[it.top, colour(it.top_color) || colour(it.color)].filter(Boolean).join(", ")}</dd></>}
               {it.bottom && <><dt>Bottom</dt><dd>{[it.bottom, colour(it.bottom_color)].filter(Boolean).join(", ")}</dd></>}
               {(it.dupatta_type || it.includes_dupatta) && <><dt>Dupatta</dt><dd>{[it.dupatta_type || "Included", colour(it.dupatta_color)].filter(Boolean).join(", ")}</dd></>}
               {it.fabric && <><dt>Fabric</dt><dd>{it.fabric}</dd></>}

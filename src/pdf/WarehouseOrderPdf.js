@@ -1,5 +1,5 @@
 import { groupKind } from "../utils/measurementChart";
-import { goesWithText } from "../utils/catalogue/accessories";
+import { goesWithText, topLabel } from "../utils/catalogue/accessories";
 import React from "react";
 import { getItemCategory } from "../utils/itemCategory";
 import { getWarehouseDateObj } from "../utils/warehouseDate";
@@ -659,7 +659,7 @@ const ProductItem = ({ item }) => {
         <View style={warehouseStyles.productGrid}>
           {hasTop && (
             <View style={warehouseStyles.productFieldGarment}>
-              <Text style={warehouseStyles.fieldLabel}>Top</Text>
+              <Text style={warehouseStyles.fieldLabel}>{topLabel(item)}</Text>
               <View style={warehouseStyles.colorRow}>
                 <Text style={warehouseStyles.fieldValue}>{safeString(item.top)}</Text>
                 {item?.top_color?.hex && (

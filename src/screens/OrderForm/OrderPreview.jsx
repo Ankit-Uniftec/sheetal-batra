@@ -1,5 +1,5 @@
 import React, { useEffect } from "react";
-import { goesWithText } from "../../utils/catalogue/accessories";
+import { goesWithText, topLabel } from "../../utils/catalogue/accessories";
 import { LinePlace } from "../../components/StockPlace/StockPlace";
 import Logo from "../../images/logo.png";
 import formatIndianNumber from "../../utils/formatIndianNumber";
@@ -56,7 +56,7 @@ export function PreviewItems({ items = [], hexFor, showPrices = true, showEach =
                 {it.stock_place && <div><dt>From stock</dt><dd><LinePlace item={it} /></dd></div>}
                 {showEach && showPrices && <div><dt>Price each</dt><dd>{inr(it.price)}</dd></div>}
                 {it.fabric && <div><dt>Fabric</dt><dd>{it.fabric}</dd></div>}
-                <Garment label="Top" what={it.top} colour={it.top ? it.top_color : null} hexFor={hexFor} />
+                <Garment label={topLabel(it)} what={it.top} colour={it.top ? it.top_color : null} hexFor={hexFor} />
                 <Garment label="Bottom" what={it.bottom} colour={it.bottom ? it.bottom_color : null} hexFor={hexFor} />
                 {it.includes_dupatta && <Garment label="Dupatta" what={it.dupatta_type || "Included"} colour={it.dupatta_color} hexFor={hexFor} />}
                 {(it.extras || []).map((x, k) => (

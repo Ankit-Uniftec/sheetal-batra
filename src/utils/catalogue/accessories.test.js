@@ -1,5 +1,5 @@
 import {
-  FREE_SIZE, accessoriesOf, accessoryStyles, addLine, alreadyHas, goesWithText, settleLinks, blankAccessory, isAccessory, onlySize, openingKey, openingLines,
+  FREE_SIZE, accessoriesOf, accessoryStyles, addLine, alreadyHas, goesWithText, settleLinks, topLabel, blankAccessory, isAccessory, onlySize, openingKey, openingLines,
   pieceInName, pieceName, sizeText, styleOf, validateAccessory, withPiece,
 } from "./accessories";
 import { blankDraft, rowsForSave } from "./designModel";
@@ -118,4 +118,9 @@ test("the order line of an accessory: its own price, colour and stock, no garmen
   const shawl = accessoryLine({ ...base, product: { id: "s", name: "Pashmina Shawl", accessory_type: "Shawl / Scarf", base_price: 75000, is_custom_piece: true, default_color: "Black" }, size: "XXS" });
   expect(shawl).toMatchObject({ product_name: "Pashmina Shawl", price: 75000, is_custom_piece: true, color: { name: "Black" } });
   expect("goes_with" in shawl).toBe(false);
+});
+
+test("a potli is a piece, not a top", () => {
+  expect(topLabel({ accessory_type: "Potli" })).toBe("Piece");
+  expect(topLabel({ top: "Kurta" })).toBe("Top");
 });

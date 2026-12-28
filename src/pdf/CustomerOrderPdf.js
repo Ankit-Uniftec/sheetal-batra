@@ -1,5 +1,5 @@
 import React from "react";
-import { goesWithText } from "../utils/catalogue/accessories";
+import { goesWithText, topLabel } from "../utils/catalogue/accessories";
 import { getItemCategory } from "../utils/itemCategory";
 import {
   Document,
@@ -281,7 +281,7 @@ const ProductItem = ({ item, order, showPricing = true }) => {
           {/* Top - only if present */}
           {hasTop && (
             <View style={[styles.productField, { width: "20%" }]}>
-              <Text style={styles.label}>Top</Text>
+              <Text style={styles.label}>{topLabel(item)}</Text>
               <Text style={styles.value}>{safeString(item.top)}</Text>
               {item?.top_color?.hex && (
                 <View style={{ flexDirection: "row", alignItems: "center", marginTop: 3 }}>
