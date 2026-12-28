@@ -4,6 +4,9 @@ import { fetchProofStatus } from "../../utils/paymentProofs";
 import { getItemCategory } from "../../utils/itemCategory";
 import { Drawer, Icon, Thumb } from "../CeoDashboard/CeoUi";
 import { Stat } from "../CeoDashboard/dashKit";
+import { canRenameOrder } from "../../utils/clientName";
+import NameWindow from "../ClientName/NameWindow";
+import NameHistory, { useNameChanges } from "../ClientName/NameHistory";
 import { ClientName, inr, StatusPill } from "./SaCommon";
 import {
   balanceOf, colourHex, colourName, dueNote, editHoursLeft, fmtDate, isOwn, orderAmount, paidOf, plural,
@@ -30,6 +33,9 @@ export default function OrderDrawer({ order: o, ctx, onClose, onBack }) {
     return () => { alive = false; };
   }, [o.id, o.total_paid]);
 
+  const [naming, setNaming] = useState(false);
+  const nameChanges = useNameChanges({ orderId: o.id, refresh: o.delivery_name });
+
   const busy = (k) => actions.busy === `${o.id}-${k}`;
   const bal = balanceOf(o);
   const note = dueNote(o);
@@ -39,6 +45,7 @@ export default function OrderDrawer({ order: o, ctx, onClose, onBack }) {
   const address = [o.delivery_address, o.delivery_city, o.delivery_state, o.delivery_pincode].filter(Boolean).join(", ");
 
   return (
+    <>
     <Drawer wide title={o.order_no} sub={[o.delivery_name || (o.is_stock_order ? "Stock order" : ""), fmtDate(o.created_at)].filter(Boolean).join(" · ")} onClose={onClose} onBack={onBack}>
       <div className="pm-od sa-od">
         <div className="ceo-dstats">
@@ -63,6 +70,7 @@ export default function OrderDrawer({ order: o, ctx, onClose, onBack }) {
           {actions.canDeliver(o) && <button type="button" className="ceo-btn" onClick={() => actions.markDelivered(o)} disabled={busy("del")}><Icon name="sale" />{busy("del") ? "Saving" : "Mark Delivered"}</button>}
           <button type="button" className="ceo-btn" onClick={() => actions.customerPdf(o)} disabled={busy("cpdf")}><Icon name="download" />{busy("cpdf") ? "Opening" : "Customer PDF"}</button>
           <button type="button" className="ceo-btn" onClick={() => actions.warehousePdf(o)} disabled={busy("wpdf")}><Icon name="warehouse" />{busy("wpdf") ? "Opening" : "Warehouse PDF"}</button>
+          {own && canRenameOrder(o) && <button type="button" className="ceo-btn" onClick={() => setNaming(true)}><Icon name="edit" />Change Client Name</button>}
           {(o.attachments || []).length > 0 && (
             <button type="button" className="ceo-btn" onClick={() => actions.attachments(o)} disabled={busy("att")}><Icon name="upload" />{busy("att") ? "Downloading" : `Attachments (${o.attachments.length})`}</button>
           )}
@@ -88,6 +96,7 @@ export default function OrderDrawer({ order: o, ctx, onClose, onBack }) {
               {o.cancellation_reason && <div className="pm-od-item is-wide"><span>Cancellation reason</span><b>{o.cancellation_reason}</b></div>}
               {o.exchange_reason && <div className="pm-od-item is-wide"><span>Exchange / return reason</span><b>{o.exchange_reason}</b></div>}
             </div>
+            {nameChanges?.length > 0 && <><p className="pm-dsection">Name History</p><NameHistory rows={nameChanges} forOrder={o.id} date={fmtDate} card /></>}
           </section>
 
           <section>
@@ -116,6 +125,11 @@ export default function OrderDrawer({ order: o, ctx, onClose, onBack }) {
         </div>
       </div>
     </Drawer>
+    {naming && (
+      <NameWindow order={o} onClose={() => setNaming(false)}
+        onDone={(r) => { setNaming(false); ctx.onOrderRenamed(o, r); }} />
+    )}
+    </>
   );
 }
 

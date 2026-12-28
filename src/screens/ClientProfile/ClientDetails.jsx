@@ -4,26 +4,29 @@ import formatPhoneNumber from "../../utils/formatPhoneNumber";
 import { believableDob, birthdayDate } from "../../utils/birthdays";
 import { Section, Fact, lineTotal } from "../OrderForm/OrderFormUi";
 import { inr, Loading, measurementGroups, Photo } from "../OrderView/OrderBits";
+import NameHistory, { useNameChanges } from "../ClientName/NameHistory";
 import { addresses } from "./clientModel";
 import { Choice, Toolbar } from "./ClientParts";
 
-export function ClientDetails({ client, profile, orders, measurements, accounts, visits, first, staff }) {
+export function ClientDetails({ client, profile, orders, measurements, accounts, visits, first, staff, clientId, onUpdate }) {
+  const nameChanges = useNameChanges({ profileId: staff ? clientId : null, refresh: JSON.stringify([profile?.full_name, profile?.email, profile?.gender, profile?.dob, orders.map((o) => o.delivery_name)]) });
   const places = addresses(orders);
   const bill = orders.find((o) => o.billing_company || o.billing_gstin);
   const saved = measurements.filter((m) => measurementGroups(m.measurements).length);
   return (
     <div className="cp-overview">
-      <Section title="Personal details">
+      <Section title="Personal details" action={onUpdate && <button type="button" className="of-btn" onClick={onUpdate}>Update profile</button>}>
         <dl className="of-facts">
           <Fact label="Name">{profile?.full_name || client.name}</Fact>
           <Fact label="Phone">{client.phone ? formatPhoneNumber(profile?.phone || client.phone) : "Not given"}</Fact>
-          <Fact label="Email">{profile?.email || client.email || "Not given"}</Fact>
+          <Fact label="Email">{(profile ? profile.email : client.email) || "Not given"}</Fact>
           <Fact label="Gender">{profile?.gender || "Not given"}</Fact>
           <Fact label="Birthday">{believableDob(profile?.dob) ? birthdayDate(profile.dob) : profile?.dob ? (staff ? "Saved date looks wrong, please ask the client" : "Not given") : "Not given"}</Fact>
           <Fact label="Client since">{formatDate(first || profile?.created_at)}</Fact>
           {bill && <Fact label="Billing">{[bill.billing_company, bill.billing_gstin && `GSTIN ${bill.billing_gstin}`].filter(Boolean).join(", ")}</Fact>}
         </dl>
       </Section>
+      {staff && <Section title="Profile history" hint="Changes to the profile, and to the name on single orders"><NameHistory rows={nameChanges} /></Section>}
       <Section title="Delivery addresses" hint="From home deliveries, latest first">
         {!places.length ? <p className="of-muted">No home deliveries yet.</p>
           : <ul className="ov-rows">{places.map((p) => <li key={p.text}><div><b>{p.text}</b><small>{p.count} {p.count === 1 ? "order" : "orders"}, last on {formatDate(p.last)}</small></div></li>)}</ul>}

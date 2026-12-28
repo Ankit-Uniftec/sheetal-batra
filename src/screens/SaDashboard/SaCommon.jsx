@@ -85,8 +85,8 @@ export function exportOrders(title, orders) {
   });
 }
 
-/** A list of orders inside a side panel or a card: search, export, table, pages. */
-export function OrdersList({ ctx, orders, title, empty = "No orders here.", pageSize = 12 }) {
+/** A list of orders inside a side panel or a card: search, export, table, pages. `noClient`: every order is this client's. */
+export function OrdersList({ ctx, orders, title, empty = "No orders here.", pageSize = 12, noClient }) {
   const [q, setQ] = useState("");
   const [page, setPage] = useState(1);
   const list = useMemo(() => {
@@ -96,8 +96,8 @@ export function OrdersList({ ctx, orders, title, empty = "No orders here.", page
   const pages = Math.ceil(list.length / pageSize);
   return (
     <>
-      <ListTools search={q} onSearch={(v) => { setQ(v); setPage(1); }} placeholder="Search order, client, phone or product" onExport={() => exportOrders(title, list)} exportDisabled={!list.length} />
-      <Table columns={orderColumns(ctx)} rows={list.slice((page - 1) * pageSize, page * pageSize)} onRow={ctx.openOrder} empty={empty} />
+      <ListTools search={q} onSearch={(v) => { setQ(v); setPage(1); }} placeholder={noClient ? "Search order or product" : "Search order, client, phone or product"} onExport={() => exportOrders(title, list)} exportDisabled={!list.length} />
+      <Table columns={orderColumns(ctx).filter((c) => !noClient || c.key !== "client")} rows={list.slice((page - 1) * pageSize, page * pageSize)} onRow={ctx.openOrder} empty={empty} />
       <Pager page={page} pages={pages} onChange={setPage} />
     </>
   );

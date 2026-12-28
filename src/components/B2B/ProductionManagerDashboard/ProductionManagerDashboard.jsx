@@ -50,6 +50,7 @@ import DashboardHeader from "../../../components/DashboardHeader";
 import useHalfMadeSuggestions from "../../../hooks/useHalfMadeSuggestions";
 import { HalfMadeBadge, HalfMadeBanner } from "../../../components/HalfMadeSuggestion";
 import { DELIVERY_CHOICES, STORES } from "../../../utils/stores";
+import { changeOrderName } from "../../../utils/clientName";
 
 const PM_CHART_COLORS = ["#d5b85a", "#8B7355", "#C9A94E", "#A67C52", "#D4AF37", "#BDB76B"];
 
@@ -2048,10 +2049,16 @@ export default function ProductionManagerDashboard() {
                 return item;
             });
 
+            // A client's name goes through its own function, which keeps the old name on record.
+            const named = !editingOrder.is_b2b && !editingOrder.is_stock_order;
+            if (named && (editFormData.delivery_name || "").trim() !== (editingOrder.delivery_name || "").trim()) {
+                const r = await changeOrderName({ orderId: editingOrder.id, name: editFormData.delivery_name, reason: "Changed by production while editing the order" });
+                if (!r.success) throw new Error(r.message);
+            }
             const updatePayload = {
                 items: updatedItems,
                 delivery_date: editFormData.delivery_date,
-                delivery_name: editFormData.delivery_name,
+                ...(named ? {} : { delivery_name: editFormData.delivery_name }),
                 delivery_phone: editFormData.delivery_phone,
                 delivery_address: editFormData.delivery_address,
                 delivery_city: editFormData.delivery_city,

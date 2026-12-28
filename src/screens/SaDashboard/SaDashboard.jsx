@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { supabase } from "../../lib/supabaseClient";
 import { fetchAllRows } from "../../utils/fetchAllRows";
 import { birthdayList, fetchBirthdays } from "../../utils/birthdays";
+import { fetchProfileNames, savedPopup, withNewDetails } from "../../utils/clientName";
 import { usePopup } from "../../components/Popup";
 import useTabParam from "../../hooks/useTabParam";
 import NotificationBell from "../../components/NotificationBell";
@@ -196,10 +197,26 @@ export default function SaDashboard() {
   // ------------------------------------------------------------ derived
   const shown = useMemo(() => orders.filter((o) => !(o.is_alteration && o.alteration_location !== "In-Store")), [orders]);
   const mine = useMemo(() => displayable(orders, { email, services }), [orders, email, services]);
+  // Where a name was changed, an order may carry another name than the client's profile.
+  const [renamed, setRenamed] = useState({});
+  useEffect(() => { fetchProfileNames().then(setRenamed).catch(() => { /* the order's name shows */ }); }, [syncedAt]);
+  const onProfileSaved = (id, r) => {
+    setRenamed((all) => ({ ...all, [id]: r.name }));
+    setDobs((all) => ({ ...all, [id]: r.dob }));
+    setOrders((prev) => withNewDetails(prev, r));
+    showPopup(savedPopup(r));
+  };
+  const onOrderRenamed = (o, r) => {
+    // The client keeps their name, whatever this order now says.
+    if (clientsById[o.user_id]) setRenamed((all) => ({ ...all, [o.user_id]: clientsById[o.user_id].name }));
+    setOrders((prev) => withNewDetails(prev, r));
+    showPopup({ title: "Name Changed", message: `Order ${o.order_no} is now under ${r.name}. Its PDFs will show the new name.`, type: "success", confirmText: "Ok" });
+  };
   const clients = useMemo(() => {
     const people = [...new Map(drafts.filter((d) => d.client).map((d) => [d.client.id, d.client])).values()];
-    return buildClients(orders.filter((o) => !services || isOwn(o, email)), people);
-  }, [orders, drafts, services, email]);
+    return buildClients(orders.filter((o) => !services || isOwn(o, email)), people)
+      .map((c) => (renamed[c.user_id] ? { ...c, name: renamed[c.user_id] } : c));
+  }, [orders, drafts, services, email, renamed]);
   // Dates of birth are read after the page is up, so they never slow it down.
   const [dobs, setDobs] = useState({});
   useEffect(() => {
@@ -368,7 +385,7 @@ export default function SaDashboard() {
 
   const ctx = {
     sp, email, services, storeName, orders, shown, mine, clients, drafts, period, salesTarget, ordersById, clientsById, dobs, birthdays,
-    openOrder, openOrders, openClient, go, startOrder, showPopup,
+    openOrder, openOrders, openClient, onProfileSaved, onOrderRenamed, go, startOrder, showPopup,
     actions: {
       draftBusy, continueDraft, removeDraft, busy, customerPdf, warehousePdf, attachments, markDelivered, viewFull, viewClientHistory,
       pay: (o) => setPayOrder(o),

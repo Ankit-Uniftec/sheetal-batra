@@ -6,12 +6,14 @@ import ClientCircleDrawer from "../../components/CollectorsCircle/ClientCircleDr
 import { defaultCfg, loadClientDetail, loadMe, loadSettings, loadTiers, pts, ptsValue } from "../../utils/loyalty";
 import { believableDob, birthdayDate, upcomingBirthday, whatsappLink } from "../../utils/birthdays";
 import { usualSize } from "../../utils/customerInsights";
-import { measurementGroups } from "../OrderView/OrderBits";
 import { Drawer, Icon, Seg, Table } from "../CeoDashboard/CeoUi";
 import { CsvButton, slug, Stat } from "../CeoDashboard/dashKit";
+import ProfileWindow from "../ClientName/ProfileWindow";
+import NameHistory, { useNameChanges } from "../ClientName/NameHistory";
 import { BirthdayBadge, WishButton } from "./SaBirthdays";
 import { Dots, inr, OrdersList } from "./SaCommon";
 import { DraftTable } from "./SaDrafts";
+import SaMeasurements from "./SaMeasurements";
 import { fmtDate, isCancelled, plural } from "./saModel";
 
 // ============================================================
@@ -23,6 +25,9 @@ import { fmtDate, isCancelled, plural } from "./saModel";
 const CREDIT_KIND = {
   opening: "Opening balance", return: "Given for a return", exchange: "Given for an exchange", use: "Used on an order", adjustment: "Adjustment",
 };
+const line = { viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.6, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true };
+const PhoneIcon = () => <svg {...line}><path d="M6.500 3.500h3l1.500 4-2 1.500a12 12 0 0 0 6 6l1.500-2 4 1.500v3a2 2 0 0 1-2.200 2A17 17 0 0 1 4.500 5.700a2 2 0 0 1 2-2.200Z" /></svg>;
+const ChatIcon = () => <svg {...line}><path d="M4 20l1.300-3.900A8 8 0 1 1 8.200 19L4 20Z" /><path d="M9 10.500h6M9 13.500h4" /></svg>;
 const startOfToday = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; };
 
 export default function ClientDrawer({ client: c, ctx, onClose, onBack }) {
@@ -32,7 +37,9 @@ export default function ClientDrawer({ client: c, ctx, onClose, onBack }) {
   const [measures, setMeasures] = useState(undefined);
   const [circle, setCircle] = useState(undefined);
   const [circleOpen, setCircleOpen] = useState(false);
+  const [updating, setUpdating] = useState(false);
   const id = c.user_id;
+  const nameChanges = useNameChanges({ profileId: id, refresh: JSON.stringify([profile, c.orders.map((o) => o.delivery_name)]) });
 
   const loadCircle = useCallback(async () => {
     const [detail, s, tiers, me] = await Promise.all([loadClientDetail(id), loadSettings(), loadTiers(), loadMe()]);
@@ -84,7 +91,7 @@ export default function ClientDrawer({ client: c, ctx, onClose, onBack }) {
 
   // Inside this client's own profile the client column must not open the profile again.
   const listCtx = { ...ctx, openClient: undefined };
-  const lost = <p className="pm-muted">This could not be loaded. Please close the profile and open it again.</p>;
+  const lost = <p className="pm-muted cn-card">This could not be loaded. Please close the profile and open it again.</p>;
 
   return (
     <>
@@ -103,24 +110,24 @@ export default function ClientDrawer({ client: c, ctx, onClose, onBack }) {
           <Stat label="Store Credit" info="Credit the client can use on a new order today."><b>{profile === undefined ? <Dots /> : profile ? inr(creditNow) : "—"}</b>{creditNote && <small className="sa-keep"><span>{creditNote}</span></small>}</Stat>
           <Stat label="Points" info="Collectors Circle points the client can use now."><b>{circle === undefined ? <Dots /> : circle ? pts(wallet.points_available) : "—"}</b>{circle && Number(wallet.points_pending) > 0 && <small>{pts(wallet.points_pending)} pending</small>}</Stat>
         </div>
-        <div className="gm-actions">
+        <div className="gm-actions sa-client-acts">
           <button type="button" className={`ceo-btn${upcomingBirthday(dob) === 0 && c.phone ? "" : " is-primary"}`} onClick={() => ctx.actions.viewClientHistory(c)}><Icon name="doc" />Open Full Profile</button>
           {upcomingBirthday(dob) === 0 && <WishButton client={c} saName={ctx.sp?.saleperson} />}
-          {circle !== null && <button type="button" className="ceo-btn" disabled={!circle} onClick={() => setCircleOpen(true)}><Icon name="gift" />Collectors Circle</button>}
-          {c.phone && <a className="ceo-btn" href={`tel:${c.phone}`}><Icon name="bell" />Call</a>}
-          {c.phone && <a className="ceo-btn" href={whatsappLink(c.phone)} target="_blank" rel="noreferrer"><Icon name="doc" />WhatsApp</a>}
+          {c.phone && <a className="ceo-btn" href={`tel:${c.phone}`}><PhoneIcon />Call</a>}
+          {c.phone && <a className="ceo-btn" href={whatsappLink(c.phone)} target="_blank" rel="noreferrer"><ChatIcon />WhatsApp</a>}
         </div>
 
         <div className="sa-tabs">
           <Seg label="Client profile" value={tab} onChange={setTab} options={[
             { value: "orders", label: "Orders" }, { value: "credit", label: "Store Credit" },
-            { value: "circle", label: "Collectors Circle" }, { value: "details", label: "Details & Measurements" },
+            { value: "circle", label: "Collectors Circle" }, { value: "details", label: <span>Details<span className="sa-lg-only"> &amp; Measurements</span></span> },
           ]} />
         </div>
 
         {tab === "orders" && (
           <>
-            <OrdersList ctx={listCtx} orders={list} title={`orders_${c.name || c.phone}`} empty="No placed orders yet." />
+            <OrdersList ctx={listCtx} orders={list} title={`orders_${c.name || c.phone}`} empty="No placed orders yet."
+              noClient={!ctx.services && !list.some((o) => o.delivery_name && o.delivery_name !== c.name)} />
             {drafts.length > 0 && <><p className="pm-dsection">Drafts <span className="pm-dsection-note">started, not placed yet</span></p><DraftTable drafts={drafts} ctx={ctx} showClient={false} /></>}
           </>
         )}
@@ -128,15 +135,15 @@ export default function ClientDrawer({ client: c, ctx, onClose, onBack }) {
         {tab === "credit" && (ledger === undefined ? <Dots /> : ledger === null ? lost : (
           <>
           {ledger.length > 0 && <div className="gm-actions"><CsvButton onClick={exportCredit} /></div>}
-          <Table
-            rows={ledger} empty="No store credit has been given or used."
+          {!ledger.length ? <div className="cn-card"><p className="pm-muted">No store credit has been given or used.</p></div> : <Table
+            rows={ledger}
             columns={[
               { key: "date", label: "Date", render: (r) => fmtDate(r.created_at) },
               { key: "what", label: "What Happened", render: (r) => <span className="sa-cell2"><b>{CREDIT_KIND[r.kind] || r.kind}</b>{r.order_no && <small>{r.order_no}</small>}</span> },
               { key: "amount", label: "Amount", right: true, render: (r) => <span className="sa-cell2"><b>{inr(Math.abs(r.amount))}</b><small>{Number(r.amount) < 0 ? "Used" : "Added"}</small></span> },
               { key: "after", label: "Balance After", right: true, render: (r) => inr(r.balance_after) },
             ]}
-          />
+          />}
           </>
         ))}
 
@@ -155,29 +162,30 @@ export default function ClientDrawer({ client: c, ctx, onClose, onBack }) {
 
         {tab === "details" && (
           <>
-            <p className="pm-dsection">Personal Details</p>
+            <div className="cn-head"><p className="pm-dsection">Personal Details</p>
+              <button type="button" className="ceo-btn" onClick={() => setUpdating(true)}><Icon name="edit" />Update Profile</button>
+            </div>
             {profile === undefined ? <Dots /> : profile === null ? lost : (
               <div className="pm-od-details">
-                {[["Name", profile.full_name || c.name], ["Phone", profile.phone || c.phone], ["Email", profile.email || c.email], ["Gender", profile.gender], ["Birthday", birthdayDate(dob)]]
+                {[["Name", profile.full_name || c.name], ["Phone", profile.phone || c.phone], ["Email", profile.email], ["Gender", profile.gender], ["Birthday", birthdayDate(dob)]]
                   .map(([k, v]) => <div key={k} className="pm-od-item"><span>{k}</span><b>{v || "Not given"}</b></div>)}
               </div>
             )}
+            <p className="pm-dsection">Profile History</p>
+            <NameHistory rows={nameChanges} date={fmtDate} card />
             <p className="pm-dsection">Measurements <span className="pm-dsection-note">in inches, newest first</span></p>
-            {measures === undefined ? <Dots /> : measures === null ? lost : !measures.length ? <p className="pm-muted">No saved measurements.</p> : (
-              <div className="sa-measures">
-                {measures.map((m) => (
-                  <div key={m.id}>
-                    <b>{fmtDate(m.created_at)}{m.orders?.order_no ? `, order ${m.orders.order_no}` : ""}</b>
-                    {measurementGroups(m.measurements).map(([group, fields]) => (
-                      <p key={group}><em>{group}</em>{fields.map(([f, v]) => <span key={f}>{f} <b>{v}</b></span>)}</p>
-                    ))}
-                  </div>
-                ))}
-              </div>
-            )}
+            {measures === undefined ? <Dots /> : measures === null ? lost : <SaMeasurements rows={measures} />}
           </>
         )}
       </Drawer>
+      {updating && (
+        <ProfileWindow profileId={id} onClose={() => setUpdating(false)}
+          onDone={(r) => {
+            setUpdating(false);
+            setProfile((p) => (p ? { ...p, full_name: r.name, email: r.email, gender: r.gender, dob: r.dob } : p));
+            ctx.onProfileSaved(id, r);
+          }} />
+      )}
       {circleOpen && circle && (
         <ClientCircleDrawer profileId={id} onClose={() => setCircleOpen(false)} cfg={circle.cfg} tiers={circle.tiers} me={circle.me} />
       )}

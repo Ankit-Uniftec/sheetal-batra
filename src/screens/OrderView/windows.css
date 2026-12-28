@@ -9,7 +9,7 @@
 .of-btn.is-danger-fill:hover:not(:disabled) { background: #86321d; border-color: #86321d; }
 .ov-reasons { display: grid; gap: 8px; margin-top: 16px; }
 .ov-reasons button { display: flex; align-items: center; gap: 12px; min-height: 46px; padding: 8px 14px; border: 1px solid var(--saf-line); border-radius: 12px; background: #fff; text-align: left; cursor: pointer; }
-.ov-reasons button::before { content: ""; width: 18px; height: 18px; flex-shrink: 0; border: 1.5px solid #cdbb8c; border-radius: 50%; background: #fff; }
+.ov-reasons button::before { content: ""; box-sizing: border-box; width: 20px; height: 20px; flex-shrink: 0; border: 1.5px solid #cdbb8c; border-radius: 50%; background: #fff; }
 .ov-reasons button[aria-checked="true"] { border-color: var(--saf-gold); background: var(--saf-gold-soft); }
 .ov-reasons button[aria-checked="true"]::before { border: 5px solid var(--saf-gold); }
 .ov-ask textarea.of-input { margin-top: 10px; }

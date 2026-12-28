@@ -1,4 +1,4 @@
-import React, { useMemo } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import formatDate from "../../utils/formatDate";
 import { getOrderStatusLabel, getStageLabel, normalizeOrderStatus } from "../../utils/barcodeService";
 import { isSaleOrder } from "../../utils/revenue";
@@ -8,6 +8,9 @@ import { Drawer, Empty, fullInr, Icon, num, RankBars, Spark, Thumb } from "./Ceo
 import { OrderButtons } from "../OrderView/useOrderActions";
 import { StockOrderBody } from "./CeoStockOrders";
 import { isStockOrder } from "./ceoStock";
+import ProfileWindow from "../ClientName/ProfileWindow";
+import NameHistory, { useNameChanges } from "../ClientName/NameHistory";
+import { fetchProfileNames, withNewDetails } from "../../utils/clientName";
 
 // ============================================================
 // The panel behind every click. Any number, name or row on the dashboard opens a
@@ -131,10 +134,25 @@ function OrderDetail({ order, ctx, open, close }) {
   );
 }
 
-function ClientDetail({ phone, ctx, open }) {
+const accountOf = (orders) => orders.find((o) => o.user_id && !o.is_b2b && !o.is_stock_order)?.user_id || null;
+/** The client's name: their profile's where a change is recorded, else the latest order's. */
+const clientTitle = (ctx, phone, names) => {
+  const p = clientProfile(ctx.allOrders, phone);
+  return names[accountOf(p.orders)] || p.name;
+};
+
+function ClientDetail({ phone, ctx, open, onRenamed }) {
   const p = useMemo(() => clientProfile(ctx.allOrders, phone), [ctx.allOrders, phone]);
+  const profileId = useMemo(() => accountOf(p.orders), [p]);
+  const [updating, setUpdating] = useState(false);
+  const [saved, setSaved] = useState(0);
+  const nameChanges = useNameChanges({ profileId, refresh: saved });
   return (
     <>
+      {updating && (
+        <ProfileWindow profileId={profileId} onClose={() => setUpdating(false)}
+          onDone={(r) => { setUpdating(false); setSaved((n) => n + 1); onRenamed(); ctx.syncOrders((prev) => withNewDetails(prev, r)); }} />
+      )}
       <div className="ceo-dstats">
         <Stat label="Lifetime Spend" value={shortInr(p.spend)} title={fullInr(p.spend)} />
         <Stat label="Orders" value={num(p.count)} />
@@ -156,6 +174,12 @@ function ClientDetail({ phone, ctx, open }) {
       <Pills title="Sizes Ordered" rows={p.sizes} />
       <Pills title="Colours Ordered" rows={p.colours} />
       <Pills title="Sales Associates" rows={p.people} />
+      {profileId && (
+        <Section title="Profile History">
+          <NameHistory rows={nameChanges} card />
+          <button type="button" className="ceo-btn is-block cn-under" onClick={() => setUpdating(true)}>Update Profile</button>
+        </Section>
+      )}
       <Section title={`All Orders (${num(p.orders.length)})`}><OrderList orders={p.orders} open={open} /></Section>
     </>
   );
@@ -276,10 +300,10 @@ function VendorDetail({ vendor: v, ctx, open }) {
   );
 }
 
-const titleOf = (layer, ctx) => {
+const titleOf = (layer, ctx, names) => {
   switch (layer.type) {
     case "order": return { title: layer.order.order_no || "Order", sub: layer.order.delivery_name };
-    case "client": return { title: clientProfile(ctx.allOrders, layer.phone).name, sub: "Client" };
+    case "client": return { title: clientTitle(ctx, layer.phone, names), sub: "Client" };
     case "design": return { title: layer.name, sub: "Design" };
     case "person": return { title: layer.name, sub: "Team Member" };
     case "channel": return { title: layer.name, sub: "Sales Channel" };
@@ -291,16 +315,20 @@ const titleOf = (layer, ctx) => {
 
 /** Draws the top layer of the stack. */
 export default function CeoDetail({ stack, setStack, ctx }) {
+  const [names, setNames] = useState({});
+  const [renames, setRenames] = useState(0);
+  const onClient = stack[stack.length - 1]?.type === "client";
+  useEffect(() => { if (onClient) fetchProfileNames().then(setNames).catch(() => { /* the order's name shows */ }); }, [onClient, renames]);
   if (!stack.length) return null;
   const layer = stack[stack.length - 1];
   const open = (next) => setStack((s) => [...s, next]);
   const close = () => setStack([]);
   const back = stack.length > 1 ? () => setStack((s) => s.slice(0, -1)) : undefined;
-  const { title, sub } = titleOf(layer, ctx);
+  const { title, sub } = titleOf(layer, ctx, names);
 
   let body;
   if (layer.type === "order") body = <OrderDetail order={layer.order} ctx={ctx} open={open} close={close} />;
-  else if (layer.type === "client") body = <ClientDetail phone={layer.phone} ctx={ctx} open={open} />;
+  else if (layer.type === "client") body = <ClientDetail key={layer.phone} phone={layer.phone} ctx={ctx} open={open} onRenamed={() => setRenames((n) => n + 1)} />;
   else if (layer.type === "design") body = <DesignDetail name={layer.name} ctx={ctx} open={open} />;
   else if (layer.type === "person") body = <PersonDetail name={layer.name} ctx={ctx} open={open} />;
   else if (layer.type === "channel") body = <ChannelDetail name={layer.name} ctx={ctx} open={open} />;

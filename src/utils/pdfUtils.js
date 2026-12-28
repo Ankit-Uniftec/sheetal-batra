@@ -1,5 +1,6 @@
 import { pdf } from "@react-pdf/renderer";
 import { supabase } from "../lib/supabaseClient";
+import savePdf from "./savePdf";
 import CustomerOrderPdf from "../pdf/CustomerOrderPdf";
 import WarehouseOrderPdf from "../pdf/WarehouseOrderPdf";
 import SkuBarcodeSheetPdf from "../pdf/SkuBarcodeSheetPdf";
@@ -146,12 +147,7 @@ export const downloadCustomerPdf = async (order, setLoading = null) => {
     ).toBlob();
 
     // Upload to storage (upsert overwrites existing)
-    const { error: uploadError } = await supabase.storage
-      .from("invoices")
-      .upload(filename, pdfBlob, {
-        upsert: true,
-        contentType: "application/pdf",
-      });
+    const { error: uploadError } = await savePdf(filename, pdfBlob);
 
     if (uploadError && !uploadError.message?.includes("already exists")) {
       throw uploadError;
@@ -269,12 +265,7 @@ export const downloadWarehousePdf = async (order, setLoading = null, forceRegene
       ).toBlob();
 
       // Upload with upsert to overwrite existing
-      const { error: uploadError } = await supabase.storage
-        .from("invoices")
-        .upload(filename, pdfBlob, {
-          upsert: true,
-          contentType: "application/pdf",
-        });
+      const { error: uploadError } = await savePdf(filename, pdfBlob);
 
       if (uploadError && !uploadError.message?.includes("already exists")) {
         console.error(`Upload error for PDF ${gi + 1}:`, uploadError);
@@ -430,12 +421,7 @@ export const downloadSingleWarehousePdf = async (order, productIndex, setLoading
 
     // Upload to storage
     const filename = `orders/${order.order_no}_warehouse_${productIndex + 1}.pdf`;
-    const { error: uploadError } = await supabase.storage
-      .from("invoices")
-      .upload(filename, pdfBlob, {
-        upsert: true,
-        contentType: "application/pdf",
-      });
+    const { error: uploadError } = await savePdf(filename, pdfBlob);
 
     if (uploadError) throw uploadError;
 
@@ -495,12 +481,7 @@ export const generateAllPdfs = async (order, setLoading = null) => {
       <CustomerOrderPdf order={orderData} logoUrl={logoUrl} resolvedClientName={resolvedClientName} />
     ).toBlob();
 
-    const { error: uploadError } = await supabase.storage
-      .from("invoices")
-      .upload(`orders/${order.order_no}_customer.pdf`, customerPdfBlob, {
-        upsert: true,
-        contentType: "application/pdf",
-      });
+    const { error: uploadError } = await savePdf(`orders/${order.order_no}_customer.pdf`, customerPdfBlob);
 
     if (uploadError) {
       console.error("Customer PDF upload error:", uploadError);
@@ -567,12 +548,7 @@ export const generateAllPdfs = async (order, setLoading = null) => {
 
       const filename = `orders/${order.order_no}_warehouse_${gi + 1}.pdf`;
 
-      const { error: uploadError } = await supabase.storage
-        .from("invoices")
-        .upload(filename, pdfBlob, {
-          upsert: true,
-          contentType: "application/pdf",
-        });
+      const { error: uploadError } = await savePdf(filename, pdfBlob);
 
       if (uploadError) {
         console.error(`Warehouse PDF ${gi + 1} upload error:`, uploadError);

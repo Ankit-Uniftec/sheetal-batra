@@ -96,3 +96,18 @@ test("CEO, stock order: only what applies to stock, and no word about a client's
   expect(screen.queryByText(/refunded/)).toBeNull();
   expect(screen.queryByText(/₹/)).toBeNull();
 });
+
+test("Change client name: open orders for the SA, delivered ones only for the CEO or store manager, never cancelled, stock or B2B", () => {
+  const seen = (order, after) => {
+    let set;
+    const Probe = () => { set = useOrderActions({ setOrders: () => {}, staff: true, nameAfterDelivery: after, showPopup: () => {} }).buttons(order); return null; };
+    render(<Probe />);
+    return set.more.some((b) => b.key === "name");
+  };
+  expect(seen(orderOf(2))).toBe(true);
+  expect(seen(orderOf(2, "delivered"))).toBe(false);
+  expect(seen(orderOf(2, "delivered"), true)).toBe(true);
+  expect(seen(orderOf(2, "cancelled"), true)).toBe(false);
+  expect(seen({ ...orderOf(2), is_stock_order: true })).toBe(false);
+  expect(seen({ ...orderOf(2), is_b2b: true })).toBe(false);
+});
