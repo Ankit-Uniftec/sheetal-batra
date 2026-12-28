@@ -1,5 +1,8 @@
 import { addresses, creditNow, creditRows, designsBought, filterOrders, listed, orderChoices, paymentRows, summary, tastes } from "./clientModel";
 
+import { statusLabel, statusTone } from "../SaDashboard/saModel";
+import { dmy, withOrderDates } from "../../utils/loyalty";
+
 jest.mock("../../lib/supabaseClient", () => ({ supabase: {} }));
 const item = (o = {}) => ({ product_name: "Mehak", size: "M", top: "Kurta", top_color: { name: "Red" }, quantity: 1, ...o });
 const order = (o = {}) => ({ id: "1", order_no: "SB-1", created_at: "2026-12-01T10:00:00Z", status: "order_received", net_total: 1000, advance_payment: 400, total_paid: 400, payment_mode: "UPI", items: [item()], ...o });
@@ -65,4 +68,18 @@ describe("store credit", () => {
     expect(creditNow({ store_credit: 500, store_credit_expiry: "2026-12-28" }, now)).toMatchObject({ usable: 500, expired: false, daysLeft: 0 });
     expect(creditNow(null, now)).toMatchObject({ usable: 0, expired: false });
   });
+});
+
+test("a revoked order says so even when it had been delivered", () => {
+  const o = order({ status: "revoked", delivered_at: "2026-09-01T17:21:19" });
+  expect([statusLabel(o), statusTone(o)]).toEqual(["Revoked", "problem"]);
+  expect(statusLabel(order({ delivered_at: "2026-09-01T17:21:19" }))).toBe("Delivered");
+});
+
+test("Collectors Circle shows an evening order on the day it was placed", () => {
+  const at = "2026-12-05T23:15:37+00:00";
+  const d = withOrderDates({ orders: [{ order_date: at, delivered_at: at }], wallet: { last_activity: at } });
+  expect([dmy(d.orders[0].order_date), dmy(d.wallet.last_activity)]).toEqual(["05 - 12 - 2026", "05 - 12 - 2026"]);
+  expect(d.orders[0].delivered_at).toBe(at);
+  expect(withOrderDates(null)).toBeNull();
 });

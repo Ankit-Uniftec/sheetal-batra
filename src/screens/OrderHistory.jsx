@@ -1,12 +1,11 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { supabase } from "../lib/supabaseClient";
 import { useAuth } from "../context/AuthContext";
-import { useNavigate, useLocation } from "react-router-dom";
+import { useNavigate, useLocation, useSearchParams } from "react-router-dom";
 import formatPhoneNumber from "../utils/formatPhoneNumber";
 import formatDate from "../utils/formatDate";
 import { usePopup } from "../components/Popup";
 import { resumeDraft } from "../utils/orderDraft";
-import useTabParam from "../hooks/useTabParam";
 import { usualSize } from "../utils/customerInsights";
 import { birthdayMessage, birthdayWhen, upcomingBirthday, whatsappLink } from "../utils/birthdays";
 import { pts } from "../utils/loyalty";
@@ -85,7 +84,22 @@ export default function OrderHistory() {
   const staff = !!(fromAssociate && customerFromState);
   // Decided once on arrival, so clicking around never changes what "no tab" means.
   const [firstTab] = useState(() => (staff && !highlightOrderId ? "overview" : "orders"));
-  const [tabParam, setTab] = useTabParam(firstTab);
+  const [searchParams] = useSearchParams();
+  const tabParam = searchParams.get("tab") || firstTab;
+  // Tabs and filters change this page's address without adding a step, and keep
+  // who is being viewed: Back always leaves the client, never lands on an old tab.
+  const showTab = (params) => {
+    const { highlightOrderId: _done, ...state } = location.state || {};
+    navigate(`${location.pathname}?${params}`, { replace: true, state });
+  };
+  const setTab = (key) => { const p = new URLSearchParams(searchParams); p.set("tab", key); showTab(p); };
+  // Write the first tab into the address too, so coming back from an order returns to it.
+  useEffect(() => {
+    if (!searchParams.get("tab")) {
+      const p = new URLSearchParams(searchParams); p.set("tab", firstTab);
+      navigate(`${location.pathname}?${p}`, { replace: true, state: location.state });
+    }
+  }, [searchParams, firstTab, navigate, location.pathname, location.state]);
   // Draft orders state
   const [draftOrders, setDraftOrders] = useState([]);
   const [draftsLoading, setDraftsLoading] = useState(false);
@@ -358,7 +372,7 @@ export default function OrderHistory() {
     if (!filters) { setTab(key); return; }
     const p = new URLSearchParams({ tab: key });
     Object.entries(filters).forEach(([k, v]) => p.set(ORDER_KEYS[k], v));
-    navigate(`${location.pathname}?${p}`, { state: location.state });
+    showTab(p);
   };
 
   const tiles = [

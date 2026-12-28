@@ -40,6 +40,7 @@ export const isCancelled = (o) => ["cancelled", "revoked"].includes(normStatus(o
 export function statusLabel(o) {
   const s = normStatus(o.status);
   if (s === "cancelled") return "Cancelled";
+  if (s === "revoked") return "Revoked"; // also when it had been delivered before
   if (s === "exchange_return") return "Exchange / Return";
   if (s === "return_store_credit" || s === "returned") return "Returned";
   if (s === "partial_return") return "Part Returned";
@@ -54,7 +55,7 @@ export function statusLabel(o) {
 export function statusTone(o) {
   const l = statusLabel(o);
   if (l === "Delivered") return "done";
-  if (l === "Cancelled") return "problem";
+  if (l === "Cancelled" || l === "Revoked") return "problem";
   if (["Exchange / Return", "Returned", "Part Returned", "Refund Requested"].includes(l)) return "vendor";
   if (l === "Ready" || l === "Dispatched") return "progress";
   return "waiting";

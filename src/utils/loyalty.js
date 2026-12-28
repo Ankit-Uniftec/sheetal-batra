@@ -91,9 +91,22 @@ export async function loadCircleList() {
   };
 }
 
+/**
+ * Order times are saved in India time without saying so, and the database hands
+ * them over as UTC, which moved evening orders to the next day. Read them as the
+ * rest of the app does. Delivery times are saved in UTC, so they stay.
+ */
+export function withOrderDates(d) {
+  const local = (t) => (typeof t === "string" ? t.replace(/(\+00:00|Z)$/, "") : t);
+  const orders = (d?.orders || []).map((o) => ({ ...o, order_date: local(o.order_date) }));
+  const last = d?.wallet?.last_activity;
+  const wallet = last && (d.orders || []).some((o) => o.order_date === last) ? { ...d.wallet, last_activity: local(last) } : d?.wallet;
+  return d ? { ...d, orders, wallet } : d;
+}
+
 export async function loadClientDetail(profileId) {
   const { data, error } = await supabase.rpc("client_loyalty_detail", { p_profile_id: profileId });
-  return error ? { error: error.message } : { data };
+  return error ? { error: error.message } : { data: withOrderDates(data) };
 }
 
 export async function loadPointsHistory(from, to) {
