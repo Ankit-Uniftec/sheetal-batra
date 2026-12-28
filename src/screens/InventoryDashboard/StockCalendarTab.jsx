@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { fetchAllRows } from "../../utils/fetchAllRows";
 import { getOrderChannelKey } from "../../utils/barcodeService";
 import "./StockCalendarTab.css";
+import { storeNameOf } from "../../utils/stores";
 
 const MONTHS = [
   "January", "February", "March", "April", "May", "June",
@@ -155,7 +156,7 @@ export default function StockCalendarTab({ onOpenOrder }) {
                     </span>
                   </div>
                   <div className="stock-cal-listmeta">
-                    {o.salesperson || "—"} · {o.mode_of_delivery || "—"} · {(o.items?.length || 0)} item{(o.items?.length || 0) !== 1 ? "s" : ""}
+                    {o.salesperson || "—"} · {storeNameOf(o.mode_of_delivery) || "—"} · {(o.items?.length || 0)} item{(o.items?.length || 0) !== 1 ? "s" : ""}
                   </div>
                 </li>
               ))}

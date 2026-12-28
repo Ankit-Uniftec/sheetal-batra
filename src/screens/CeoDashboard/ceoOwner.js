@@ -3,6 +3,7 @@ import { STAGE_GROUPS, getStageGroupKey } from "../../utils/barcodeService";
 import { isOrderStillRunning } from "../../utils/productionMetrics";
 import { netSbRevenue } from "../../utils/exhibitionService";
 import { orderItemShares, orderRevenue, pctChange, shortInr, sumRevenue } from "./ceoInsights";
+import { storeNameOf } from "../../utils/stores";
 
 // ============================================================
 // What a brand owner asks of the business, as plain functions: how is today, how
@@ -236,7 +237,7 @@ export function walkinFunnel(walkins, inPeriod, peopleByEmail = {}) {
   return {
     total: list.length, converted, rate: list.length ? (converted / list.length) * 100 : null,
     bySource: group((w) => clean(w.source)),
-    byStore: group((w) => person(w)?.store_name),
+    byStore: group((w) => storeNameOf(person(w)?.store_name)),
     byPerson: group((w) => clean(person(w)?.saleperson)),
   };
 }
@@ -543,7 +544,7 @@ export function clientProfile(allOrders, phone) {
     sizes: countBy(pairs, (r) => r.item.size).slice(0, 3),
     colours: countBy(pairs, (r) => r.item.top_color?.name || r.item.color?.name).slice(0, 4),
     people: countBy(sales, (o) => clean(o.salesperson)).slice(0, 3),
-    stores: countBy(sales, (o) => clean(o.salesperson_store)).slice(0, 3),
+    stores: countBy(sales, (o) => storeNameOf(o.salesperson_store)).slice(0, 3),
   };
 }
 
@@ -588,7 +589,7 @@ export function personProfile(allSales, personOf, name, inPeriod, target = 0) {
   return {
     name, orders: sales, count: sales.length, revenue, aov: sales.length ? revenue / sales.length : 0, clients,
     discountRate: revenue + discount > 0 ? (discount / (revenue + discount)) * 100 : 0,
-    store: sales[0]?.salesperson_store || all[0]?.salesperson_store || "",
+    store: storeNameOf(sales[0]?.salesperson_store || all[0]?.salesperson_store),
     month, target,
     designs: topDesigns(sales).slice(0, 5),
     trend: monthTrend(all),

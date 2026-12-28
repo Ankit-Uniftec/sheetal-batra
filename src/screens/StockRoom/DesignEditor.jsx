@@ -4,7 +4,7 @@ import { PField, FieldRow, Combo, MultiSelect, Pills, SelectAllLink, Switch } fr
 import { checkStockRoomLogin, createCollection, setProductCollections, setCollectionYears } from "./stockRoomData";
 import { collectionLabel } from "./stockRoomModel";
 import { SIZE_OPTIONS } from "../../components/AddProduct/csvHelpers";
-import { STORE_CATEGORIES } from "../../utils/storeCategory";
+import { STORE_CATEGORIES, listingName } from "../../utils/storeCategory";
 import { formatIndianNumber } from "../../utils/formatIndianNumber";
 import {
   NO_PART, OPTION_KINDS, OPTION_LABELS, blankDraft, buildCombos, comboLabel, draftFromRows, priceTable, ruleChoices, validateDesign,
@@ -293,7 +293,7 @@ export default function DesignEditor({ productId, user, canSave, ledger, onClose
             </PField>
             <PField label="Store listing" htmlFor="de-store">
               <select id="de-store" className="sr-input" value={draft.storeCategory} onChange={(e) => set({ storeCategory: e.target.value })}>
-                {STORE_CATEGORIES.map((st) => <option key={st} value={st}>{st}</option>)}
+                {STORE_CATEGORIES.map((st) => <option key={st} value={st}>{listingName(st)}</option>)}
               </select>
             </PField>
           </FieldRow>

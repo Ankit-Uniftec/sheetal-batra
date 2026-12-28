@@ -2,6 +2,7 @@ import React, { useMemo, useState } from "react";
 import { Seg, Icon } from "./StockRoomUi";
 import { SOLD, UNASSIGNED } from "./LocationDrawer";
 import { salesSummary, salesKeyOf, soldIn, sizeLabel, formatUnits, formatDay, timeAgo, TYPE_LXRTS } from "./stockRoomModel";
+import { storeNameOf } from "../../utils/stores";
 
 const FILTERS = [
   { value: "all", label: "All" },
@@ -137,7 +138,7 @@ export function useNotices({ view, data, go, openProduct }) {
         items.push({
           key: `${o.id}-${i}`, ts, iso: o.created_at, kind: "sale", icon: "sale",
           title: `${Number(it.quantity) || 1} × ${p.name}${it.size ? ` · ${it.size}` : ""}`,
-          body: [o.order_no, o.salesperson_store || o.salesperson].filter(Boolean).join(" · "),
+          body: [o.order_no, storeNameOf(o.salesperson_store) || o.salesperson].filter(Boolean).join(" · "),
           time: new Date(o.created_at).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" }),
           act: "Open design", run: () => openProduct(p.id),
         });

@@ -1,4 +1,5 @@
 import React from "react";
+import { listingName } from "../../utils/storeCategory";
 
 /**
  * ScannedProductCard — details for a tag whose product already exists.
@@ -18,7 +19,7 @@ export default function ScannedProductCard({ product, onScanAnother, onEdit, onV
     ["Base price", product.base_price != null ? `₹${Number(product.base_price).toLocaleString("en-IN")}` : "—"],
     ["Inventory", inv],
     ["Sizes", sizes || "—"],
-    ["Store", product.store_category || "—"],
+    ["Store", listingName(product.store_category)],
     ["Default colour", product.default_color || "—"],
     ["Dupatta", product.has_dupatta ? `Yes${product.default_dupatta_color ? ` (${product.default_dupatta_color})` : ""}` : "No"],
   ];

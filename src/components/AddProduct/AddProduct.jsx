@@ -12,7 +12,7 @@ import {
   validateRow,
   checkDuplicateName,
 } from "./csvHelpers";
-import { STORE_CATEGORIES, DEFAULT_STORE_CATEGORY } from "../../utils/storeCategory";
+import { STORE_CATEGORIES, DEFAULT_STORE_CATEGORY, listingName } from "../../utils/storeCategory";
 import { fetchShopifyInventory, adjustShopifyInventory, normalizeShopifyId } from "../../utils/shopifyInventory";
 import useSkuScan from "../../hooks/useSkuScan";
 import BarcodeExportPanel from "./BarcodeExportPanel";
@@ -1499,11 +1499,11 @@ Re-open the product and add the sizes.`
                 onChange={(e) => setStoreCategory(e.target.value)}
               >
                 {STORE_CATEGORIES.map((c) => (
-                  <option key={c} value={c}>{c}</option>
+                  <option key={c} value={c}>{listingName(c)}</option>
                 ))}
               </select>
               <span className="ap-help">
-                "All Stores" shows in every store's order form. "Delhi" (GK Delhi Store),
+                "All Stores" shows in every store's order form. "GK Delhi",
                 "Ambawatta" and "Ludhiana" show only to that store's SAs. "Factory One" is stock held at the
                 factory — it shows in Inventory but in no store's order form.
               </span>

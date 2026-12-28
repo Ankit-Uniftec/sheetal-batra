@@ -11,6 +11,7 @@ import { Section, Field, Fact, FlowItems } from "../OrderForm/OrderFormUi";
 import { SearchableSelect } from "../OrderForm/OrderSelect";
 import { ActionsTotal, B2bTop, B2bTotals, ForWhom, rupees, useLeaveB2b } from "../B2b/B2bFormBits";
 import useOrderStep from "../../hooks/useOrderStep";
+import { storeNameOf } from "../../utils/stores";
 
 const VENDOR_SESSION_KEY = "b2bVendorData";
 const PRODUCT_SESSION_KEY = "b2bProductFormData";
@@ -170,7 +171,7 @@ export default function B2bOrderDetails() {
                     <Section title="Delivery">
                         <dl className="of-facts">
                             <Fact label="Delivery address">{deliveryAddress === "N/A" ? "Not added for this partner" : deliveryAddress}</Fact>
-                            <Fact label="Mode of delivery">{isStockOrder ? B2B_STOCK_DELIVERY.mode_of_delivery : (productData.modeOfDelivery || "B2B Store")}</Fact>
+                            <Fact label="Mode of delivery">{isStockOrder ? B2B_STOCK_DELIVERY.mode_of_delivery : (storeNameOf(productData.modeOfDelivery) || "B2B Store")}</Fact>
                         </dl>
                         {!isStockOrder && keepsSaved && partnerAddress !== "N/A" && partnerAddress !== savedAddress.text && (
                             <div className="of-note b2bf-address" role="status">

@@ -8,7 +8,7 @@ import { fetchLinePieces } from "../utils/breakdownChangeApi";
 import { planPieceSync, previewMoney, pieceLock, planToRpcArgs } from "../utils/orderPieceEdit";
 import "../screens/OrderHistory.css";
 import { MEASUREMENT_FIELDS, GROUP_DISPLAY_NAMES, TOP_GROUPS, BOTTOM_GROUPS } from "../utils/measurementChart";
-import { DELIVERY_CHOICES } from "../utils/stores";
+import { deliveryChoicesFor } from "../utils/stores";
 import { loadDesignsByIds } from "../utils/catalogue/designData";
 import { loadCatalogueSettings } from "../utils/catalogue/catalogueSettings";
 import { choiceOfLine, designChoiceLists, dupattaChangeLine, isDesignLine } from "../utils/catalogue/designOrderLine";
@@ -457,8 +457,7 @@ export default function EditOrderModal({
             <div className="oh-modal-field">
               <label>Mode of Delivery</label>
               <select value={form.mode_of_delivery} onChange={set("mode_of_delivery")}>
-                {DELIVERY_CHOICES.map((v) => <option key={v} value={v}>{v}</option>)}
-                {form.mode_of_delivery && !DELIVERY_CHOICES.includes(form.mode_of_delivery) && <option value={form.mode_of_delivery}>{form.mode_of_delivery}</option>}
+                {deliveryChoicesFor(form.mode_of_delivery).map((c) => <option key={c.label} value={c.value}>{c.label}</option>)}
               </select>
             </div>
           </div>

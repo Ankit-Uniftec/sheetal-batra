@@ -39,7 +39,7 @@ import CompletePicker from "../components/CompletePicker";
 import { runManualCompleteWithOverride } from "../utils/manualComplete";
 import PeriodFilter, { usePeriodFilter, periodLabel } from "../components/PeriodFilter";
 import DashboardHeader from "../components/DashboardHeader";
-import { STORE_LABELS, salespersonStoreIs } from "../utils/stores";
+import { STORE_LABELS, salespersonStoreIs, storeNameOf } from "../utils/stores";
 
 // Warehouse production stages (manual dropdown)
 // const WAREHOUSE_STAGES = [
@@ -821,12 +821,12 @@ const WarehouseDashboard = () => {
       order.created_at ? new Date(order.created_at).toLocaleDateString("en-GB") : "",
       getProductNames(order),
       sharedWarehouseDate(order.delivery_date, order.created_at, ""),
-      order.mode_of_delivery || "",
+      storeNameOf(order.mode_of_delivery),
       Array.isArray(order.items) ? order.items.length : 0,
       getPriority(order),
       order.status || "",
       order.salesperson || "",
-      order.salesperson_store || "",
+      storeNameOf(order.salesperson_store),
     ].map((v) => `"${String(v).replace(/"/g, '""')}"`));
     const csv = [headers.join(","), ...rows.map((r) => r.join(","))].join("\n");
     const blob = new Blob(["﻿" + csv], { type: "text/csv;charset=utf-8;" });

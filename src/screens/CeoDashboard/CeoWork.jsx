@@ -19,6 +19,7 @@ import { isStockOrder } from "./ceoStock";
 import {
   Card, Chips, Columns, DateRange, Drawer, Empty, FilterButton, FilterGroup, fullInr, Icon, Insight, num, PageHead, Pager, RankBars, SearchBox, Seg, Select, Table, Thumb, Tile,
 } from "./CeoUi";
+import { storeNameOf } from "../../utils/stores";
 
 // ============================================================
 // The working pages: money to chase, what was lost, accounts, orders, stock and
@@ -314,7 +315,7 @@ export function AccountsPage({ ctx }) {
           id: `${order.id}-${idx}`, order, order_no: order.order_no, order_date: order.created_at,
           sa_name: personOf(order) || "-", client_name: order.delivery_name || "-", product_name: item.product_name || "-",
           gross_value: round(gross), discount: round(discount), taxable_value: round(taxable), gst: round(invoice - taxable), invoice_value: round(invoice),
-          quantity, status: order.status || "order_received", delivery_date: item.delivery_date || order.delivery_date, store: order.salesperson_store || "-",
+          quantity, status: order.status || "order_received", delivery_date: item.delivery_date || order.delivery_date, store: storeNameOf(order.salesperson_store) || "-",
         });
       });
     });
@@ -497,7 +498,7 @@ export function OrdersPage({ ctx }) {
       if (filters.payment.length && !filters.payment.includes(paymentOf(o))) return false;
       if (filters.priority.length && !filters.priority.includes(priorityOf(o))) return false;
       if (filters.orderType.length && !filters.orderType.includes(typeOf(o))) return false;
-      if (filters.store.length && !filters.store.includes(o.salesperson_store)) return false;
+      if (filters.store.length && !filters.store.includes(storeNameOf(o.salesperson_store))) return false;
       if (filters.salesperson && personOf(o) !== filters.salesperson) return false;
       return true;
     });
@@ -516,7 +517,7 @@ export function OrdersPage({ ctx }) {
   useEffect(() => { setPage(1); }, [search, field, filters, tab, sort, p.range]);
 
   const people = useMemo(() => [...new Set(orders.map(personOf).filter((s) => s && isPerson(s)))].sort(), [orders, personOf, isPerson]);
-  const stores = useMemo(() => [...new Set(orders.map((o) => o.salesperson_store).filter(Boolean))].sort(), [orders]);
+  const stores = useMemo(() => [...new Set(orders.map((o) => storeNameOf(o.salesperson_store)).filter(Boolean))].sort(), [orders]);
   const active = (filters.minPrice || filters.maxPrice ? 1 : 0) + filters.payment.length + filters.priority.length + filters.orderType.length + filters.store.length + (filters.salesperson ? 1 : 0) + (p.period !== "all" ? 1 : 0);
   const clear = () => { setFilters(NO_FILTERS); p.reset(); };
 
@@ -554,7 +555,7 @@ export function OrdersPage({ ctx }) {
     headers: ["Order No", "Product Name", "Customer Name", "Customer Number", "Customer Email", "Size", "Amount", "Top Color", "Bottom Color", "SA Name", "Store", "Status", "Notes", "Order Date", "Delivery Date"],
     rows: list.map((o) => {
       const item = o.items?.[0] || {};
-      return [o.order_no || "", item.product_name || "", o.delivery_name || "", o.delivery_phone || "", o.delivery_email || "", item.size || "", totalOf(o), item.top_color?.name || item.color?.name || "", item.bottom_color?.name || "", o.salesperson || "", o.salesperson_store || "", o.status || "", o.notes || "", o.created_at ? formatDate(o.created_at) : "", o.delivery_date ? formatDate(o.delivery_date) : ""];
+      return [o.order_no || "", item.product_name || "", o.delivery_name || "", o.delivery_phone || "", o.delivery_email || "", item.size || "", totalOf(o), item.top_color?.name || item.color?.name || "", item.bottom_color?.name || "", o.salesperson || "", storeNameOf(o.salesperson_store), o.status || "", o.notes || "", o.created_at ? formatDate(o.created_at) : "", o.delivery_date ? formatDate(o.delivery_date) : ""];
     }),
   });
   const stop = (e) => e.stopPropagation();
@@ -600,7 +601,7 @@ export function OrdersPage({ ctx }) {
                 </span>
               ),
             },
-            { key: "store", label: "Store", hide: true, lap: true, render: (o) => o.salesperson_store || "–" },
+            { key: "store", label: "Store", hide: true, lap: true, render: (o) => storeNameOf(o.salesperson_store) || "–" },
             { key: "date", label: "Order Date", right: true, hide: true, tab: true, render: (o) => formatDate(o.created_at) },
             {
               key: "pdf", label: "", right: true, hide: true,

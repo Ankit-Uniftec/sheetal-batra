@@ -4,6 +4,7 @@ import { isSaleOrder } from "../../utils/revenue";
 import { totalNetSbRevenue } from "../../utils/exhibitionService";
 import { itemFinalAmount } from "../../utils/itemNetAmount";
 import { buildOutstanding } from "../../utils/outstandingAnalytics";
+import { storeNameOf } from "../../utils/stores";
 
 // ============================================================
 // The CEO dashboard's insights: every sentence and ranking on the new screens
@@ -291,11 +292,11 @@ export function lapsedVips(allSales, now = new Date(), days = 180, limit = 10) {
   (allSales || []).forEach((o) => {
     const phone = o.delivery_phone;
     if (!phone || o.is_b2b) return;
-    if (!map[phone]) map[phone] = { phone, name: o.delivery_name || "Unknown", spend: 0, orders: 0, last: o.created_at, store: o.salesperson_store || "", sa: o.salesperson || "" };
+    if (!map[phone]) map[phone] = { phone, name: o.delivery_name || "Unknown", spend: 0, orders: 0, last: o.created_at, store: storeNameOf(o.salesperson_store), sa: o.salesperson || "" };
     const c = map[phone];
     c.spend += orderRevenue(o);
     c.orders += 1;
-    if (o.created_at > c.last) { c.last = o.created_at; c.store = o.salesperson_store || c.store; c.sa = o.salesperson || c.sa; }
+    if (o.created_at > c.last) { c.last = o.created_at; c.store = storeNameOf(o.salesperson_store) || c.store; c.sa = o.salesperson || c.sa; }
   });
   const cutoff = now.getTime() - days * 864e5;
   return Object.values(map)

@@ -8,6 +8,7 @@ import {
   REASON_LABELS, TYPE_LABELS, TYPE_LXRTS, TYPE_CUSTOM, collectionLabel, saleState, soldIn,
 } from "./stockRoomModel";
 import { shopifyNumber } from "../../utils/shopifyInventory";
+import { listingName } from "../../utils/storeCategory";
 
 const plural = (n, word) => `${formatUnits(n)} ${word}${Number(n) === 1 ? "" : "s"}`;
 const listText = (v) => (Array.isArray(v) ? v.filter(Boolean).join(", ") : String(v || "").trim());
@@ -113,7 +114,7 @@ export default function ProductDetail({ row, view, warehousesById, salesDays = 9
   };
 
   const garment = p.design_combo ? [
-    ["Store listing", (p.store_category || "").trim() || "All Stores"],
+    ["Store listing", listingName(p.store_category)],
     ["Colour", p.design_colour || "Any colour"],
     ["Fabric", p.combo.fabric],
     ["Top", p.combo.top],
@@ -122,7 +123,7 @@ export default function ProductDetail({ row, view, warehousesById, salesDays = 9
     ["Extra", p.combo.extra],
     ["Extras clients can add", listText(p.extra_options)],
   ].filter(([, v]) => v) : [
-    ["Store listing", (p.store_category || "").trim() || "All Stores"],
+    ["Store listing", listingName(p.store_category)],
     ["Tops", listText(p.top_options)],
     ["Default top", p.default_top],
     ["Bottoms", listText(p.bottom_options)],
@@ -136,7 +137,7 @@ export default function ProductDetail({ row, view, warehousesById, salesDays = 9
     <>
       <span>{p.sku_id || "No SKU"}</span>
       <Badge tone="plain">{p.design_combo ? "Design" : TYPE_LABELS[row.type]}</Badge>
-      <Badge tone="plain">{(p.store_category || "").trim() || "All Stores"}</Badge>
+      <Badge tone="plain">{listingName(p.store_category)}</Badge>
       <StockBadge status={row.status} />
       <SaleBadge row={row} />
       {row.type === TYPE_LXRTS && !p.design_combo && <span className="sr-mono">{p.shopify_product_id ? `Shopify ${shopifyNumber(p.shopify_product_id)}` : "No Shopify ID"}</span>}

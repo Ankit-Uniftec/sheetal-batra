@@ -57,7 +57,7 @@ test("totals, ageing and splits add up, oldest first", () => {
     ["not_due", 1, 600], ["d0_30", 1, 100], ["d31_60", 0, 0], ["d60", 1, 900],
   ]);
   expect(out.bySa[0]).toMatchObject({ key: "Asha", count: 2, value: 1500, overdue60: 900 });
-  expect(out.byStore.map((s) => s.key)).toEqual(["Delhi Store", "Ludhiana Store"]);
+  expect(out.byStore.map((s) => s.key)).toEqual(["GK Delhi Store", "Ludhiana Store"]);
 });
 
 test("an empty or missing list is safe", () => {
@@ -79,7 +79,7 @@ test("filters narrow the rows, and the totals follow them", () => {
   const ids = (f) => filterOutstanding(rows, f).map((r) => r.id).sort();
   expect(ids({})).toEqual(["a", "b"]);
   expect(ids({ sa: "Bina" })).toEqual(["b"]);
-  expect(ids({ store: "Delhi Store" })).toEqual(["a"]);
+  expect(ids({ store: "GK Delhi Store" })).toEqual(["a"]);
   expect(ids({ status: "completed" })).toEqual(["b"]);
   expect(ids({ search: "ludhiana" })).toEqual(["b"]);
   expect(ids({ inPeriod: (d) => d >= "2026-11-01" })).toEqual(["a"]);

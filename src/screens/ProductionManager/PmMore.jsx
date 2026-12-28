@@ -2,6 +2,7 @@ import React, { useMemo } from "react";
 import { Icon, Insight, num } from "../CeoDashboard/CeoUi";
 import { DAY, channelOf, pieceState, plural } from "./pmModel";
 import { CancellationList } from "./PmRecords";
+import { storeNameOf } from "../../utils/stores";
 
 // ============================================================
 // Cancellations (shown on the Orders page's Cancelled tab, with the full
@@ -68,7 +69,7 @@ export function ProfileBody({ ctx }) {
           <dt>Email</dt><dd>{p.email || "–"}</dd>
           <dt>Role</dt><dd>Production Manager</dd>
           {p.designation && <><dt>Designation</dt><dd>{p.designation}</dd></>}
-          <dt>Store</dt><dd>{p.store_name || "All"}</dd>
+          <dt>Store</dt><dd>{storeNameOf(p.store_name) || "All"}</dd>
         </dl>
       </section>
   );

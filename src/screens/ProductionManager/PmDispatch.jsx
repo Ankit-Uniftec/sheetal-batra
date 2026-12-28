@@ -12,6 +12,7 @@ import { GOLD, StackBars } from "./PmQuality";
 import { BoxesList } from "./PmRecords";
 import { coverKey, periodSteps } from "./pmPeriod";
 import "./PmFlow2.css";
+import { storeNameOf } from "../../utils/stores";
 
 // ============================================================
 // Dispatch & Delivery: what is ready to go, what went out, and whether it
@@ -57,7 +58,7 @@ const QUEUE_SORTS = [
   { value: "new", label: "Newest order" }, { value: "old", label: "Oldest order" },
 ];
 const WAIT_OPTIONS = [{ value: "today", label: "Ready today" }, { value: "2", label: "2 days or more" }, { value: "partly", label: "Partly ready" }];
-const modeOf = (o) => { const m = String(o.mode_of_delivery || "").trim(); return m ? m.replace(/\b\w/g, (x) => x.toUpperCase()) : "Not given"; };
+const modeOf = (o) => { const m = storeNameOf(o.mode_of_delivery); return m ? m.replace(/\b\w/g, (x) => x.toUpperCase()) : "Not given"; };
 const PAGE = 10;
 const lc = (v) => String(v || "").toLowerCase();
 

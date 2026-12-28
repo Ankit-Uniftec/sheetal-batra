@@ -10,6 +10,7 @@ import { sizeLabel, sortSizes } from "../StockRoom/stockRoomModel";
 import { STOCK_STATUS_TABS, stockHeadOf, stockQty, stockRows } from "./ceoStock";
 import { FilterFooter, PeriodFacet, usePagePeriod } from "./CeoWork";
 import { Card, Chips, Drawer, FilterButton, FilterGroup, Icon, num, PageHead, Pager, SearchBox, Seg, Select, Table, Thumb, Tile } from "./CeoUi";
+import { storeNameOf } from "../../utils/stores";
 
 const PAGE = 15;
 const IDS_PER_READ = 200; // more ids than this in one address and the server refuses it
@@ -273,7 +274,7 @@ export function StockOrderBody({ order: o, ctx, open }) {
           {o.salesperson && <><dt>Raised By</dt><dd>{o.salesperson}</dd></>}
           <dt>Order Date</dt><dd>{formatDate(o.created_at)}</dd>
           <dt>Delivery Date</dt><dd>{canEditDate ? <DeliveryDateEdit key={o.delivery_date} order={o} ctx={ctx} /> : <>{o.delivery_date ? formatDate(o.delivery_date) : "–"}{row?.due === "overdue" ? <em className="ceo-text-crit"> · overdue</em> : null}</>}</dd>
-          {o.mode_of_delivery && <><dt>Goes To</dt><dd>{o.mode_of_delivery}</dd></>}
+          {o.mode_of_delivery && <><dt>Goes To</dt><dd>{storeNameOf(o.mode_of_delivery)}</dd></>}
           {o.order_flag === "Urgent" && <><dt>Priority</dt><dd>Urgent{o.urgent_reason ? ` (${o.urgent_reason})` : ""}</dd></>}
           {o.delivered_at && <><dt>Delivered On</dt><dd>{formatDate(o.delivered_at)}</dd></>}
           {(o.comments || o.delivery_notes) && <><dt>Comments</dt><dd>{[o.comments, o.delivery_notes].filter(Boolean).join(" · ")}</dd></>}

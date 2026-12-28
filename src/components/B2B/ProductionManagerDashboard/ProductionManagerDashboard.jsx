@@ -49,7 +49,7 @@ import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, Responsive
 import DashboardHeader from "../../../components/DashboardHeader";
 import useHalfMadeSuggestions from "../../../hooks/useHalfMadeSuggestions";
 import { HalfMadeBadge, HalfMadeBanner } from "../../../components/HalfMadeSuggestion";
-import { DELIVERY_CHOICES, STORES } from "../../../utils/stores";
+import { STORES, storeNameOf, deliveryChoicesFor } from "../../../utils/stores";
 import { changeOrderName } from "../../../utils/clientName";
 
 const PM_CHART_COLORS = ["#d5b85a", "#8B7355", "#C9A94E", "#A67C52", "#D4AF37", "#BDB76B"];
@@ -806,7 +806,7 @@ export default function ProductionManagerDashboard() {
                     o.order_no || "",
                     getClientName(o) || "",
                     o.salesperson || "",
-                    o.salesperson_store || "",
+                    storeNameOf(o.salesperson_store),
                     getChannelLabel(o),
                     o.items?.[0]?.product_name || "",
                     pieceCount[o.id] ?? 0,
@@ -905,7 +905,7 @@ export default function ProductionManagerDashboard() {
                 item.top_color?.name || "",
                 item.bottom_color?.name || "",
                 order.salesperson || "",
-                order.salesperson_store || "",
+                storeNameOf(order.salesperson_store),
                 order.status || "",
                 order.priority || "normal",
                 order.notes || "",
@@ -2272,7 +2272,7 @@ export default function ProductionManagerDashboard() {
                                 <div className="pm-edit-field"><label>Delivery Date</label><input type="date" value={editFormData.delivery_date} onChange={(e) => setEditFormData({ ...editFormData, delivery_date: e.target.value })} /></div>
                                 <div className="pm-edit-field"><label>Mode of Delivery</label>
                                     <select value={editFormData.mode_of_delivery} onChange={(e) => setEditFormData({ ...editFormData, mode_of_delivery: e.target.value })}>
-                                        {DELIVERY_CHOICES.map((v) => <option key={v} value={v}>{v}</option>)}{editFormData.mode_of_delivery && !DELIVERY_CHOICES.includes(editFormData.mode_of_delivery) && <option value={editFormData.mode_of_delivery}>{editFormData.mode_of_delivery}</option>}
+                                        {deliveryChoicesFor(editFormData.mode_of_delivery).map((c) => <option key={c.label} value={c.value}>{c.label}</option>)}
                                     </select>
                                 </div>
                             </div>
@@ -2831,7 +2831,7 @@ export default function ProductionManagerDashboard() {
                                                         {/* Skip the store suffix when it just repeats the name. A Shopify
                                                             order has no human SA, so both fields read "Shopify" and the
                                                             row rendered "Shopify (Shopify)". */}
-                                                        <div className="pm-product-name"><span className="pm-order-label">SA Name:</span><span className="pm-ovalue">{order.salesperson || "—"}{order.salesperson_store && order.salesperson_store !== order.salesperson ? ` (${order.salesperson_store})` : ""}</span></div>
+                                                        <div className="pm-product-name"><span className="pm-order-label">SA Name:</span><span className="pm-ovalue">{order.salesperson || "—"}{order.salesperson_store && order.salesperson_store !== order.salesperson ? ` (${storeNameOf(order.salesperson_store)})` : ""}</span></div>
                                                         <div className="pm-odetails-grid">
                                                             <div className="pm-odetail-item"><span className="pm-order-label">Qty:</span><span className="pm-ovalue">{order.total_quantity || 1}</span></div>
                                                             <div className="pm-odetail-item"><span className="pm-order-label">Top:</span><span className="pm-ovalue">{item.top || "—"}{item.top_color?.hex && (<><span style={{ display: "inline-block", width: 12, height: 12, backgroundColor: item.top_color.hex, borderRadius: "50%", marginLeft: 6, border: "1px solid #ccc", verticalAlign: "middle" }} /><span style={{ marginLeft: 4 }}>{item.top_color.name}</span></>)}</span></div>
@@ -3801,7 +3801,7 @@ export default function ProductionManagerDashboard() {
                                         r.isOpen ? "Open (Running Late)" : "Completed",
                                         getClientName(o) || "",
                                         o.salesperson || "",
-                                        o.salesperson_store || "",
+                                        storeNameOf(o.salesperson_store),
                                         getChannelLabel(o),
                                         item.product_name || "",
                                         item.size || "",
@@ -4235,7 +4235,7 @@ export default function ProductionManagerDashboard() {
                                             o.order_no || "",
                                             getClientName(o) || "",
                                             o.salesperson || "",
-                                            o.salesperson_store || "",
+                                            storeNameOf(o.salesperson_store),
                                             getChannelLabel(o),
                                             it.product_name || "",
                                             it.size || "",
@@ -4509,7 +4509,7 @@ export default function ProductionManagerDashboard() {
                                     <div className="pm-profile-row"><span className="pm-plabel">Name</span><span className="pm-pvalue">{profile.name || "—"}</span></div>
                                     <div className="pm-profile-row"><span className="pm-plabel">Email</span><span className="pm-pvalue">{profile.email || "—"}</span></div>
                                     <div className="pm-profile-row"><span className="pm-plabel">Role</span><span className="pm-pvalue">Production Manager</span></div>
-                                    <div className="pm-profile-row"><span className="pm-plabel">Store</span><span className="pm-pvalue">{profile.store || "All"}</span></div>
+                                    <div className="pm-profile-row"><span className="pm-plabel">Store</span><span className="pm-pvalue">{storeNameOf(profile.store) || "All"}</span></div>
                                 </div>)}
                             </div>
                         )}

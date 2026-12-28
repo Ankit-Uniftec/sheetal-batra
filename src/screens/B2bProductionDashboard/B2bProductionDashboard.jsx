@@ -39,6 +39,7 @@ import { isB2bStockOrderRow } from "../../utils/b2bStockOrder";
 import { usePeriodFilter } from "../../components/PeriodFilter";
 import { uniqueMerchandiserNames, isSameMerchandiser } from "../../utils/merchandiserName";
 import { POST_DISPATCH_TYPES, postDispatchLabel, fetchPostDispatchActions, groupActionsByOrder } from "../../utils/postDispatch";
+import { storeNameOf } from "../../utils/stores";
 
 // Garment piece + its colour — "Short Kurta ● Mint Green" — matching how the
 // PM / Merchandiser order cards render top and bottom.
@@ -986,7 +987,7 @@ export default function B2bProductionDashboard() {
                             <div className="prod-profile-row"><span className="prod-plabel">Name</span><span className="prod-pvalue">{profile?.saleperson || "User"}</span></div>
                             <div className="prod-profile-row"><span className="prod-plabel">Email</span><span className="prod-pvalue">{user?.email}</span></div>
                             <div className="prod-profile-row"><span className="prod-plabel">Role</span><span className="prod-pvalue">B2B Production Head</span></div>
-                            <div className="prod-profile-row"><span className="prod-plabel">Store</span><span className="prod-pvalue">{profile?.store_name || "N/A"}</span></div>
+                            <div className="prod-profile-row"><span className="prod-plabel">Store</span><span className="prod-pvalue">{storeNameOf(profile?.store_name) || "N/A"}</span></div>
                         </div>
                     </div>
                 )}

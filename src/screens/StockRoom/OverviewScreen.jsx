@@ -6,6 +6,7 @@ import {
 import { TRANSIT, UNASSIGNED } from "./LocationDrawer";
 import { valueOf } from "./designStockRows";
 import { buildCsv, downloadCsv } from "../../components/AddProduct/csvHelpers";
+import { listingName } from "../../utils/storeCategory";
 
 const AGE_COLOR = { ok: "var(--sr-ok)", gold: "var(--sr-gold)", low: "var(--sr-warn)", crit: "var(--sr-crit)" };
 
@@ -69,7 +70,7 @@ export default function OverviewScreen({ view, days, setDays, go, openProduct, o
     const map = {};
     view.tracked.forEach((r) => {
       if (r.stock.unlimited) return;
-      const key = (r.product.store_category || "").trim() || "All Stores";
+      const key = listingName(r.product.store_category);
       map[key] = (map[key] || 0) + r.stock.total;
     });
     const list = Object.entries(map).map(([name, units]) => ({ name, units })).sort((a, b) => b.units - a.units);

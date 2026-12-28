@@ -21,6 +21,7 @@ import { Section, Field, Fact } from "../OrderForm/OrderFormUi";
 import { PreviewItems } from "../OrderForm/OrderPreview";
 import { ActionsTotal, B2bTop, B2bTotals, ForWhom, useLeaveB2b, b2bMoney } from "../B2b/B2bFormBits";
 import useOrderStep from "../../hooks/useOrderStep";
+import { storeNameOf } from "../../utils/stores";
 
 const VENDOR_SESSION_KEY = "b2bVendorData";
 const PRODUCT_SESSION_KEY = "b2bProductFormData";
@@ -628,7 +629,7 @@ export default function B2bReviewOrder() {
                                     <Fact label="Our point of contact">{vendorData.pocName}</Fact>
                                 </>
                             )}
-                            <Fact label="Mode of delivery">{isStockOrder ? B2B_STOCK_DELIVERY.mode_of_delivery : (productData.modeOfDelivery || "B2B Store")}</Fact>
+                            <Fact label="Mode of delivery">{isStockOrder ? B2B_STOCK_DELIVERY.mode_of_delivery : (storeNameOf(productData.modeOfDelivery) || "B2B Store")}</Fact>
                             <Fact label="Delivery address">{deliveryAddress === "N/A" ? "Not added for this partner" : deliveryAddress}</Fact>
                             <Fact label="Priority">{productData.orderFlag === "Urgent" ? `Urgent${productData.urgentReason ? `: ${productData.urgentReason}` : ""}` : null}</Fact>
                             <Fact label="Attachments">{productData.attachments?.length || null}</Fact>

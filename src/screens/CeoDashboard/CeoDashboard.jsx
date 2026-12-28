@@ -29,6 +29,7 @@ import { getOrderChannelLabel } from "../../utils/barcodeService";
 import { usePeriodFilterParam, comparisonPeriodRange, inRange, periodLabel, PERIOD_OPTIONS } from "../../components/PeriodFilter";
 import { summariseQcFails, isOrderStillRunning, computeStatusStats } from "../../utils/productionMetrics";
 import { cleanMerchandiserName } from "../../utils/merchandiserName";
+import { storeNameOf } from "../../utils/stores";
 
 // Comparison options (like Shopify)
 const COMPARISON_OPTIONS = [
@@ -857,7 +858,7 @@ export default function CEODashboard() {
         // Store-wise breakdown
         const storeMap = {};
         current.forEach(o => {
-            const store = o.salesperson_store || "Other";
+            const store = storeNameOf(o.salesperson_store) || "Other";
             if (!storeMap[store]) storeMap[store] = { name: store, revenue: 0, orders: 0, items: 0 };
             storeMap[store].revenue += orderNetRevenue(o);
             storeMap[store].orders += 1;
@@ -870,7 +871,7 @@ export default function CEODashboard() {
         current.forEach(o => {
             const sp = getOrderSalesperson(o);
             if (!sp || !isPersonName(sp)) return;
-            const store = o.salesperson_store || "Other";
+            const store = storeNameOf(o.salesperson_store) || "Other";
             if (!saMap[sp]) saMap[sp] = { name: sp, store, revenue: 0, orders: 0, items: 0, discount: 0, newClients: 0 };
             saMap[sp].revenue += orderNetRevenue(o);
             saMap[sp].orders += 1;
@@ -912,7 +913,7 @@ export default function CEODashboard() {
         const dailySales = {};
         current.forEach(o => {
             const key = dayKey(o.created_at);
-            const store = o.salesperson_store || "Other";
+            const store = storeNameOf(o.salesperson_store) || "Other";
             const amount = orderNetRevenue(o);
             if (!dailySales[key]) dailySales[key] = { date: dayLabel(o.created_at), fullDate: key };
             if (!dailySales[key][store]) dailySales[key][store] = 0;
@@ -1054,7 +1055,7 @@ export default function CEODashboard() {
             .filter((s) => ["salesperson", "sa_services"].includes(s.role))
             .map((s) => {
                 const e = String(s.email || "").toLowerCase();
-                return { email: e, name: String(s.saleperson || e).trim(), store: s.store_name || "", target: latest[e]?.amount || Number(s.sales_target) || 0, sold: soldBy[e] || 0 };
+                return { email: e, name: String(s.saleperson || e).trim(), store: storeNameOf(s.store_name), target: latest[e]?.amount || Number(s.sales_target) || 0, sold: soldBy[e] || 0 };
             })
             .filter((r) => r.target > 0)
             .sort((a, b) => (b.sold / b.target) - (a.sold / a.target));
@@ -1232,7 +1233,7 @@ export default function CEODashboard() {
         allOrders: orders, orders, allSales, products, setOrders, syncOrders, orderButtons: orderActions.buttons, startCancel: orderActions.startCancel, setProducts, variants, setVariants, showPopup,
         channelOf: getOrderChannelLabel, personOf, isPerson,
         partnerOf: (o) => vendors.find((v) => v.id === o.vendor_id)?.store_brand_name || o.delivery_name || "Unknown",
-        storeOrders: (name) => brief.sales.filter((o) => (o.salesperson_store || "Other") === name),
+        storeOrders: (name) => brief.sales.filter((o) => (storeNameOf(o.salesperson_store) || "Other") === storeNameOf(name)),
         exhibitionRows, reloadExhibitions, currentUserEmail,
         targetProgress: storesTarget > 0 ? { target: storesTarget, stores: storesSold } : null,
         ago: (ts) => {

@@ -10,6 +10,7 @@ import { HalfMadeButton } from "./PmPicker";
 import {
   channelOf, clientOf, daysLeft, dueDay, hasPromise, isDormant, isLate, isRunning, isUrgent, pieceName, pieceState, plural, priorityOf, shopifyNo, stageName,
 } from "./pmModel";
+import { storeNameOf } from "../../utils/stores";
 
 // ============================================================
 // The orders as cards (the Stock Room look): a header band with the order's
@@ -260,7 +261,7 @@ export default function OrderRows({ ctx, rows, disposals = {} }) {
               <HeadItem label={<InfoTip text="The warehouse date: two days before the client's delivery date.">Due Date</InfoTip>} sub={dueNote} tone={dueTone}>{dueDay(o) ? formatDate(dueDay(o)) : "–"}</HeadItem>
               <HeadItem label="Delivery">{o.delivery_date ? formatDate(o.delivery_date) : "–"}</HeadItem>
               <HeadItem label="Client">{client || "–"}</HeadItem>
-              <HeadItem label="SA" sub={o.salesperson_store && o.salesperson_store !== o.salesperson ? o.salesperson_store : null}>{o.salesperson || "–"}</HeadItem>
+              <HeadItem label="SA" sub={o.salesperson_store && o.salesperson_store !== o.salesperson ? storeNameOf(o.salesperson_store) : null}>{o.salesperson || "–"}</HeadItem>
               {o.po_number && <HeadItem label="PO No">{o.po_number}</HeadItem>}
               <div className="pmc-tags">
                 <b className={`pmo-pill is-${status.toLowerCase().replace(/\s+/g, "-")}`}>{status}</b>
@@ -310,7 +311,7 @@ export default function OrderRows({ ctx, rows, disposals = {} }) {
                   {passedQc > 0 && <span className="pmc-ready">{passedQc} passed Final QC</span>}
                   {live.length > 0 && <span className="pm-mini-bar"><i style={{ width: `${(done / live.length) * 100}%` }} /></span>}
                 </span>
-                {o.mode_of_delivery ? <span>Delivery: <b>{o.mode_of_delivery}</b></span> : null}
+                {o.mode_of_delivery ? <span>Delivery: <b>{storeNameOf(o.mode_of_delivery)}</b></span> : null}
                 {items.length > 1 ? <span>{plural(items.length, "product")}</span> : null}
                 {o.notes ? <span className="pmc-note" title={o.notes}>Note: <b>{o.notes}</b></span> : null}
               </span>

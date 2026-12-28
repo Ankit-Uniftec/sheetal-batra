@@ -30,6 +30,7 @@ import {
   AccountsPage, B2bPage, DeliveryPage, ExhibitionsPage, InventoryPage, OrdersList, OrdersPage, OutstandingPage,
   OverridePage, ReturnsPage, StorePerformancePage, PaymentPill, Stat, journeyLine,
 } from "./GmPages";
+import { storeNameOf } from "../../utils/stores";
 
 // ============================================================
 // GM (Anushree) dashboard. Same pages and figures as before, drawn with the
@@ -481,7 +482,7 @@ function OrderDrawer({ order: o, ctx, onClose, onBack }) {
         {o.delivery_phone && <><dt>Phone</dt><dd>{o.delivery_phone}</dd></>}
         <dt>Sales Channel</dt><dd><button type="button" className="ceo-inline" onClick={() => ctx.openOrders({ title: ctx.channelOf(o), sub: `Sales, ${ctx.periodName}`, orders: ctx.sales.filter((x) => ctx.channelOf(x) === ctx.channelOf(o)) })}>{ctx.channelOf(o)}</button></dd>
         {person && <><dt>{o.is_b2b ? "Merchandiser" : "Sales Associate"}</dt><dd><button type="button" className="ceo-inline" onClick={() => ctx.openOrders({ title: person, sub: `Sales, ${ctx.periodName}`, orders: ctx.sales.filter((x) => ctx.personOf(x) === person), b2b: !!o.is_b2b })}>{person}</button></dd></>}
-        {o.salesperson_store && <><dt>Store</dt><dd>{o.salesperson_store}</dd></>}
+        {o.salesperson_store && <><dt>Store</dt><dd>{storeNameOf(o.salesperson_store)}</dd></>}
         {o.is_b2b && o.b2b_order_type && <><dt>B2B Order Type</dt><dd>{o.b2b_order_type}</dd></>}
         {o.is_b2b && o.po_number && <><dt>PO Number</dt><dd>{o.po_number}</dd></>}
         <dt>Status</dt><dd>{getOrderStatusLabel(o.status)}</dd>

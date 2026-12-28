@@ -2,6 +2,7 @@ import { supabase } from "../lib/supabaseClient";
 import { restoreOrderInventory } from "./restoreOrderInventory";
 import { CREDIT_COLUMNS, updatePartnerCredit } from "./partnerCredit";
 import { NOTIFICATION_TYPES, sendNotification } from "./notificationService";
+import { storeNameOf } from "./stores";
 
 // ============================================================
 // The one place an order gets cancelled.
@@ -119,7 +120,7 @@ export async function cancelOrder(order, reason, opts = {}) {
         orderNo: order.order_no,
         metadata: {
             client_name: order.delivery_name,
-            source: order.salesperson_store,
+            source: storeNameOf(order.salesperson_store),
             cancelled_by: opts.cancelledBy || "",
         },
         extraRecipients: headEmail ? [{ email: headEmail.toLowerCase(), channel: "in_app" }] : [],

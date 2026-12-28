@@ -34,7 +34,7 @@ import { startOrderMode } from "../../utils/orderMode";
 import OverrideHistory from "../../components/OverrideHistory";
 import { cleanMerchandiserName } from "../../utils/merchandiserName";
 import ClientTiersPanel from "../../components/ClientTiersPanel";
-import { STORE_LABELS, salespersonStoreIs } from "../../utils/stores";
+import { STORE_LABELS, salespersonStoreIs, storeNameOf } from "../../utils/stores";
 
 // Status options
 const ORDER_STATUS_OPTIONS = [
@@ -1104,7 +1104,7 @@ export default function AdminDashboard() {
                 item.top_color?.name || item.color?.name || "",
                 item.bottom_color?.name || "",
                 order.salesperson || "",
-                order.salesperson_store || "",
+                storeNameOf(order.salesperson_store),
                 order.status || "",
                 order.notes || order.special_instructions || "",
                 order.created_at ? new Date(order.created_at).toLocaleDateString("en-GB") : "",
@@ -1213,7 +1213,7 @@ export default function AdminDashboard() {
                     taxable_value: Math.round(taxableValue * 100) / 100, gst: Math.round(gst * 100) / 100,
                     invoice_value: Math.round(invoiceValue * 100) / 100, quantity,
                     status: order.status || "order_received", delivery_date: item.delivery_date || order.delivery_date,
-                    store: order.salesperson_store || "-", payment_mode: order.payment_mode || "-",
+                    store: storeNameOf(order.salesperson_store) || "-", payment_mode: order.payment_mode || "-",
                 });
             });
         });
@@ -3241,7 +3241,7 @@ export default function AdminDashboard() {
                                                                     {ORDER_STATUS_OPTIONS.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
                                                                 </select>
                                                             </td>
-                                                            <td>{order.salesperson_store || "-"}</td>
+                                                            <td>{storeNameOf(order.salesperson_store) || "-"}</td>
                                                             <td>{formatDate(order.created_at)}</td>
                                                             <td><div className="action-buttons"><button className="action-btn pdf" onClick={() => handleGeneratePdf(order, "customer")} disabled={pdfLoading === order.id}>{pdfLoading === order.id ? "..." : "PDF"}</button></div></td>
                                                         </tr>
@@ -3540,7 +3540,7 @@ export default function AdminDashboard() {
                                             const q = salesTeamSearch.trim().toLowerCase();
                                             const list = teamList.filter(sp => {
                                                 if (!q) return true;
-                                                return [sp.saleperson, sp.email, sp.phone, sp.store_name, sp.role, sp.designation]
+                                                return [sp.saleperson, sp.email, sp.phone, storeNameOf(sp.store_name), sp.role, sp.designation]
                                                     .filter(Boolean)
                                                     .some(v => String(v).toLowerCase().includes(q));
                                             }).sort((a, b) => (a.saleperson || "").localeCompare(b.saleperson || ""));
@@ -3561,7 +3561,7 @@ export default function AdminDashboard() {
                                                         <td style={{ fontWeight: 500 }}>{sp.saleperson || "—"}</td>
                                                         <td>{sp.role || "—"}</td>
                                                         <td>{sp.designation || "—"}</td>
-                                                        <td>{sp.store_name || "—"}</td>
+                                                        <td>{storeNameOf(sp.store_name) || "—"}</td>
                                                         <td>{sp.phone || "—"}</td>
                                                         <td>{sp.email || "—"}</td>
                                                         <td style={{ textAlign: 'center' }}>
@@ -3669,7 +3669,7 @@ export default function AdminDashboard() {
                             .filter(sp => {
                                 const q = targetsSearch.trim().toLowerCase();
                                 if (!q) return true;
-                                return [sp.saleperson, sp.email, sp.store_name]
+                                return [sp.saleperson, sp.email, storeNameOf(sp.store_name)]
                                     .filter(Boolean)
                                     .some(v => String(v).toLowerCase().includes(q));
                             })
@@ -3724,7 +3724,7 @@ export default function AdminDashboard() {
                                                     <tr key={sp.id || sp.email}>
                                                         <td style={{ fontWeight: 500 }}>{sp.saleperson || "—"}</td>
                                                         <td>{sp.email || "—"}</td>
-                                                        <td>{sp.store_name || "—"}</td>
+                                                        <td>{storeNameOf(sp.store_name) || "—"}</td>
                                                         {targetMonthColumns.map(col => {
                                                             const key = cellKey(sp.email, col.year, col.month);
                                                             const value = monthlyTargets[key];

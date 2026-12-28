@@ -10,6 +10,7 @@ import {
   atVendor, channelOf, clientOf, daysAtStage, daysLeft, dueDay, hasPromise, isLate, isRunning, isUrgent, overdueDays, pieceName, pieceState, plural,
   priorityOf, productsOf, shopifyNo, stageName,
 } from "./pmModel";
+import { storeNameOf } from "../../utils/stores";
 
 /** Download a list of plain objects as CSV (the keys are the column names). */
 export function csvFromObjects(title, list) {
@@ -55,7 +56,7 @@ export const Loading = ({ text = "Loading" }) => <div className="ceo-empty pm-lo
 
 /** The order number with an Urgent tag (the client and products have their own columns). */
 export const OrderNo = ({ o }) => <span className="pm-cell"><b>{o.order_no}{isUrgent(o) && <i className="pm-tag is-urgent">Urgent</i>}</b></span>;
-const mode = (o) => { const m = String(o.mode_of_delivery || "").trim(); return m ? m.replace(/\b\w/g, (x) => x.toUpperCase()) : "–"; };
+const mode = (o) => { const m = storeNameOf(o.mode_of_delivery); return m ? m.replace(/\b\w/g, (x) => x.toUpperCase()) : "–"; };
 const muted = (v) => v || <span className="pm-muted">–</span>;
 
 /**
@@ -146,7 +147,7 @@ export function orderRows(orders, ctx) {
       "Top Colour(s)": perProduct(o, (it) => colourName(it.top_color)),
       "Bottom Colour(s)": perProduct(o, (it) => colourName(it.bottom_color)),
       Salesperson: o.salesperson || "",
-      Store: o.salesperson_store || "",
+      Store: storeNameOf(o.salesperson_store),
       Priority: PRIORITY_WORD[priorityOf(o)],
       Status: orderStatus(o, comps),
       Pieces: piecesLine(comps),

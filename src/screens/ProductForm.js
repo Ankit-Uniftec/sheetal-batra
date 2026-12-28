@@ -36,7 +36,7 @@ import { scanProblem, writeHeldCodes, isCustomPieceCode } from "../utils/stockPi
 import { canonicalSize } from "./StockRoom/stockRoomModel";
 import ScanLabelWindow from "../components/ScanLabelWindow";
 import { GARMENT_GROUP, GROUP_DISPLAY_NAMES, ALL_GROUP_DISPLAY_NAMES, MEASUREMENT_FIELDS, CLIENT_TOPS, CLIENT_BOTTOMS, mergeOptions } from "../utils/measurementChart";
-import { DELIVERY_CHOICES, storeByName } from "../utils/stores";
+import { DELIVERY_CHOICES, storeByName, storeNameOf } from "../utils/stores";
 import { DesignSummary, DesignLineEditor, designColourOptions, designDupattaOptions } from "../components/DesignPicker";
 import DesignStockPopup from "../components/DesignStockPopup";
 import { LinePlace, PlaceKey, PlacePicker } from "../components/StockPlace/StockPlace";
@@ -3223,7 +3223,7 @@ export default function ProductForm() {
                   </Field>
                 )}
                 <Field label="Deliver to">
-                  <SearchableSelect options={DELIVERY_OPTIONS} value={modeOfDelivery} onChange={setModeOfDelivery} placeholder="Choose" className="is-fixed" />
+                  <SearchableSelect options={DELIVERY_OPTIONS} value={storeNameOf(modeOfDelivery)} onChange={setModeOfDelivery} placeholder="Choose" className="is-fixed" />
                 </Field>
                 {/* Stock orders only: adds the order to that head's dashboard (utils/stockProductionHead.js). */}
                 {isStockOrder && (
@@ -3418,7 +3418,7 @@ export default function ProductForm() {
                     </Field>
                   )}
                   <Field label="Deliver to">
-                    <SearchableSelect options={DELIVERY_OPTIONS} value={item.mode_of_delivery || modeOfDelivery || ""} onChange={(v) => set({ mode_of_delivery: v })} placeholder="Choose" className="is-fixed" />
+                    <SearchableSelect options={DELIVERY_OPTIONS} value={storeNameOf(item.mode_of_delivery || modeOfDelivery)} onChange={(v) => set({ mode_of_delivery: v })} placeholder="Choose" className="is-fixed" />
                   </Field>
                   <Field label="Notes" wide>
                     <textarea className="of-input" rows={2} placeholder="Notes for this product" value={item.notes || ""} onChange={(e) => set({ notes: e.target.value })} />

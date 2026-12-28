@@ -21,6 +21,7 @@ import {
 } from "../CeoDashboard/CeoUi";
 import { CARD_INFO, COLUMN_INFO, TILE_INFO } from "./gmDefinitions";
 import { CsvButton, FilterDrawer, ListTools, PeriodFacet, Stat, defineKit, slug, usePagePeriod } from "../CeoDashboard/dashKit";
+import { storeNameOf } from "../../utils/stores";
 
 // Every tile, card and column heading carries its definition (see gmDefinitions).
 const { Tile, Card, Table } = defineKit({ tiles: TILE_INFO, cards: CARD_INFO, columns: COLUMN_INFO });
@@ -73,7 +74,7 @@ export function exportOrders(title, orders, ctx) {
       const pay = b2bPaymentState(o);
       const balance = o.is_b2b ? pay.balance : Math.max(0, Number(o.remaining_payment) || 0);
       return [
-        o.order_no || "", o.created_at ? formatDate(o.created_at) : "", ctx.clientOf(o), o.delivery_phone || "", ctx.channelOf(o), o.salesperson_store || "",
+        o.order_no || "", o.created_at ? formatDate(o.created_at) : "", ctx.clientOf(o), o.delivery_phone || "", ctx.channelOf(o), storeNameOf(o.salesperson_store),
         ctx.personOf(o) || "", o.b2b_order_type || "", getOrderStatusLabel(o.status), journeyLine(o), o.delivery_date ? formatDate(o.delivery_date) : "",
         Math.round(pay.total), Math.round(pay.received), Math.round(balance),
         (o.items || []).map((it) => it.product_name).filter(Boolean).join(" | "), qtyOf(o),
@@ -125,7 +126,7 @@ export function StorePerformancePage({ ctx }) {
       .map((c) => ({ ...c, previous: prevByChannel[c.name] || 0, growth: growth(c.value, prevByChannel[c.name] || 0) }));
 
     const staffStore = {};
-    salespersonTable.forEach((sp) => { if (sp.saleperson) staffStore[sp.saleperson.trim().toLowerCase()] = sp.store_name || ""; });
+    salespersonTable.forEach((sp) => { if (sp.saleperson) staffStore[sp.saleperson.trim().toLowerCase()] = storeNameOf(sp.store_name); });
     const people = {};
     sales.forEach((o) => {
       const name = personOf(o);
@@ -138,7 +139,7 @@ export function StorePerformancePage({ ctx }) {
 
     const staffCount = {};
     salespersonTable.forEach((sp) => {
-      if (sp.role === "associate" || sp.role === "salesperson") staffCount[sp.store_name || "Other"] = (staffCount[sp.store_name || "Other"] || 0) + 1;
+      if (sp.role === "associate" || sp.role === "salesperson") staffCount[storeNameOf(sp.store_name) || "Other"] = (staffCount[storeNameOf(sp.store_name) || "Other"] || 0) + 1;
     });
     const productivity = channels.filter((c) => / Store$/.test(c.name) && staffCount[c.name]).map((c) => ({ ...c, staff: staffCount[c.name], perStaff: Math.round(c.orders / staffCount[c.name]) }));
 
@@ -244,7 +245,7 @@ function TargetsCard({ ctx }) {
         const list = mine[e] || [];
         const target = latest[e]?.amount || Number(sp.sales_target) || 0;
         const sold = totalNetSbRevenue(list);
-        return { key: e, name: String(sp.saleperson || e).trim(), store: sp.store_name || "", target, sold, list, achieved: target ? (sold / target) * 100 : 0, onPace: dayShare * 100 };
+        return { key: e, name: String(sp.saleperson || e).trim(), store: storeNameOf(sp.store_name), target, sold, list, achieved: target ? (sold / target) * 100 : 0, onPace: dayShare * 100 };
       })
       .filter((r) => r.target > 0)
       .sort((a, b) => b.achieved - a.achieved);
@@ -947,7 +948,7 @@ export function OrdersPage({ ctx }) {
       if (filters.payment.length && !filters.payment.includes(paymentOf(o))) return false;
       if (filters.priority.length && !filters.priority.includes(priorityOf(o))) return false;
       if (filters.orderType.length && !filters.orderType.includes(typeOf(o))) return false;
-      if (filters.store.length && !filters.store.includes(o.salesperson_store)) return false;
+      if (filters.store.length && !filters.store.includes(storeNameOf(o.salesperson_store))) return false;
       if (filters.salesperson && personOf(o) !== filters.salesperson) return false;
       return true;
     });
@@ -966,7 +967,7 @@ export function OrdersPage({ ctx }) {
   useEffect(() => { setPage(1); }, [search, field, filters, tab, sort, p.range]);
 
   const people = useMemo(() => [...new Set(base.map(personOf).filter((s) => isPerson(s)))].sort(), [base, personOf, isPerson]);
-  const stores = useMemo(() => [...new Set(base.map((o) => o.salesperson_store).filter(Boolean))].sort(), [base]);
+  const stores = useMemo(() => [...new Set(base.map((o) => storeNameOf(o.salesperson_store)).filter(Boolean))].sort(), [base]);
   const active = (filters.minPrice || filters.maxPrice ? 1 : 0) + filters.payment.length + filters.priority.length + filters.orderType.length + filters.store.length + (filters.salesperson ? 1 : 0) + (p.period !== "all" ? 1 : 0);
   const clear = () => { setFilters(NO_FILTERS); p.reset(); };
   const stop = (e) => e.stopPropagation();
@@ -976,7 +977,7 @@ export function OrdersPage({ ctx }) {
     headers: ["Order No", "Product Name", "Customer Name", "Customer Number", "Size", "Amount", "SA Name", "Store", "Status", "Order Date", "Delivery Date"],
     rows: list.map((o) => {
       const item = o.items?.[0] || {};
-      return [o.order_no || "", item.product_name || "", clientOf(o), o.delivery_phone || "", item.size || "", totalOf(o), personOf(o) || "", o.salesperson_store || "", o.status || "", o.created_at ? formatDate(o.created_at) : "", o.delivery_date ? formatDate(o.delivery_date) : ""];
+      return [o.order_no || "", item.product_name || "", clientOf(o), o.delivery_phone || "", item.size || "", totalOf(o), personOf(o) || "", storeNameOf(o.salesperson_store), o.status || "", o.created_at ? formatDate(o.created_at) : "", o.delivery_date ? formatDate(o.delivery_date) : ""];
     }),
   });
 
@@ -1005,7 +1006,7 @@ export function OrdersPage({ ctx }) {
             { key: "pay", label: "Payment", hide: true, tab: true, render: (o) => <PaymentPill order={o} /> },
             { key: "status", label: "Status", hide: true, render: (o) => getOrderProgressStatus(o) },
             { key: "sa", label: "SA", hide: true, lap: true, render: (o) => personOf(o) || "–" },
-            { key: "store", label: "Store", hide: true, lap: true, render: (o) => o.salesperson_store || "–" },
+            { key: "store", label: "Store", hide: true, lap: true, render: (o) => storeNameOf(o.salesperson_store) || "–" },
             { key: "date", label: "Date", right: true, hide: true, tab: true, render: (o) => formatDate(o.created_at) },
             { key: "journey", label: "Journey", hide: true, render: (o) => <small className="ceo-muted">{journeyLine(o)}</small> },
             {
@@ -1081,7 +1082,7 @@ export function AccountsPage({ ctx }) {
         out.push({
           id: `${order.id}-${idx}`, order, orderNo: order.order_no, date: order.created_at, sa: personOf(order) || "–", client: clientOf(order),
           product: item.product_name || "–", gross: grossValue, discount: itemDiscount, taxable, gst: invoice - taxable, invoice, quantity,
-          status: order.status || "order_received", delivery: item.delivery_date || order.delivery_date, store: order.salesperson_store || "–",
+          status: order.status || "order_received", delivery: item.delivery_date || order.delivery_date, store: storeNameOf(order.salesperson_store) || "–",
         });
       });
     });

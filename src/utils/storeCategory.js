@@ -1,4 +1,4 @@
-import { storeByName } from "./stores";
+import { STORES, storeByName } from "./stores";
 
 // ============================================================
 // Store category — divides products by retail location.
@@ -38,4 +38,17 @@ export const isProductVisibleForStore = (product, saStore) => {
   const cat = (product?.store_category || "").trim();
   if (!cat || cat === "All Stores") return true;
   return cat === saStore;
+};
+
+/** The name to show for a product's store listing: "Delhi" reads "GK Delhi". */
+export const listingName = (category) => {
+  const c = String(category || "").trim() || DEFAULT_STORE_CATEGORY;
+  return STORES.find((s) => s.category === c)?.short || c;
+};
+
+/** A listing typed in a CSV, as saved: "delhi", "GK Delhi" and "GK Delhi Store" are "Delhi". null when unknown. */
+export const listingFrom = (text) => {
+  const t = String(text || "").trim().toLowerCase();
+  return STORE_CATEGORIES.find((c) => c.toLowerCase() === t)
+    || STORES.find((s) => [s.short, s.label].some((v) => v.toLowerCase() === t))?.category || null;
 };

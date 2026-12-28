@@ -19,6 +19,7 @@ import useOrderActions, { OrderButtons } from "../screens/OrderView/useOrderActi
 import { inr, orderAmount, measurementGroups, Photo, StatusPill, Tag, Loading, ItemFacts } from "../screens/OrderView/OrderBits";
 import "../screens/OrderForm/orderForm.css";
 import "../screens/OrderView/orderView.css";
+import { storeNameOf } from "../utils/stores";
 
 // ============================================================
 // One order. Every dashboard opens it to look at an order; an SA or store
@@ -532,7 +533,7 @@ export default function OrderDetailPage() {
 
             <Section title="Delivery">
               <dl className="of-facts is-single">
-                <Fact label="How">{order.mode_of_delivery}</Fact>
+                <Fact label="How">{storeNameOf(order.mode_of_delivery)}</Fact>
                 <Fact label="Delivery date">{order.delivery_date ? formatDate(order.delivery_date) : ""}</Fact>
                 <Fact label="Delivered on">{order.delivered_at ? formatDate(order.delivered_at) : ""}</Fact>
                 <Fact label="Address">{deliveryAddress}</Fact>

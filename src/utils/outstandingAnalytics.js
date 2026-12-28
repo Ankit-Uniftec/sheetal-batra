@@ -1,4 +1,5 @@
 import { REVENUE_EXCLUDED_STATUSES, REFUNDED_STATUSES } from "./revenue";
+import { storeNameOf } from "./stores";
 
 // ============================================================
 // Outstanding balances (point #6, Release 28) — one rule for the SA, Store
@@ -118,7 +119,7 @@ export function buildOutstanding(orders, today = new Date()) {
       orderNo: o.order_no,
       customer: o.delivery_name || "",
       sa: String(o.salesperson || "").trim(),
-      store: String(o.salesperson_store || "").trim(),
+      store: storeNameOf(o.salesperson_store),
       status: o.status || "",
       deliveryDate: o.delivery_date || null,
       createdAt: o.created_at || null,

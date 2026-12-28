@@ -12,6 +12,7 @@ import formatIndianNumber from "../../utils/formatIndianNumber";
 import { usePeriodFilter } from "../../components/PeriodFilter";
 import "../AssociateDashboard.css";
 import "./StockOrdersTab.css";
+import { storeNameOf } from "../../utils/stores";
 
 // Both edit and cancel windows are 36h for stock orders.
 const STOCK_WINDOW_HOURS = 36;
@@ -389,7 +390,7 @@ export default function StockOrdersTab({ highlightOrderId, onHighlightShown }) {
                     </div>
                     <div className="ad-product-name">
                       <span className="ad-order-label">Location:</span>
-                      <span className="ad-value">{order.mode_of_delivery || "—"}</span>
+                      <span className="ad-value">{storeNameOf(order.mode_of_delivery) || "—"}</span>
                     </div>
                     <div className="ad-details-grid">
                       <div className="ad-detail-item">
