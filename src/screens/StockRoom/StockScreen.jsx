@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from "react";
+import { categoryOptions, genderFilterOptions, matchesTags, tagText } from "../../utils/catalogue/productTags";
 import { Topline, Seg, SearchField, StockBadge, ProductCell, Icon, Badge, usePaged, SearchSelect } from "./StockRoomUi";
 import { formatUnits, formatInr, sortSizes, sizeLabel, TYPE_LXRTS, TYPE_CUSTOM, isDesignRow, comboLabel, saleState } from "./stockRoomModel";
 
@@ -243,6 +244,8 @@ export default function StockScreen({ view, warehousesById, initialStatus, openP
   const [show, setShow] = useState("designs");
   const [status, setStatus] = useState(initialStatus || "all");
   const [locationId, setLocationId] = useState("");
+  const [gender, setGender] = useState("");
+  const [category, setCategory] = useState("");
   const [search, setSearch] = useState("");
   const [open, setOpen] = useState({});
   const q = search.trim().toLowerCase();
@@ -265,9 +268,10 @@ export default function StockScreen({ view, warehousesById, initialStatus, openP
     if (status === "toassign" && !(p?.toAssign > 0)) return false;
     const ids = r.isDesignGroup ? r.combos.map((c) => c.id) : [r.id];
     if (locationId && !ids.some((id) => ledger?.index.byLocation[locationId]?.[id])) return false;
+    if (!matchesTags(r.product.genders, gender) || !matchesTags(r.product.categories, category)) return false;
     if (!q) return true;
     return matches(r, q) || (r.isDesignGroup && r.combos.some((c) => matches(c, q)));
-  }), [source, type, status, locationId, ledger, q]);
+  }), [source, type, status, locationId, gender, category, ledger, q]);
 
   const summary = useMemo(() => {
     const bySize = {};
@@ -283,12 +287,13 @@ export default function StockScreen({ view, warehousesById, initialStatus, openP
     return { bySize, sizes, units, value };
   }, [rows]);
 
-  const [visible, more] = usePaged(rows, 50, `${show}|${type}|${status}|${locationId}|${q}`);
+  const [visible, more] = usePaged(rows, 50, `${show}|${type}|${status}|${locationId}|${gender}|${category}|${q}`);
   const toggle = (id) => setOpen((o) => ({ ...o, [id]: !o[id] }));
 
   const sub = ledger?.installed
     ? `${formatUnits(view.totals.trackedUnits)} units · ${formatUnits(ledger.totals.placedUnits)} placed · ${formatUnits(ledger.totals.unassignedUnits)} unassigned${ledger.totals.toAssignUnits ? ` · ${formatUnits(ledger.totals.toAssignUnits)} sold, location not chosen` : ""}`
     : `${formatUnits(view.totals.trackedUnits)} units across ${formatUnits(view.trackedGrouped.length)} designs · Made to order is not tracked`;
+  const categoryChoices = useMemo(() => categoryOptions(view.tags?.categories, view.trackedGrouped.map((r) => r.product)), [view.tags, view.trackedGrouped]);
   const noun = show === "designs" ? "designs" : "rows";
 
   return (
@@ -319,6 +324,12 @@ export default function StockScreen({ view, warehousesById, initialStatus, openP
                     onChange={setLocationId} placeholder="Every location" label="Location" />
                 </span>
               )}
+              {view.tags?.ready && (
+                <>
+                  <span style={{ width: 160 }}><SearchSelect options={genderFilterOptions} value={gender} onChange={setGender} placeholder="Any gender" label="Gender" /></span>
+                  <span style={{ width: 180 }}><SearchSelect options={categoryChoices} value={category} onChange={setCategory} placeholder="Any category" label="Category" /></span>
+                </>
+              )}
             </div>
           </div>
 
@@ -346,7 +357,8 @@ export default function StockScreen({ view, warehousesById, initialStatus, openP
                     <span className="sr-caret"><Icon name="chevron" width={2} /></span>
                     <ProductCell product={r.product}
                       meta={<>{r.product.sku_id || "No SKU"}<span className="sr-sl-type"><Badge tone="plain">{typeLabel(r)}</Badge></span>
-                        {r.isDesignGroup && <span className="sr-muted"> · {formatUnits(r.combos.length)} combination{r.combos.length === 1 ? "" : "s"}</span>}</>} />
+                        {r.isDesignGroup && <span className="sr-muted"> · {formatUnits(r.combos.length)} combination{r.combos.length === 1 ? "" : "s"}</span>}
+                        {tagText(r.product) && <span className="sr-tagline">{tagText(r.product)}</span>}</>} />
                     {/* One group on narrow screens, two columns on wide ones (display: contents). */}
                     <span className="sr-sl-meta">
                       <SizeChips stock={r.stock} compact />

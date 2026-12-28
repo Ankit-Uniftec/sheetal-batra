@@ -14,6 +14,7 @@
 //     rules: [{ id, kind, match, amount, discountExempt, note }] }
 // ============================================================
 
+import { cleanGenders, cleanTags } from "./productTags";
 import { buildDesignName, findClashes, hasDupatta, priceOf } from "./designPrice";
 
 export const OPTION_KINDS = ["fabric", "top", "bottom", "dupatta", "extra"];
@@ -200,6 +201,8 @@ export function rowsForSave(draft) {
     extra_options: addOns.length ? addOns : null,
     advance_standard_pct: pct(draft.advanceStandard),
     advance_custom_pct: pct(draft.advanceCustom),
+    // Only where the database has the two fields (r60_01).
+    ...(draft.genders ? { genders: cleanGenders(draft.genders), categories: cleanTags(draft.categories) } : {}),
   };
   const colours = (draft.colours || []).filter((c) => norm(c.colour)).map((c, i) => ({
     id: c.id || undefined,
@@ -287,6 +290,7 @@ export function draftFromRows(product, colours = [], variations = [], rules = []
     noDiscount: product.discount_exempt_amount ?? 0,
     advanceStandard: product.advance_standard_pct ?? "",
     advanceCustom: product.advance_custom_pct ?? "",
+    ...(product.genders ? { genders: product.genders, categories: product.categories || [] } : {}),
     sizes: product.available_size || [],
     imageUrl: product.image_url || "",
     // The design's default top, bottom and colour: a line that changes the top or

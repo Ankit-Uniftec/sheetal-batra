@@ -40,6 +40,7 @@ function DesignsImport({ view, user, onDone, setError, setSubmit }) {
         designNames: formOpts.designNames,
         skus,
         collections: view.ledger?.collections || [],
+        tags: view.tags,
       });
       if (res.fileErrors.length) throw new Error(res.fileErrors[0]);
       setChecked(res.designs);

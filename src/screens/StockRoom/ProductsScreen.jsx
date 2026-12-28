@@ -12,6 +12,8 @@ import { loadProductsForExport } from "./stockRoomData";
 import { CSV_COLUMNS, buildCsv, downloadCsv } from "../../components/AddProduct/csvHelpers";
 import { shopifyNumber } from "../../utils/shopifyInventory";
 import NoDiscountBulk from "./NoDiscountBulk";
+import { CategoriesWindow } from "./TagFields";
+import { categoryOptions, genderFilterOptions, matchesTags, tagLabel, tagText } from "../../utils/catalogue/productTags";
 import { allCelebs, celebsFor } from "../../utils/catalogue/celebrities";
 
 // The Shopify ID moved into the product's detail view: a 34-character GID in
@@ -91,7 +93,7 @@ const inCollectionYear = (ledger, id, year) => {
 async function downloadProductsCsv(view, rows) {
   const shown = new Set(rows.map((r) => r.id));
   const full = (await loadProductsForExport()).filter((p) => shown.has(p.id));
-  const headers = [...CSV_COLUMNS, "type", "on_hand", "stock_value", "shopify_product_id", "no_discount_amount", "collection", "collection_year"];
+  const headers = [...CSV_COLUMNS, "type", "on_hand", "stock_value", "shopify_product_id", "no_discount_amount", "collection", "collection_year", "genders", "categories"];
   const data = full.map((p) => {
     const r = view.rowsById[p.id];
     return {
@@ -107,6 +109,7 @@ async function downloadProductsCsv(view, rows) {
       no_discount_amount: Math.round(Number(p.discount_exempt_amount) || 0),
       collection: collectionsOf(view.ledger, p.id).map((c) => c.name).join("|"),
       collection_year: collectionsOf(view.ledger, p.id).map((c) => c.year || "").join("|"),
+      genders: (p.genders || []).join("|"), categories: (p.categories || []).join("|"),
     };
   });
   downloadCsv(`products-export-${new Date().toISOString().slice(0, 10)}.csv`, buildCsv(headers, data));
@@ -304,6 +307,9 @@ export default function ProductsScreen({ view, openProduct, openDesign, openDesi
   const [dupatta, setDupatta] = useState("");
   const [dataState, setDataState] = useState("");
   const [celeb, setCeleb] = useState("");
+  const [gender, setGender] = useState("");
+  const [category, setCategory] = useState("");
+  const [categoriesOpen, setCategoriesOpen] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState("");
 
@@ -338,6 +344,7 @@ export default function ProductsScreen({ view, openProduct, openDesign, openDesi
     if (dataState === "noCollection" && (ledger?.collectionsByProduct?.[r.id] || []).length) return false;
     if (dataState === "noDiscount" && !(Number(r.product.discount_exempt_amount) > 0)) return false;
     if (sale && saleState(r) !== sale) return false;
+    if (!matchesTags(r.product.genders, gender) || !matchesTags(r.product.categories, category)) return false;
     if (celeb && (celeb === "yes") !== (rowCelebs(r).length > 0)) return false;
     if (store && ((r.product.store_category || "").trim() || "All Stores") !== store) return false;
     if (status && r.status !== status) return false;
@@ -346,18 +353,19 @@ export default function ProductsScreen({ view, openProduct, openDesign, openDesi
     if (!q) return true;
     const hit = (p) => [p.name, p.sku_id, p.shopify_product_id].some((v) => String(v || "").toLowerCase().includes(q));
     return hit(r.product) || (r.isDesignGroup && r.combos.some((c) => hit(c.product))) || rowCelebs(r).some((n) => n.toLowerCase().includes(q));
-  }), [source, type, store, status, collection, collectionYear, color, size, heldAt, hasStock, dupatta, dataState, sale, celeb, flagged, ledger, q]);
+  }), [source, type, store, status, collection, collectionYear, color, size, heldAt, hasStock, dupatta, dataState, sale, celeb, gender, category, flagged, ledger, q]);
 
-  const filterKey = [type, store, status, collection, collectionYear, color, size, heldAt, hasStock, dupatta, dataState, sale, celeb].join("|");
+  const filterKey = [type, store, status, collection, collectionYear, color, size, heldAt, hasStock, dupatta, dataState, sale, celeb, gender, category].join("|");
   const [visible, more] = usePaged(rows, 50, `${show}|${filterKey}|${q}`);
-  const activeCount = [type, store, status, collection, collectionYear, color, size, heldAt, hasStock, dupatta, dataState, sale, celeb].filter(Boolean).length;
-  const clearAll = () => { setCeleb(""); setType(""); setStore(""); setStatus(""); setCollection(""); setCollectionYear(""); setColor(""); setSize(""); setHeldAt(""); setHasStock(""); setDupatta(""); setDataState(""); setSaleFilter(""); };
+  const activeCount = [type, store, status, collection, collectionYear, color, size, heldAt, hasStock, dupatta, dataState, sale, celeb, gender, category].filter(Boolean).length;
+  const clearAll = () => { setCeleb(""); setGender(""); setCategory(""); setType(""); setStore(""); setStatus(""); setCollection(""); setCollectionYear(""); setColor(""); setSize(""); setHeldAt(""); setHasStock(""); setDupatta(""); setDataState(""); setSaleFilter(""); };
   const locationOptions = (ledger?.installed ? ledger.locations : []).map((l) => ({ value: l.id, label: l.name }));
   const dataStateOptions = DATA_STATES.filter((d) => d.value !== "noCollection" || ledger?.installed);
   const { totals } = view;
 
   const collectionOptions = (ledger?.collections || []).map((c) => ({ value: c.id, label: collectionLabel(c) }));
   const yearOptions = collectionYearOptions(ledger);
+  const categoryChoices = useMemo(() => categoryOptions(view.tags.categories, view.rowsGrouped.map((r) => r.product)), [view.tags, view.rowsGrouped]);
 
   return (
     <>
@@ -371,6 +379,7 @@ export default function ProductsScreen({ view, openProduct, openDesign, openDesi
             <button type="button" className="sr-btn" onClick={() => openImport("products")}><Icon name="upload" width={1.7} />Import CSV</button>
             <button type="button" className="sr-btn" onClick={() => setBulkNoDiscount(true)}>No-discount amounts</button>
             <button type="button" className="sr-btn" onClick={() => setAdvance(true)}>Advance setting</button>
+            {view.tags.ready && <button type="button" className="sr-btn" onClick={() => setCategoriesOpen(true)}>Categories</button>}
             <button type="button" className="sr-btn sr-btn-primary" onClick={() => openDesign(null)}><Icon name="plus" width={2} />Add product</button>
           </>
         )}
@@ -393,6 +402,8 @@ export default function ProductsScreen({ view, openProduct, openDesign, openDesi
           <ActiveFilters items={[
             { key: "sale", label: "Order forms", value: sale, display: SALE_OPTIONS.find((s) => s.value === sale)?.label, onClear: () => setSaleFilter("") },
             { key: "type", label: "Type", value: type, display: TYPE_LABELS[type], onClear: () => setType("") },
+            { key: "gender", label: "Gender", value: gender, display: tagLabel(gender, "Gender"), onClear: () => setGender("") },
+            { key: "category", label: "Category", value: category, display: tagLabel(category, "Category"), onClear: () => setCategory("") },
             { key: "store", label: "Store", value: store, onClear: () => setStore("") },
             { key: "status", label: "Stock", value: status, display: STATUS_OPTIONS.find((s) => s.value === status)?.label, onClear: () => setStatus("") },
             { key: "collection", label: "Collection", value: collection, display: ledger?.collectionsById?.[collection]?.name, onClear: () => setCollection("") },
@@ -435,7 +446,7 @@ export default function ProductsScreen({ view, openProduct, openDesign, openDesi
                   return (
                     <tr key={r.id} className={`is-link${state === "off" ? " is-off" : ""}`} onClick={open}>
                       <td className="is-primary"><ProductCell product={cellProduct} /></td>
-                      <td data-label="Type">{typeCell}{rowCelebs(r).length > 0 && <span className="sr-celeb-badge" title={`Worn by ${rowCelebs(r).join(", ")}`}>★ Celeb</span>}<div className="sr-muted" style={{ fontSize: 12 }}>{(p.store_category || "").trim() || "All Stores"}</div></td>
+                      <td data-label="Type">{typeCell}{rowCelebs(r).length > 0 && <span className="sr-celeb-badge" title={`Worn by ${rowCelebs(r).join(", ")}`}>★ Celeb</span>}<div className="sr-muted" style={{ fontSize: 12 }}>{(p.store_category || "").trim() || "All Stores"}{tagText(p) && <span className="sr-tagline">{tagText(p)}</span>}</div></td>
                       <td data-label="Order forms" onClick={(e) => e.stopPropagation()}>
                         {draft
                           ? (r.isDesignGroup && canEditProducts && <button type="button" className="sr-rowbtn" style={{ margin: 0 }} onClick={() => setSale({ ...target, draft: true }, true)}>Put on sale</button>)
@@ -465,6 +476,13 @@ export default function ProductsScreen({ view, openProduct, openDesign, openDesi
           onClear={clearAll}>
           <Facet label="Type" options={TYPE_OPTIONS} value={type} onChange={setType} />
           <Facet label="On the order forms" options={SALE_OPTIONS} value={sale} onChange={setSaleFilter} />
+          {view.tags.ready && <Facet label="Gender" options={genderFilterOptions} value={gender} onChange={setGender} />}
+          {view.tags.ready && (categoryChoices.length > 8 ? (
+            <div className="sr-facet">
+              <span className="sr-label">Category</span>
+              <SearchSelect options={categoryChoices} value={category} onChange={setCategory} placeholder="Any category" label="Category" />
+            </div>
+          ) : <Facet label="Category" options={categoryChoices} value={category} onChange={setCategory} />)}
           <Facet label="Store listing" options={storeOptions} value={store} onChange={setStore} />
           <Facet label="Stock" options={STATUS_OPTIONS} value={status} onChange={setStatus} />
           <Facet label="Has stock" options={YES_NO} value={hasStock} onChange={setHasStock} />
@@ -495,6 +513,10 @@ export default function ProductsScreen({ view, openProduct, openDesign, openDesi
         <Modal title="Minimum advance" onClose={() => setAdvance(false)}>
           <AdvanceSettingsCard user={user} canSave={canEditProducts} />
         </Modal>
+      )}
+      {categoriesOpen && (
+        <CategoriesWindow view={view} user={user} canEdit={canEditProducts} onClose={() => setCategoriesOpen(false)}
+          onChanged={(result) => { setCategoriesOpen(false); onBulkDone?.(result); }} />
       )}
       {bulkNoDiscount && (
         <NoDiscountBulk view={view} onClose={() => setBulkNoDiscount(false)}

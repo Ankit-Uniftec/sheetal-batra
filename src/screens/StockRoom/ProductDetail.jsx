@@ -144,6 +144,7 @@ export default function ProductDetail({ row, view, warehousesById, salesDays = 9
       {Number(p.discount_exempt_amount) > 0 && (
         <Badge tone="plain">No discount on ₹{Math.round(Number(p.discount_exempt_amount)).toLocaleString("en-IN")}</Badge>
       )}
+      {[...(p.genders || []), ...(p.categories || [])].map((t) => <Badge key={`tag-${t}`} tone="plain">{t}</Badge>)}
       {collections.map((c) => <Badge key={c.id} tone="gold">{collectionLabel(c)}</Badge>)}
     </>
   );

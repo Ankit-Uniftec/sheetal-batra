@@ -15,6 +15,7 @@ import { Dots, inr } from "./SaCommon";
 import { plural } from "./saModel";
 import { PlaceTags } from "../../components/StockPlace/StockPlace";
 import { loadLocations, placeName } from "../../utils/stockPlaces";
+import { categoryOptions, cleanGenders, genderOptions, matchesTags, NOT_SET, tagText } from "../../utils/catalogue/productTags";
 import { rowPlaces, saleLocations } from "./saStockPlaces";
 
 // ============================================================
@@ -56,6 +57,8 @@ export default function StockPage({ ctx }) {
   const [show, setShow] = useState("stock");
   const [types, setTypes] = useState([]);
   const [sizes, setSizes] = useState([]);
+  const [genders, setGenders] = useState([]);
+  const [categories, setCategories] = useState([]);
   const [sort, setSort] = useState("units");
   const [drawer, setDrawer] = useState(false);
   const [page, setPage] = useState(1);
@@ -93,6 +96,10 @@ export default function StockPage({ ctx }) {
     return sortSizes([...all]).map((s) => ({ value: s, label: s }));
   }, [ready]);
 
+  // Only what is set on a ready design is offered (r60_01); nothing set yet = no filter.
+  const genderChoices = useMemo(() => { const used = cleanGenders(ready.flatMap((r) => r.product.genders || [])); return genderOptions.filter((o) => used.includes(o.value)); }, [ready]);
+  const categoryChoices = useMemo(() => categoryOptions([], ready.map((r) => r.product)).filter((o) => o.value !== NOT_SET), [ready]);
+
   // Where each design is: the SA's own store first, never more than the total.
   const saleLocs = useMemo(() => saleLocations(locations, ctx?.sp?.store_name), [locations, ctx?.sp?.store_name]);
   const placesById = useMemo(() => {
@@ -110,6 +117,7 @@ export default function StockPage({ ctx }) {
     const l = ready.filter((r) => {
       if (show === "stock" && !inStock(r)) return false;
       if (types.length && !types.includes(r.type)) return false;
+      if (!matchesTags(r.product.genders, genders) || !matchesTags(r.product.categories, categories)) return false;
       if (where.length && !(placesById?.[r.id] || []).some((p) => where.includes(p.id || "ask") && (!sizes.length || !p.sizes.length || p.sizes.some((s) => sizes.includes(sizeLabel(canonicalSize(s.size))))))) return false;
       if (sizes.length && !sizeCounts(r).some((s) => sizes.includes(s.size) && (s.n == null || s.n > 0))) return false;
       return !t || `${r.product.name} ${r.product.sku_id || ""}`.toLowerCase().includes(t);
@@ -118,8 +126,8 @@ export default function StockPage({ ctx }) {
     else if (sort === "price") l.sort((a, b) => (b.price || 0) - (a.price || 0));
     else l.sort((a, b) => unitsOf(b) - unitsOf(a));
     return l;
-  }, [ready, q, show, types, sizes, sort, heldOf, where, placesById]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { setPage(1); }, [q, show, types, sizes, sort, where]);
+  }, [ready, q, show, types, genders, categories, sizes, sort, heldOf, where, placesById]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setPage(1); }, [q, show, types, genders, categories, sizes, sort, where]);
 
   const stocked = ready.filter((r) => r.stock.tracked && !r.stock.unlimited && r.stock.total > 0);
   const units = stocked.reduce((s, r) => s + r.stock.total, 0);
@@ -146,9 +154,10 @@ export default function StockPage({ ctx }) {
 
   const exportCsv = () => downloadCsv({
     filename: "inventory",
-    headers: ["Design", "SKU", "Type", "In Stock", "Held by SAs", "Price", "Sizes", ...(placesById ? ["Locations"] : [])],
+    headers: ["Design", "SKU", "Type", "In Stock", "Held by SAs", "Price", "Sizes", "Gender", "Category", ...(placesById ? ["Locations"] : [])],
     rows: list.map((r) => [r.product.name, r.product.sku_id || "", TYPE_LABELS[r.type], r.stock.unlimited ? "Unlimited" : r.stock.total, heldOf(r.id), r.price || "",
       sizeCounts(r).map((s) => (s.n == null ? s.size : `${s.size} ${s.n}`)).join(" / "),
+      (r.product.genders || []).join(" / "), (r.product.categories || []).join(" / "),
       ...(placesById ? [(placesById[r.id] || []).map((p) => `${p.name || "To confirm"} ${p.qty}`).join(" / ")] : [])]),
   });
 
@@ -170,7 +179,7 @@ export default function StockPage({ ctx }) {
     { key: "units", label: "In Stock", right: true, render: (r) => <b className={r.stock.total > 0 || r.stock.unlimited ? "sa-units" : "sa-units is-out"}>{r.stock.unlimited ? "Unlimited" : r.stock.total > 0 ? r.stock.total.toLocaleString("en-IN") : "Sold out"}</b> },
   ];
 
-  const filterCount = (show !== "stock" ? 1 : 0) + (types.length ? 1 : 0) + (sizes.length ? 1 : 0) + (sort !== "units" ? 1 : 0) + (where.length ? 1 : 0);
+  const filterCount = (show !== "stock" ? 1 : 0) + (types.length ? 1 : 0) + (sizes.length ? 1 : 0) + (sort !== "units" ? 1 : 0) + (where.length ? 1 : 0) + (genders.length ? 1 : 0) + (categories.length ? 1 : 0);
   const row = open && view ? view.rowsById[open.productId] : null;
 
   return (
@@ -199,10 +208,12 @@ export default function StockPage({ ctx }) {
         : <div className="sa-loading"><Dots /></div>}
       <Pager page={page} pages={Math.ceil(list.length / PAGE)} onChange={setPage} />
 
-      <FilterDrawer open={drawer} onClose={() => setDrawer(false)} onClear={() => { setShow("stock"); setTypes([]); setSizes([]); setSort("units"); setWhere([]); }} count={list.length} noun="designs">
+      <FilterDrawer open={drawer} onClose={() => setDrawer(false)} onClear={() => { setShow("stock"); setTypes([]); setSizes([]); setSort("units"); setWhere([]); setGenders([]); setCategories([]); }} count={list.length} noun="designs">
         <FilterGroup label="Show"><Chips options={SHOW} value={show} onChange={(v) => setShow(v || "stock")} /></FilterGroup>
         <FilterGroup label="Sort by"><Chips options={SORTS} value={sort} onChange={(v) => setSort(v || "units")} /></FilterGroup>
         <FilterGroup label="Type"><Chips options={TYPES} value={types} onChange={setTypes} /></FilterGroup>
+        {genderChoices.length > 0 && <FilterGroup label="Gender"><Chips options={genderChoices} value={genders} onChange={setGenders} /></FilterGroup>}
+        {categoryChoices.length > 0 && <FilterGroup label="Category"><Chips options={categoryChoices} value={categories} onChange={setCategories} /></FilterGroup>}
         {placeOptions.length > 0 && <FilterGroup label="Location"><Chips options={placeOptions} value={where} onChange={setWhere} /></FilterGroup>}
         {sizeOptions.length > 0 && <FilterGroup label="Size available"><Chips options={sizeOptions} value={sizes} onChange={setSizes} /></FilterGroup>}
       </FilterDrawer>
@@ -244,7 +255,7 @@ function DesignDrawer({ row, view, located, piece, pieces, onClose, onLabels, ca
   const time = (iso) => new Date(iso).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" });
 
   return (
-    <Drawer wide title={p.name} sub={[p.sku_id, TYPE_LABELS[row.type]].filter(Boolean).join(" · ")} onClose={onClose}>
+    <Drawer wide title={p.name} sub={[p.sku_id, TYPE_LABELS[row.type], tagText(p)].filter(Boolean).join(" · ")} onClose={onClose}>
       {piece && (
         <div className={`sa-note${piece.status === "available" ? "" : " is-problem"}`}>
           <Icon name={piece.status === "available" ? "sale" : "alert"} />

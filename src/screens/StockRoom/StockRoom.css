@@ -992,3 +992,13 @@
 .sr .sr-celeb-x { margin-bottom: 18px; min-height: 40px; }
 @media (max-width: 640px) { .sr .sr-celeb-row { grid-template-columns: 1fr; } .sr .sr-celeb-x { margin-bottom: 10px; justify-self: start; } }
 .sr .sr-celeb-badge { display: inline-block; margin-left: 6px; padding: 1px 8px; border-radius: 999px; background: var(--sr-gold-soft, #f6ecd2); color: #6a4f0c; font-size: 11.5px; font-weight: 600; white-space: nowrap; vertical-align: middle; }
+
+/* Category list (r60_01) */
+.sr .sr-cat-form { display: flex; gap: 8px; margin-bottom: 12px; flex: 1; flex-wrap: wrap; }
+.sr .sr-cat-form .sr-input { flex: 1 1 180px; min-width: 0; }
+.sr .sr-cat-list { list-style: none; margin: 0; padding: 0; }
+.sr .sr-cat-list li { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-top: 1px solid var(--sr-line); }
+.sr .sr-cat-list li > b { flex: 1; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.sr .sr-cat-list li > .sr-cat-form { margin: 0; }
+.sr .sr-tagline { display: block; color: var(--sr-gold-deep); font-style: normal; font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 480px) { .sr .sr-foot-steps .sr-foot-pos { display: none; } }

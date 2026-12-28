@@ -6,6 +6,7 @@ import { expandDesignCatalogue, comboLedgerRows, comboParts } from "./designStoc
 import { withLinkedSales } from "./salesLinks";
 import { loadCelebrities } from "../../utils/catalogue/celebrities";
 import { pausedProductIds } from "../../utils/catalogue/salePause";
+import { loadProductTags } from "../../utils/catalogue/productTagsData";
 
 // ============================================================
 // Stock Room — data access.
@@ -82,7 +83,7 @@ async function must(label, promise) {
 /** Catalogue and stock: everything the Stock, Warehouses, Products and Integrity screens need. */
 // `drafts`: only the Stock Room itself shows designs that are not on sale yet.
 export async function loadStockRoomCatalogue({ drafts: withDrafts = false } = {}) {
-  const [liveProducts, rawVariants, warehouses, warehouseStock, designs, drafts, archived, paused] = await Promise.all([
+  const [liveProducts, rawVariants, warehouses, warehouseStock, designs, drafts, archived, paused, tags] = await Promise.all([
     must("products", fetchAllRows("products_live", (q) => q.select(PRODUCT_COLUMNS).order("id"))),
     must("size stock", fetchAllRowsFast("product_variants", (q) =>
       q.select("id, product_id, size, inventory, shopify_variant_id, variation_id").order("id"))),
@@ -96,14 +97,16 @@ export async function loadStockRoomCatalogue({ drafts: withDrafts = false } = {}
     !withDrafts ? [] : must("archived products", fetchAllRows("products", (q) =>
       q.select("id, name, sku_id, image_url, base_price, store_category, is_design, sync_enabled, is_custom_piece, archived_at, merged_into").eq("is_archived", true).order("id"))),
     pausedProductIds(),
+    loadProductTags(),
   ]);
   const rawProducts = [...liveProducts, ...drafts.map((p) => ({ ...p, is_draft: true }))]
-    .map((p) => ({ ...p, sale_paused: paused.has(String(p.id)), price_rules: designs.rulesByDesign?.[p.id], celebs: designs.celebsByDesign?.[p.id] || [] }));
+    .map((p) => ({ ...p, sale_paused: paused.has(String(p.id)), price_rules: designs.rulesByDesign?.[p.id], celebs: designs.celebsByDesign?.[p.id] || [], ...tags.byId[String(p.id)] }));
   // Release 40: each combination of a design is a row of its own (designStockRows.js).
   const { products, variants } = expandDesignCatalogue({ products: rawProducts, variants: rawVariants, ...designs });
   return {
     products: products.filter((p) => p && p.name),
     archived: archived.filter((p) => p.name),
+    tags: { ready: tags.ready, categories: tags.categories },
     variants,
     warehouses,
     warehouseStock,

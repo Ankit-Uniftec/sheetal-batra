@@ -91,6 +91,7 @@ export default function useStockRoomView(data, salesDays, ledger) {
       rows,
       rowsById,
       archived: data.archived || [],
+      tags: data.tags || { ready: false, categories: [] }, // Gender and Category (r60_01)
       tracked,
       trackedGrouped,
       rowsGrouped,
