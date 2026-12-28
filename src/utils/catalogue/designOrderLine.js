@@ -2,6 +2,7 @@ import { celebsFor } from "./celebrities";
 import { buildDesignName, priceOf, isListedCombination, advancePctFor, hasDupatta } from "./designPrice";
 import { cleanMatch, NO_DUPATTA } from "./designModel";
 import { combinationExtra } from "./productExtras";
+import { isAccessory, pieceInName } from "./accessories";
 
 // ============================================================
 // Catalogue upgrade (Release 40), step 4: one order line for a new-style design.
@@ -53,9 +54,14 @@ export function designChoiceLists(design) {
 export const designColour = (design, name) => (design?.colours || []).find((c) => c.active !== false && same(c.colour, name)) || null;
 
 /** The colour a design opens on: its main colour (products.default_color), else its first colour. */
-export const defaultDesignColour = (design) =>
-  designColour(design, design?.product?.default_color)?.colour
-  || ((design?.colours || []).find((c) => c.active !== false) || design?.colours?.[0])?.colour || "";
+export function defaultDesignColour(design) {
+  const usual = designColour(design, design?.product?.default_color)?.colour;
+  if (usual) return usual;
+  const colours = (design?.colours || []).filter((c) => c.active !== false);
+  // A "Separate Dupatta" in 75 colours has no usual one: staff choose, so a wrong colour is never ordered by itself.
+  if (isAccessory(design?.product) && colours.length > 1) return "";
+  return (colours[0] || design?.colours?.[0])?.colour || "";
+}
 
 /** The listed combination for a choice (colour and size ignored), or null. */
 export function variationFor(design, choice = {}) {
@@ -177,9 +183,11 @@ export function designLineFields(design, choice = {}, settings = null, { kidsPct
   const colour = designColour(design, choice.colour);
   // Client rule (15 Dec 2026): the old catalogue's four rules (see standardBreaks).
   const changed = (want, got) => !!norm(want) && !!norm(got) && !same(want, got);
+  const accessory = isAccessory(p);
   const customWhy = standardBreaks({
     listed, additionals: validAdds,
-    topChanged: changed(p.default_top, choice.top),
+    // An accessory's other style (Scarf / Dupatta) is one it is sold in, not a changed garment.
+    topChanged: !accessory && changed(p.default_top, choice.top),
     bottomChanged: changed(p.default_bottom, choice.bottom),
     customSize: same(choice.size, CUSTOM_SIZE_LABEL),
     offChart: !same(choice.size, CUSTOM_SIZE_LABEL) && measurementsOffChart(measurements, sizeChart),
@@ -190,7 +198,8 @@ export function designLineFields(design, choice = {}, settings = null, { kidsPct
     is_design: true,
     design_id: p.id,
     design_name: p.name,
-    product_name: buildDesignName(p.name, choice),
+    product_name: buildDesignName(p.name, accessory ? { ...choice, top: pieceInName(p.name, choice.top) } : choice),
+    ...(accessory ? { accessory_type: p.accessory_type } : {}),
     price: Math.round(price),
     discount_exempt: Math.round(priced.discountExempt || 0),
     price_parts: parts,

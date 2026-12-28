@@ -8,7 +8,7 @@ import { renameCategory, saveCategoryNames } from "../../utils/catalogue/product
 const key = (v) => String(v).trim().toLowerCase();
 
 /** Gender and Category on the product forms: both optional, more than one allowed (r60_01). */
-export function TagFields({ id, listed, genders, categories, onChange }) {
+export function TagFields({ id, listed, genders, categories, onChange, genderHelp }) {
   const create = (typed) => {
     const [name] = cleanTags([typed]);
     if (!name) return;
@@ -20,7 +20,7 @@ export function TagFields({ id, listed, genders, categories, onChange }) {
     <FieldRow>
       <MultiSelect id={`${id}-gender`} label="Gender (optional)" placeholder="Not set" options={genderOptions}
         values={genders} onChange={(v) => onChange({ genders: v })}
-        help={genders.length ? `The order form lists it under ${genders.join(", ")} only.` : "Not set: the order form lists it under Women and Kids, as before."} />
+        help={genderHelp || (genders.length ? `The order form lists it under ${genders.join(", ")} only.` : "Not set: the order form lists it under Women and Kids, as before.")} />
       <MultiSelect id={`${id}-category`} label="Category (optional)" placeholder="Not set" options={listed.map((c) => ({ value: c, label: c }))}
         values={categories} onChange={(v) => onChange({ categories: v })} createLabel="Create category" onCreate={create}
         help={listed.length ? "A product can have more than one." : "The list is empty. Type a name to create the first category."} />

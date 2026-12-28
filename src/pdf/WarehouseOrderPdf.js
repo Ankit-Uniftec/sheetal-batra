@@ -1,4 +1,5 @@
 import { groupKind } from "../utils/measurementChart";
+import { goesWithText } from "../utils/catalogue/accessories";
 import React from "react";
 import { getItemCategory } from "../utils/itemCategory";
 import { getWarehouseDateObj } from "../utils/warehouseDate";
@@ -651,6 +652,7 @@ const ProductItem = ({ item }) => {
       )}
       <View style={warehouseStyles.productDetails}>
         <Text style={warehouseStyles.productName}>{safeString(item?.product_name)}</Text>
+        {!!goesWithText(item) && <Text style={warehouseStyles.fieldLabel}>{goesWithText(item)}</Text>}
 
         {/* Row 1 — the garment pieces, each in a wider cell so the piece name,
             its swatch and its colour name stay on ONE line. Three across. */}

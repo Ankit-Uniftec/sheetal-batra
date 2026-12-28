@@ -531,3 +531,25 @@
 }
 .of-chip .of-chip-reach { min-height: 36px; width: auto; padding: 0 8px; border-radius: 9px; font-size: 13px !important; text-decoration: underline; }
 .of-link { min-height: 36px; padding: 0 4px; border: 0; background: transparent; font: inherit; font-weight: 500; text-decoration: underline; cursor: pointer; color: var(--saf-gold-deep) !important; }
+
+/* "+ Add accessory" (r62_01): the window, and an accessory under its product. */
+.of-acc-back { position: fixed; inset: 0; z-index: 2000; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(0, 0, 0, .45); }
+.of-acc { display: flex; flex-direction: column; width: min(560px, 100%); min-height: min(460px, 100%); max-height: 100%; border-radius: 16px; background: #fffdf8; outline: none; }
+.of-acc-head { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 16px 20px; border-bottom: 1px solid var(--saf-line); }
+.of-acc-head h2 { font-family: "Marcellus", Georgia, serif !important; font-weight: 400; font-size: 19px; line-height: 1.25; color: var(--saf-gold-deep) !important; }
+.of-acc-head small { font-size: 13.5px; color: var(--saf-ink-2) !important; }
+.of-acc-body { flex: 1; overflow-y: auto; display: grid; align-content: start; gap: 16px; padding: 18px 20px; }
+.of .of-acc-body .of-note { margin: 0 !important; padding: 10px 14px !important; }
+.of-acc-places { display: grid; gap: 6px; margin-top: 10px; }
+.of-acc-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; padding: 14px 20px; border-top: 1px solid var(--saf-line); }
+.of-acc-foot .of-missing { order: -1; flex-basis: 100%; margin: 0; }
+.of-acc-foot .of-btn { margin-left: auto; }
+.of-acc-price { display: flex; align-items: center; gap: 10px; font-size: 18px; }
+.of-acc-price img { width: 40px; height: 48px; object-fit: cover; border-radius: 8px; }
+.of-cart li.is-with { margin-left: 18px; }
+.of-cart li.is-with img, .of-cart li.is-with .of-nophoto { width: 40px; height: 54px; }
+.of-cart li > div > .of-link { justify-self: start; padding: 0; font-size: 14px !important; }
+.of-cart .of-twice { color: #9a5a00 !important; }
+.of-only-acc { margin-top: 8px !important; font-size: 14px; color: var(--saf-ink-2) !important; }
+.of-product-info .of-link { display: block; margin-top: 6px; padding: 0; }
+@media (max-width: 560px) { .of .of-grid.of-stack { grid-template-columns: minmax(0, 1fr); } }

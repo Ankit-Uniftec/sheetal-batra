@@ -26,6 +26,8 @@ import { comboParts } from "./designStockRows";
 import { setProductPaused, setCombinationPaused, setProductArchived } from "../../utils/catalogue/salePause";
 import { setDesignOnSale } from "../../utils/catalogue/designData";
 import DesignEditor from "./DesignEditor";
+import AccessoryEditor from "./AccessoryEditor";
+import { isAccessory } from "../../utils/catalogue/accessories";
 import DesignDetail from "./DesignDetail";
 import ProductImport from "./ProductImport";
 import BulkStockOrderImport from "./BulkStockOrderImport";
@@ -260,6 +262,7 @@ export default function StockRoom() {
     setDialog(variationId ? { kind: "design", productId: pid } : { kind: "product", productId: id });
   }, []);
   const openDesign = useCallback((id) => { setProductId(null); setDialog({ kind: "design", productId: id }); }, []);
+  const openNewAccessory = useCallback(() => { setProductId(null); setDialog({ kind: "design", productId: null, accessory: true }); }, []);
   // A design's overview (like an old product's detail), with its actions and combinations.
   const openDesignView = useCallback((id) => { setProductId(null); setDialog({ kind: "designView", designId: id }); }, []);
   const openImport = useCallback((mode = "products") => setDialog({ kind: "import", mode }), []);
@@ -462,7 +465,7 @@ export default function StockRoom() {
         {screen === "movements" && <MovementsScreen {...screenProps} />}
         {screen === "transfers" && <TransfersScreen key={screenOpts.nonce} {...screenProps} initialStatus={screenOpts.status} />}
         {screen === "halfmade" && <div className="sr-body"><HalfMadeTab /></div>}
-        {screen === "products" && <ProductsScreen key={screenOpts.nonce} {...screenProps} initialShow={screenOpts.show} openDesign={openDesign} openDesignView={openDesignView} onBulkDone={finishDialog} />}
+        {screen === "products" && <ProductsScreen key={screenOpts.nonce} {...screenProps} initialShow={screenOpts.show} openDesign={openDesign} openNewAccessory={openNewAccessory} openDesignView={openDesignView} onBulkDone={finishDialog} />}
         {screen === "integrity" && <IntegrityScreen {...screenProps} onShopifyRetried={finishDialog} />}
       </main>
 
@@ -501,7 +504,11 @@ export default function StockRoom() {
       {dialog?.kind === "product" && (
         <ProductEditor productId={dialog.productId} view={view} user={user} onClose={() => setDialog(null)} onDone={finishDialog} />
       )}
-      {dialog?.kind === "design" && (
+      {/* Accessories have their own short form; "full" opens the product form for the rest (r62_01). */}
+      {dialog?.kind === "design" && !dialog.full && (dialog.accessory || isAccessory(view.rowsGrouped.find((r) => r.id === dialog.productId)?.product)) ? (
+        <AccessoryEditor productId={dialog.productId} user={user} canSave={canEditProducts} ledger={view.ledger} onClose={() => setDialog(null)}
+          onDone={finishDialog} onFullForm={() => setDialog({ ...dialog, full: true })} />
+      ) : dialog?.kind === "design" && (
         <DesignEditor productId={dialog.productId} user={user} canSave={canEditProducts} ledger={view.ledger} onClose={() => setDialog(null)}
           onDone={finishDialog} />
       )}

@@ -1002,3 +1002,12 @@
 .sr .sr-cat-list li > .sr-cat-form { margin: 0; }
 .sr .sr-tagline { display: block; color: var(--sr-gold-deep); font-style: normal; font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
 @media (max-width: 480px) { .sr .sr-foot-steps .sr-foot-pos { display: none; } }
+
+/* Short accessory form (r62_01): many colours scroll inside their table. */
+.sr .sr-ac-colours { max-height: 380px; overflow: auto; margin-bottom: 8px; }
+.sr .sr-ac-colours + .sr-help { margin-bottom: 16px; }
+.sr .sr-ac-colours thead th { position: sticky; top: 0; z-index: 1; }
+.sr .sr-ac-colour { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+.sr .sr-ac-colours td .sr-input { min-width: 150px; }
+.sr .sr-ac-colours td .sr-input.is-num { min-width: 76px; }
+.sr .sr-ac-more { margin-top: 16px; }

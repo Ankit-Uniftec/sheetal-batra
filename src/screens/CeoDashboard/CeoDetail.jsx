@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { goesWithText } from "../../utils/catalogue/accessories";
 import { LinePlace } from "../../components/StockPlace/StockPlace";
 import formatDate from "../../utils/formatDate";
 import { getOrderStatusLabel, getStageLabel, normalizeOrderStatus } from "../../utils/barcodeService";
@@ -100,7 +101,7 @@ function OrderDetail({ order, ctx, open, close }) {
               <span>
                 <b>{it.product_name || "–"}</b>
                 <small>
-                  {[it.size && `Size ${it.size}`, it.top_color?.name || it.color?.name, Number(it.quantity) > 1 && `Qty ${it.quantity}`].filter(Boolean).join(" · ")}
+                  {[it.size && `Size ${it.size}`, it.top_color?.name || it.color?.name, Number(it.quantity) > 1 && `Qty ${it.quantity}`, goesWithText(it)].filter(Boolean).join(" · ")}
                 </small>
                 <LinePlace item={it} />
               </span>

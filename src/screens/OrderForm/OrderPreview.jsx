@@ -1,4 +1,5 @@
 import React, { useEffect } from "react";
+import { goesWithText } from "../../utils/catalogue/accessories";
 import { LinePlace } from "../../components/StockPlace/StockPlace";
 import Logo from "../../images/logo.png";
 import formatIndianNumber from "../../utils/formatIndianNumber";
@@ -51,6 +52,7 @@ export function PreviewItems({ items = [], hexFor, showPrices = true, showEach =
               <dl className="of-facts">
                 <div><dt>Size</dt><dd>{it.size || "Not chosen yet"}</dd></div>
                 <div><dt>Quantity</dt><dd>{it.quantity || 1}</dd></div>
+                {goesWithText(it) && <div><dt>Goes with</dt><dd>{it.goes_with.name}</dd></div>}
                 {it.stock_place && <div><dt>From stock</dt><dd><LinePlace item={it} /></dd></div>}
                 {showEach && showPrices && <div><dt>Price each</dt><dd>{inr(it.price)}</dd></div>}
                 {it.fabric && <div><dt>Fabric</dt><dd>{it.fabric}</dd></div>}

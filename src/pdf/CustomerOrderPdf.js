@@ -1,4 +1,5 @@
 import React from "react";
+import { goesWithText } from "../utils/catalogue/accessories";
 import { getItemCategory } from "../utils/itemCategory";
 import {
   Document,
@@ -260,6 +261,7 @@ const ProductItem = ({ item, order, showPricing = true }) => {
         <View style={styles.rowSpaceBetween}>
           <View>
             <Text style={styles.productName}>{safeString(item?.product_name)}</Text>
+            {!!goesWithText(item) && <Text style={styles.label}>{goesWithText(item)}</Text>}
             {showPricing && codesVary && codeOff > 0 && (
               <Text style={[styles.label, pdfStyles.inrText]}>Code {(item.codes || []).join(" + ")}: - {formatINR(codeOff)}</Text>
             )}
