@@ -14,6 +14,7 @@ import DashboardHeader from "../../components/DashboardHeader";
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell,
 } from "recharts";
+import { storeNameOf } from "../../utils/stores";
 
 const COLOR_NAME_MAP = {
   black: "#1a1a1a", white: "#f5f5f5", red: "#c62828", blue: "#1565c0",
@@ -109,7 +110,7 @@ export default function CeoAssistantDashboard() {
   // ==================== HELPERS ====================
   const getOrderStore = (o) => {
     if (o.is_b2b) return "B2B";
-    const s = (o.salesperson_store || "").trim();
+    const s = storeNameOf(o.salesperson_store);
     return s || "Other";
   };
 

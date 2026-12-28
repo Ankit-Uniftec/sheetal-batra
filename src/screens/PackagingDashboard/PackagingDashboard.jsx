@@ -31,6 +31,7 @@ import { EXPORT_HEADERS, buildPackagingExportRows } from "../../utils/packagingE
 import "./PackagingDashboard.css";
 import DashboardHeader from "../../components/DashboardHeader";
 import DispatchReport from "../../components/DispatchReport";
+import { storeNameOf } from "../../utils/stores";
 
 // ============================================================
 // PackagingDashboard — the packaging & dispatch desk (Aryadeep).
@@ -735,8 +736,8 @@ export default function PackagingDashboard() {
                             <p className={`pkg-detail-value ${shipTo.missing ? "pkg-missing" : ""}`}>
                               {shipTo.missing ? "No address on the order" : shipTo.address}
                             </p>
-                            {o.mode_of_delivery && o.mode_of_delivery !== shipTo.store && (
-                              <p className="pkg-detail-value pkg-muted">{o.mode_of_delivery}</p>
+                            {o.mode_of_delivery && storeNameOf(o.mode_of_delivery) !== shipTo.store && (
+                              <p className="pkg-detail-value pkg-muted">{storeNameOf(o.mode_of_delivery)}</p>
                             )}
                           </div>
                           {(() => {

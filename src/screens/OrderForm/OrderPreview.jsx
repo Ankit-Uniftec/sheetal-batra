@@ -5,6 +5,7 @@ import formatIndianNumber from "../../utils/formatIndianNumber";
 import formatDate from "../../utils/formatDate";
 import { extrasQty } from "../../utils/orderLine";
 import { lineTotal } from "./OrderFormUi";
+import { storeNameOf } from "../../utils/stores";
 
 // ============================================================
 // The order as the customer checks it: large photos, every choice in plain
@@ -60,7 +61,7 @@ export function PreviewItems({ items = [], hexFor, showPrices = true, showEach =
                   <Garment key={k} label={showPrices && Number(x.price) > 0 ? `Extra, ${inr(x.price)}${extrasQty(it) > 1 ? ` × ${extrasQty(it)}` : ""}` : "Extra"} what={x.name} colour={x.color} hexFor={hexFor} />
                 ))}
                 <div><dt>Ready by</dt><dd>{it.delivery_date ? formatDate(it.delivery_date) : "Not chosen yet"}</dd></div>
-                {it.mode_of_delivery && <div><dt>Deliver to</dt><dd>{it.mode_of_delivery}</dd></div>}
+                {it.mode_of_delivery && <div><dt>Deliver to</dt><dd>{storeNameOf(it.mode_of_delivery)}</dd></div>}
                 {work.length > 0 && <div className="is-wide"><dt>Customisation</dt><dd>{work.map((a) => `${a.name.trim()}${showPrices && Number(a.price) > 0 ? ` (${inr(a.price)}, included)` : ""}`).join(", ")}</dd></div>}
                 {it.worn_by && <div className="is-wide"><dt>Celebrity look</dt><dd>Worn by {it.worn_by}</dd></div>}
                 {it.customised && <div className="is-wide"><dt>Customised piece</dt><dd>{it.customised}</dd></div>}

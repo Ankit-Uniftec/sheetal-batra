@@ -3,6 +3,7 @@ import { supabase } from "../../lib/supabaseClient";
 import { isSaleOrder } from "../../utils/revenue";
 import { totalNetSbRevenue } from "../../utils/exhibitionService";
 import formatIndianNumber from "../../utils/formatIndianNumber";
+import { storeNameOf } from "../../utils/stores";
 
 // ============================================================
 // Sales Team tab — Retail Manager (Release 32, client point 1).
@@ -90,7 +91,7 @@ export default function RmSalesTeam({ orders, myEmail, showPopup }) {
       if (off) return;
       if (error) showPopup({ title: "Could not load the sales team", message: error.message, type: "error" });
       setPeople((data || []).filter((p) => p.email && !HIDDEN_STORE.test(p.store_name || "")).map((p) => ({
-        name: p.saleperson || p.email, email: p.email.toLowerCase(), store: (p.store_name || "No store").trim(), role: p.role,
+        name: p.saleperson || p.email, email: p.email.toLowerCase(), store: storeNameOf(p.store_name) || "No store", savedStore: (p.store_name || "No store").trim(), role: p.role,
       })).sort((a, b) => a.store.localeCompare(b.store) || a.name.localeCompare(b.name)));
     })();
     return () => { off = true; };
@@ -108,7 +109,7 @@ export default function RmSalesTeam({ orders, myEmail, showPopup }) {
       if (off) return;
       setSaTargets(Object.fromEntries((sa.data || []).map((r) => [String(r.salesperson_email).toLowerCase(), Number(r.target_amount)])));
       setStoreTableMissing(!!st.error);
-      setStoreTargets(Object.fromEntries((st.data || []).map((r) => [r.store_name, Number(r.target_amount)])));
+      setStoreTargets(Object.fromEntries((st.data || []).map((r) => [storeNameOf(r.store_name), { saved: r.store_name, amount: Number(r.target_amount) }])));
       setLoading(false);
     })();
     return () => { off = true; };
@@ -142,7 +143,7 @@ export default function RmSalesTeam({ orders, myEmail, showPopup }) {
     const mine = rows.filter((r) => r.store === s);
     const sold = mine.reduce((t, r) => t + r.sold, 0);
     const saSum = mine.reduce((t, r) => t + r.target, 0);
-    const target = storeTargets[s] || 0;
+    const target = storeTargets[s]?.amount || 0;
     return { store: s, people: mine.length, sold, saSum, target, achieved: target > 0 ? sold / target : null };
   }), [stores, rows, storeTargets]);
 
@@ -173,13 +174,15 @@ export default function RmSalesTeam({ orders, myEmail, showPopup }) {
   const saveStore = async (store, raw) => {
     if (raw !== "" && !(Number(raw) >= 0)) { showPopup({ title: "Not a number", message: "Type the target in rupees, e.g. 5000000.", type: "warning" }); return false; }
     setSaving(`store:${store}`);
+    // Saved under the name already in the table (staff rows may still say "Delhi Store").
+    const saved = storeTargets[store]?.saved || people.find((p) => p.store === store)?.savedStore || store;
     const q = raw === ""
-      ? supabase.from("store_monthly_targets").delete().eq("store_name", store).eq("year", sel.year).eq("month", sel.month)
-      : supabase.from("store_monthly_targets").upsert({ store_name: store, year: sel.year, month: sel.month, target_amount: Number(raw), set_by: myEmail, updated_at: new Date().toISOString() }, { onConflict: "store_name,year,month" });
+      ? supabase.from("store_monthly_targets").delete().eq("store_name", saved).eq("year", sel.year).eq("month", sel.month)
+      : supabase.from("store_monthly_targets").upsert({ store_name: saved, year: sel.year, month: sel.month, target_amount: Number(raw), set_by: myEmail, updated_at: new Date().toISOString() }, { onConflict: "store_name,year,month" });
     const { error } = await q;
     setSaving(null);
     if (error) { showPopup({ title: "Store target not saved", message: error.message, type: "error" }); return false; }
-    setStoreTargets((m) => { const n = { ...m }; if (raw === "") delete n[store]; else n[store] = Number(raw); return n; });
+    setStoreTargets((m) => { const n = { ...m }; if (raw === "") delete n[store]; else n[store] = { saved, amount: Number(raw) }; return n; });
   };
 
   const exportCsv = () => {

@@ -99,3 +99,30 @@ export const salespersonStoreIs = (order, label) => {
   const st = storeByLabel(label);
   return st ? storeByName(order?.salesperson_store)?.key === st.key : order?.salesperson_store === label;
 };
+
+/**
+ * The name to SHOW for a saved store or pickup value: "Delhi Store" (staff
+ * rows, and every order placed from them) reads "GK Delhi Store". Every filter,
+ * list, chart, export and PDF goes through this, so old and new orders share
+ * one name. Only the exact old names change: "WH Delhi" (the warehouse), B2B,
+ * Exhibition, "Home Delivery"… come back as they are. Never save the result.
+ */
+const SHOWN_NAMES = Object.fromEntries(STORES.flatMap((s) =>
+  [s.label, s.pickup, ...s.oldPickup].map((v) => [v.toLowerCase(), s.label])));
+export const storeNameOf = (value) => {
+  const v = String(value ?? "").trim();
+  return SHOWN_NAMES[v.toLowerCase()] || v;
+};
+
+/** The same, inside a longer text such as "Delhi Store, Website". */
+export const storeNamesIn = (text) => String(text ?? "").split(", ").map(storeNameOf).join(", ");
+
+/**
+ * Delivery choices for an edit form, as { value, label }. An order saved with
+ * the old pickup name keeps that value (nothing changes unless staff pick
+ * another), shown once under the new name.
+ */
+export const deliveryChoicesFor = (current) => {
+  const list = DELIVERY_CHOICES.map((v) => ({ value: current && storeNameOf(current) === v ? current : v, label: v }));
+  return current && !list.some((c) => c.value === current) ? [...list, { value: current, label: storeNameOf(current) }] : list;
+};

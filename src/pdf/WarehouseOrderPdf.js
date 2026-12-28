@@ -14,6 +14,7 @@ import {
   Image,
   StyleSheet,
 } from "@react-pdf/renderer";
+import { storeNameOf } from "../utils/stores";
 
 // Barcode workflow is live — barcodes render on warehouse PDFs.
 const SHOW_BARCODES = true;
@@ -547,7 +548,7 @@ const buildDeliveryAddress = (order) => {
   const tail = [cityState, line(order.delivery_pincode)].filter(Boolean).join(" ");
   const parts = [street, tail].filter(Boolean);
   if (parts.length === 0) {
-    return line(order.delivery_location) || line(order.delivery_city) || line(order.mode_of_delivery);
+    return line(order.delivery_location) || line(order.delivery_city) || line(storeNameOf(order.mode_of_delivery));
   }
   // Phone last: dispatch calls it on a failed delivery, and for COD it is the
   // number the collection is chased on.

@@ -51,6 +51,7 @@ import { ProfileBody } from "./PmMore";
 import { clearSnapshots, hasSnapshotFlag, readSnapshot, writeSnapshot } from "./pmCache";
 import { OverrideLog, OverrideTool } from "./PmOverrides";
 import StockPage from "./PmStock";
+import { storeNameOf } from "../../utils/stores";
 
 // ============================================================
 // Production Manager dashboard. Everything the old dashboard did, in the
@@ -790,7 +791,7 @@ function OrderDrawer({ order: o, ctx, onClose, onBack }) {
           ["Client", who],
           ["Order Date", formatDate(o.created_at)],
           ["Client Delivery Date", o.delivery_date ? formatDate(o.delivery_date) : null],
-          ["Delivery Mode", o.mode_of_delivery],
+          ["Delivery Mode", storeNameOf(o.mode_of_delivery)],
           ["Priority", level === "urgent" ? "Urgent" : level === "high" ? "High" : "Normal"],
           ["Salesperson", o.salesperson],
           ["PO Number", o.po_number],

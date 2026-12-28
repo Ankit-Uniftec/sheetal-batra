@@ -4,6 +4,7 @@ import { formatUnits, formatInr, sizeLabel, sortSizes, comboLabel, collectionLab
 import { valueOf } from "./designStockRows";
 import { SaleBadge } from "./StockScreen";
 import { allCelebs, wornByText } from "../../utils/catalogue/celebrities";
+import { listingName } from "../../utils/storeCategory";
 
 // ============================================================
 // A design's overview (11 Dec 2026), the counterpart of ProductDetail for an
@@ -78,7 +79,7 @@ export default function DesignDetail({ group, view, onClose, openAction, openPro
     <>
       <span>{p.sku_id || "No SKU"}</span>
       <Badge tone="plain">Design</Badge>
-      <Badge tone="plain">{(p.store_category || "").trim() || "All Stores"}</Badge>
+      <Badge tone="plain">{listingName(p.store_category)}</Badge>
       <StockBadge status={group.status} />
       <SaleBadge row={group} />
       <span className="sr-muted">{colourCount} colour{colourCount === 1 ? "" : "s"} · {combos.length} combination{combos.length === 1 ? "" : "s"}</span>

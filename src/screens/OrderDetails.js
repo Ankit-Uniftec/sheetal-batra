@@ -28,6 +28,7 @@ import { loadCatalogueSettings } from "../utils/catalogue/catalogueSettings";
 import { minAdvancePctForOrder } from "../utils/catalogue/designPrice";
 import { readExchangeContext } from "../utils/exchange";
 import useOrderStep from "../hooks/useOrderStep";
+import { storeNameOf } from "../utils/stores";
 
 const COUNTRIES = [
   "India", "United States", "United Kingdom", "Canada", "Australia", "United Arab Emirates", "Singapore",
@@ -1482,7 +1483,7 @@ export default function OrderDetails() {
             { label: "Name", value: profile.full_name },
             { label: "Phone", value: formatPhoneNumber(profile.phone) },
             { label: "Delivery address", value: homeDelivery ? [deliveryAddress, deliveryCity, deliveryState, deliveryPincode, deliveryCountry].filter((v) => String(v || "").trim()).join(", ") : "" },
-            { label: "Collect from", value: homeDelivery ? "" : STORE_ADDRESSES[order.mode_of_delivery] || order.mode_of_delivery },
+            { label: "Collect from", value: homeDelivery ? "" : STORE_ADDRESSES[order.mode_of_delivery] || storeNameOf(order.mode_of_delivery) },
             { label: "Gift for", value: order.is_gifting ? [giftRecipientName, giftRecipientContact].filter(Boolean).join(", ") : "" },
             { label: "GST invoice", value: billingSame ? "" : [billingCompany, billingGST && `GSTIN ${billingGST}`].filter(Boolean).join(", ") },
             { label: "Delivery notes", value: deliveryNotes },
@@ -1514,7 +1515,7 @@ export default function OrderDetails() {
         </div>
         <main className="of-main">
           {/* ---------- delivery ---------- */}
-          <Section title="Delivery" hint={homeDelivery ? [profile.full_name, formatPhoneNumber(profile.phone), profile.email].filter(Boolean).join(" · ") : STORE_ADDRESSES[order.mode_of_delivery] || order.mode_of_delivery}>
+          <Section title="Delivery" hint={homeDelivery ? [profile.full_name, formatPhoneNumber(profile.phone), profile.email].filter(Boolean).join(" · ") : STORE_ADDRESSES[order.mode_of_delivery] || storeNameOf(order.mode_of_delivery)}>
             <div className="of-grid is-pairs">
               {last && addressEmpty && (
                 <button type="button" className="of-btn is-strong is-wide of-last-address" onClick={useLastAddress}>

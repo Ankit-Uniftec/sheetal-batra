@@ -3,6 +3,7 @@ import { isExchangeOrder } from "../../utils/exchange";
 import {
   balanceOf, daysToDelivery, isCancelled, isClosed, isRevenue, orderAmount, productsOf, statusLabel,
 } from "../SaDashboard/saModel";
+import { storeNameOf } from "../../utils/stores";
 
 // ============================================================
 // The client profile's figures and filters, worked out from the client's
@@ -44,8 +45,8 @@ export const orderChoices = (orders) => ({
   type: uniq(orders.map(orderType)),
   category: uniq(orders.flatMap((o) => pieces(o).map(getItemCategory))),
   size: uniq(orders.flatMap((o) => pieces(o).map((i) => i.size))),
-  mode: uniq(orders.map((o) => o.mode_of_delivery)),
-  store: uniq(orders.map((o) => o.salesperson_store)),
+  mode: uniq(orders.map((o) => storeNameOf(o.mode_of_delivery))),
+  store: uniq(orders.map((o) => storeNameOf(o.salesperson_store))),
   sa: uniq(orders.map((o) => o.salesperson)),
 });
 
@@ -58,8 +59,8 @@ export function filterOrders(orders, f, inPeriod = () => true) {
     if (f.pay && (isCancelled(o) || (f.pay === "due") !== (owes(o) > 0))) return false;
     if (f.category && !pieces(o).some((i) => getItemCategory(i) === f.category)) return false;
     if (f.size && !pieces(o).some((i) => i.size === f.size)) return false;
-    if (f.mode && o.mode_of_delivery !== f.mode) return false;
-    if (f.store && o.salesperson_store !== f.store) return false;
+    if (f.mode && storeNameOf(o.mode_of_delivery) !== f.mode) return false;
+    if (f.store && storeNameOf(o.salesperson_store) !== f.store) return false;
     if (f.sa && o.salesperson !== f.sa) return false;
     if (!inPeriod(o.created_at)) return false;
     return !t || [o.order_no, productsOf(o), statusLabel(o), o.delivery_address, o.salesperson, ...pieces(o).map((i) => i.sku_id)]
@@ -116,7 +117,7 @@ export function tastes(orders) {
     colours: top(items.map(([i, q]) => [colour(i.top_color) || colour(i.color), q])),
     categories: top(items.map(([i, q]) => [getItemCategory(i), q])),
     extras: top(items.flatMap(([i, q]) => (i.extras || []).map((x) => [x.name, q]))),
-    delivery: top(good.map((o) => [o.mode_of_delivery, 1]), 1),
+    delivery: top(good.map((o) => [storeNameOf(o.mode_of_delivery), 1]), 1),
   };
 }
 

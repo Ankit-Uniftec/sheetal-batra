@@ -36,6 +36,7 @@ import SaInventory from "./StockRoom/SaInventory";
 import { releaseAllHeld } from "../utils/stockPieces";
 import { fetchClientTiers } from "../utils/clientTier";
 import ClientCircleButton from "../components/CollectorsCircle/ClientCircleButton";
+import { storeNameOf } from "../utils/stores";
 
 // Time calculation helpers
 const getHoursSinceOrder = (createdAt) => {
@@ -1973,7 +1974,7 @@ export default function Dashboard() {
                 <div className="ad-profile-row"><span className="ad-label">Email</span><span className="ad-value">{salesperson.email}</span></div>
                 <div className="ad-profile-row"><span className="ad-label">Phone</span><span className="ad-value">+91 {(salesperson.personal_phone)}</span></div>
                 <div className="ad-profile-row"><span className="ad-label">Joining Date</span><span className="ad-value">{formatDate(salesperson.join_date)}</span></div>
-                <div className="ad-profile-row"><span className="ad-label">Store Name</span><span className="ad-value">{salesperson.store_name}</span></div>
+                <div className="ad-profile-row"><span className="ad-label">Store Name</span><span className="ad-value">{storeNameOf(salesperson.store_name)}</span></div>
                 <div className="ad-profile-row"><span className="ad-label">Designation</span><span className="ad-value">{salesperson.designation}</span></div>
               </div>
             </div>

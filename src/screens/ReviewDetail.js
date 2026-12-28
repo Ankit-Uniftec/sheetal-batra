@@ -34,6 +34,7 @@ import { holdCustomPiece, sellCustomPieces, writeCustomHolds } from "../utils/ca
 import { stockActionFor, moveDesignReadyStock } from "../utils/orderStock";
 import { takeFromPlaces } from "../utils/stockPlaces";
 import useOrderStep from "../hooks/useOrderStep";
+import { storeNameOf } from "../utils/stores";
 
 // Auto Signature Logo URL
 const AUTO_SIGNATURE_URL = "https://qlqvchcvuwjnfranqcmx.supabase.co/storage/v1/object/public/signature/logo.png";
@@ -819,7 +820,7 @@ export default function ReviewDetail() {
           client_name: normalizedOrder.delivery_name,
           is_urgent: normalizedOrder.is_urgent || false,
           source,
-          store: normalizedOrder.salesperson_store,
+          store: storeNameOf(normalizedOrder.salesperson_store),
           // Pass the flag rather than leaving the template to infer stock from
           // the order number — the flag is authoritative (a stock order can
           // carry a store prefix; see migration 42).
@@ -1175,7 +1176,7 @@ export default function ReviewDetail() {
 
           <Section title="Delivery">
             <dl className="of-facts">
-              <Fact label="Deliver to">{order.mode_of_delivery}</Fact>
+              <Fact label="Deliver to">{storeNameOf(order.mode_of_delivery)}</Fact>
               {homeDelivery && (
                 <>
                   <Fact label="Name">{order.delivery_name}</Fact>

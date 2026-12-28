@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { supabase } from "../../lib/supabaseClient";
 import { getItemCategory, sizeOptionsFor, CATEGORY_KIDS } from "../../utils/itemCategory";
-import { DELIVERY_CHOICES } from "../../utils/stores";
+import { deliveryChoicesFor } from "../../utils/stores";
 import { changeOrderName } from "../../utils/clientName";
 
 // ============================================================
@@ -195,8 +195,7 @@ export function PmEditOrderModal({ order, onClose, onSaved, showPopup }) {
         <Field label="Mode of Delivery">
           <select value={f.mode_of_delivery} onChange={set("mode_of_delivery")}>
             <option value="">Not set</option>
-            {DELIVERY_CHOICES.map((v) => <option key={v} value={v}>{v}</option>)}
-            {f.mode_of_delivery && !DELIVERY_CHOICES.includes(f.mode_of_delivery) && <option value={f.mode_of_delivery}>{f.mode_of_delivery}</option>}
+            {deliveryChoicesFor(f.mode_of_delivery).map((c) => <option key={c.label} value={c.value}>{c.label}</option>)}
           </select>
         </Field>
         <Field label="Priority">

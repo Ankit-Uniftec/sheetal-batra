@@ -1,4 +1,5 @@
 import { supabase } from "../lib/supabaseClient";
+import { storeNameOf, storeNamesIn } from "./stores";
 
 // ============================================================
 // Collectors Circle points (Release 39, part 30). All numbers are worked out
@@ -81,7 +82,7 @@ export async function loadCircleList() {
   if (error) return { error: error.message, rows: [] };
   return {
     rows: (data || []).map((r) => ({
-      id: r.id, name: r.name || "—", phone: r.phone || "", store: r.store || "—", channels: r.channels || "",
+      id: r.id, name: r.name || "—", phone: r.phone || "", store: storeNameOf(r.store) || "—", channels: storeNamesIn(r.channels),
       first: r.first, last: r.last, spend: Number(r.spend) || 0, orders: r.orders || 0,
       tier: { tierCode: r.tier_code, tierName: r.tier_name, nextTierName: r.next_tier_name, toNext: num(r.to_next), spend: Number(r.spend) || 0 },
       earned: r.earned || 0, pending: r.pending || 0, available: r.available || 0, redeemed: r.redeemed || 0,
@@ -98,7 +99,7 @@ export async function loadCircleList() {
  */
 export function withOrderDates(d) {
   const local = (t) => (typeof t === "string" ? t.replace(/(\+00:00|Z)$/, "") : t);
-  const orders = (d?.orders || []).map((o) => ({ ...o, order_date: local(o.order_date) }));
+  const orders = (d?.orders || []).map((o) => ({ ...o, channel: storeNameOf(o.channel), order_date: local(o.order_date) }));
   const last = d?.wallet?.last_activity;
   const wallet = last && (d.orders || []).some((o) => o.order_date === last) ? { ...d.wallet, last_activity: local(last) } : d?.wallet;
   return d ? { ...d, orders, wallet } : d;
@@ -116,7 +117,7 @@ export async function loadPointsHistory(from, to) {
     const { data, error } = await supabase.rpc("loyalty_points_history", { p_from: from, p_to: to })
       .order("order_id").range(start, start + 999);
     if (error) return { error: error.message, rows: [] };
-    all.push(...(data || []));
+    all.push(...(data || []).map((r) => ({ ...r, channel: storeNameOf(r.channel) })));
     if (!data || data.length < 1000) return { rows: all };
   }
 }

@@ -9,6 +9,7 @@ import {
   isUrgent, median, pct, pieceState, plural, productsOf, todayStart,
 } from "./pmModel";
 import "./PmFlow2.css";
+import { storeNameOf } from "../../utils/stores";
 
 // ============================================================
 // Floor & Flow: where the pieces are, where they get held up, how fast they
@@ -329,7 +330,7 @@ export default function FloorPage({ ctx }) {
         "Order No": o.order_no || "",
         Client: clientOf(o, ctx.vendorMap),
         Salesperson: o.salesperson || "",
-        Store: o.salesperson_store || "",
+        Store: storeNameOf(o.salesperson_store),
         Channel: channelOf(o),
         Products: productsOf(o),
         Pieces: comps.filter((c) => !isRemovedPiece(c)).length,

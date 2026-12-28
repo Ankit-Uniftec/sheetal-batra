@@ -15,6 +15,7 @@ import NoDiscountBulk from "./NoDiscountBulk";
 import { CategoriesWindow } from "./TagFields";
 import { categoryOptions, genderFilterOptions, matchesTags, tagLabel, tagText } from "../../utils/catalogue/productTags";
 import { allCelebs, celebsFor } from "../../utils/catalogue/celebrities";
+import { listingName } from "../../utils/storeCategory";
 
 // The Shopify ID moved into the product's detail view: a 34-character GID in
 // every row pushed the useful columns off-screen on anything but a wide monitor.
@@ -314,7 +315,7 @@ export default function ProductsScreen({ view, openProduct, openDesign, openDesi
   const [exportError, setExportError] = useState("");
 
   const storeOptions = useMemo(() => Array.from(new Set(view.rows.map((r) => (r.product.store_category || "").trim() || "All Stores")))
-    .sort().map((s) => ({ value: s, label: s })), [view.rows]);
+    .sort().map((s) => ({ value: s, label: listingName(s) })), [view.rows]);
 
   const colorOptions = useMemo(() => Array.from(new Set(view.rows.flatMap(rowColours)))
     .sort().map((c) => ({ value: c, label: c })), [view.rows]);
@@ -446,7 +447,7 @@ export default function ProductsScreen({ view, openProduct, openDesign, openDesi
                   return (
                     <tr key={r.id} className={`is-link${state === "off" ? " is-off" : ""}`} onClick={open}>
                       <td className="is-primary"><ProductCell product={cellProduct} /></td>
-                      <td data-label="Type">{typeCell}{rowCelebs(r).length > 0 && <span className="sr-celeb-badge" title={`Worn by ${rowCelebs(r).join(", ")}`}>★ Celeb</span>}<div className="sr-muted" style={{ fontSize: 12 }}>{(p.store_category || "").trim() || "All Stores"}{tagText(p) && <span className="sr-tagline">{tagText(p)}</span>}</div></td>
+                      <td data-label="Type">{typeCell}{rowCelebs(r).length > 0 && <span className="sr-celeb-badge" title={`Worn by ${rowCelebs(r).join(", ")}`}>★ Celeb</span>}<div className="sr-muted" style={{ fontSize: 12 }}>{listingName(p.store_category)}{tagText(p) && <span className="sr-tagline">{tagText(p)}</span>}</div></td>
                       <td data-label="Order forms" onClick={(e) => e.stopPropagation()}>
                         {draft
                           ? (r.isDesignGroup && canEditProducts && <button type="button" className="sr-rowbtn" style={{ margin: 0 }} onClick={() => setSale({ ...target, draft: true }, true)}>Put on sale</button>)

@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from "react";
 import { supabase } from "../../lib/supabaseClient";
 import formatDate from "../../utils/formatDate";
+import { storeNameOf } from "../../utils/stores";
 
 /**
  * CommsReports — 3 CSV exports keyed off a month picker.
@@ -155,7 +156,7 @@ export function useCommsReports(orders, showPopup) {
           o.discount_percent || 0,
           o.discount_amount || 0,
           o.advance_payment || 0,
-          o.mode_of_delivery || "",
+          storeNameOf(o.mode_of_delivery),
           o.delivery_address || "",
           o.delivery_phone || "",
           o.status || "",

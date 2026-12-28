@@ -6,6 +6,7 @@ import { loadShopifyStockIssues, loadShopifySyncState, readShopifyCatalogue, ret
 import { reviewShopify } from "../../utils/catalogue/shopifyReview";
 import { supabase } from "../../lib/supabaseClient";
 import { fetchAllRows } from "../../utils/fetchAllRows";
+import { listingName } from "../../utils/storeCategory";
 
 // Roles the edge function lets read the Shopify catalogue (shopify-inventory-v2 SET_ROLES).
 const CATALOGUE_ROLES = ["inventory", "admin", "assistant_cmo", "gm", "coo", "ceo", "store_manager"];
@@ -76,7 +77,7 @@ function Rows({ sectionKey, items, onRecount, rowsById }) {
       <tr key={`${dup.shopifyId}-${p.id}`} data-product={p.id}>
         <td className="is-primary"><DesignCell product={p} /></td>
         <td data-label="Shared Shopify ID" className="sr-mono wrap">{dup.shopifyId}</td>
-        <td data-label="Store">{p.store_category || "All Stores"}</td>
+        <td data-label="Store">{listingName(p.store_category)}</td>
         <td data-label="On hand" className="n">{rowsById?.[p.id]?.stock.tracked ? formatUnits(rowsById[p.id].stock.total) : "—"}</td>
       </tr>
     )));

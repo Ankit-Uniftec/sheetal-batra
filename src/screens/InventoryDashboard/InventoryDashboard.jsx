@@ -17,6 +17,7 @@ import useTabParam from "../../hooks/useTabParam";
 import { poolsForUser } from "../../utils/stockVisibility";
 import DashboardHeader from "../../components/DashboardHeader";
 import HalfMadeTab from "./HalfMadeTab";
+import { listingName } from "../../utils/storeCategory";
 
 const ITEMS_PER_PAGE = 15;
 
@@ -966,7 +967,7 @@ export default function InventoryDashboard() {
                         </td>
                         <td>
                           <span className="inv-location-tag">
-                            {product.store_category || "All Stores"}
+                            {listingName(product.store_category)}
                           </span>
                         </td>
                         <td>{product.default_top || "—"}</td>

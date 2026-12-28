@@ -9,6 +9,7 @@ import { Colour, inr, orderAmount, Photo, StatusPill, Tag } from "../OrderView/O
 import { balanceOf, dueNote, isCancelled, paidOf, productsOf, statusLabel } from "../SaDashboard/saModel";
 import { cardStatus, DELIVERY_FILTERS, filterOrders, orderChoices, ORDER_SORTS, orderType, PAY_FILTERS, pieces } from "./clientModel";
 import { Choice, FilterPanel, Toolbar, useUrlFilters } from "./ClientParts";
+import { storeNameOf } from "../../utils/stores";
 
 const PAGE = 10;
 export const ORDER_KEYS = { q: "q", status: "status", type: "type", delivery: "delivery", pay: "pay", category: "cat", size: "size", mode: "mode", store: "store", sa: "sa", sort: "sort" };
@@ -61,7 +62,7 @@ export function OrderCard({ order: o, set, onOpen, focus }) {
         {!gone && !o.is_alteration && <div className={balance > 0 ? "is-due" : ""}><dt>{balance > 0 ? "Balance" : "Payment"}</dt><dd>{balance > 0 ? inr(balance) : "Paid"}</dd></div>}
       </dl>
       <footer>
-        <p>{[o.salesperson && `Sold by ${o.salesperson}`, o.mode_of_delivery].filter(Boolean).join(", ")}</p>
+        <p>{[o.salesperson && `Sold by ${o.salesperson}`, storeNameOf(o.mode_of_delivery)].filter(Boolean).join(", ")}</p>
         <OrderButtons set={set} primary={<button type="button" className="of-btn is-primary" onClick={onOpen}>Open order</button>} />
       </footer>
     </article>
@@ -97,7 +98,7 @@ export default function ClientOrders({ orders, buttons, openOrder, highlightId, 
     filename: `orders_${String(name || "client").replace(/\W+/g, "_")}`,
     headers: ["Order No", "Type", "Status", "Ordered", "Delivery Date", "Delivered", "Products", "Amount", "Paid", "Balance", "Delivery", "Store", "Sales Associate"],
     rows: list.map((o) => [o.order_no, orderType(o), statusLabel(o), formatDate(o.created_at), formatDate(o.delivery_date), formatDate(o.delivered_at), productsOf(o),
-      Math.round(orderAmount(o)), Math.round(paidOf(o)), isCancelled(o) ? 0 : balanceOf(o), o.mode_of_delivery || "", o.salesperson_store || "", o.salesperson || ""]),
+      Math.round(orderAmount(o)), Math.round(paidOf(o)), isCancelled(o) ? 0 : balanceOf(o), storeNameOf(o.mode_of_delivery), storeNameOf(o.salesperson_store), o.salesperson || ""]),
   });
   const pages = Math.ceil(list.length / PAGE);
 

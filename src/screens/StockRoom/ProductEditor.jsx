@@ -11,7 +11,7 @@ import { cleanGenders, cleanTags } from "../../utils/catalogue/productTags";
 import { loadCategoryList, saveCategoryNames } from "../../utils/catalogue/productTagsData";
 import { readShopifyStock } from "./stockRoomShopify";
 import { checkDuplicateName, SIZE_OPTIONS } from "../../components/AddProduct/csvHelpers";
-import { STORE_CATEGORIES, DEFAULT_STORE_CATEGORY } from "../../utils/storeCategory";
+import { STORE_CATEGORIES, DEFAULT_STORE_CATEGORY, listingName } from "../../utils/storeCategory";
 import { normalizeShopifyId, shopifyNumber } from "../../utils/shopifyInventory";
 import {
   formatUnits, formatInr, isInvalidCount, UNLIMITED_SENTINEL, TYPE_LXRTS, TYPE_CUSTOM, TYPE_MTO, TYPE_LABELS, productType, collectionLabel,
@@ -632,7 +632,7 @@ export default function ProductEditor({ productId, view, user, onClose, onDone }
       </FieldRow>
       <FieldRow>
         <PField label="Listed For" htmlFor="pf-store" help="Which stores' associates see this design. Factory One hides it from every store.">
-          <Combo id="pf-store" options={STORE_CATEGORIES.map((c) => ({ value: c, label: c }))} value={storeCategory} onChange={setStoreCategory} />
+          <Combo id="pf-store" options={STORE_CATEGORIES.map((c) => ({ value: c, label: listingName(c) }))} value={storeCategory} onChange={setStoreCategory} />
         </PField>
         <PField label="Image URL (from Shopify)" htmlFor="pf-image">
           <input id="pf-image" className="sr-input" value={imageUrl} onChange={(e) => setImageUrl(e.target.value)} placeholder="https://cdn.shopify.com/…" />

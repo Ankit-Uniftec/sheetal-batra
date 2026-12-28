@@ -13,6 +13,7 @@ import {
   STOCK_WINDOW_HOURS, sizeLabel, SIZE_SCALE, salesKeyOf, defaultReceiveLocationId,
 } from "./stockRoomModel";
 import { getOrderChannelKey, CHANNEL_KEY_LABELS } from "../../utils/barcodeService";
+import { storeNameOf } from "../../utils/stores";
 
 const STATUS_TONE = {
   order_received: "gold",
@@ -107,7 +108,7 @@ function StockOrderCard({ order, now, view, openAction, canWrite }) {
         <div className="sr-so-det">
           <div className="sr-so-line"><span className="sr-so-label">Product name</span><span className="sr-so-value" title={item.product_name}>{item.product_name || "—"}</span></div>
           <div className="sr-so-line"><span className="sr-so-label">Category</span><span className="sr-so-value">{getItemCategory(item)}</span></div>
-          <div className="sr-so-line"><span className="sr-so-label">Location</span><span className="sr-so-value">{order.mode_of_delivery || "—"}</span></div>
+          <div className="sr-so-line"><span className="sr-so-label">Location</span><span className="sr-so-value">{storeNameOf(order.mode_of_delivery) || "—"}</span></div>
           <div className="sr-so-grid-det">
             <div className="sr-so-ditem"><span className="sr-so-label">Items</span><span className="sr-so-value">{order.items?.length || 0}</span></div>
             <div className="sr-so-ditem"><span className="sr-so-label">Qty</span><span className="sr-so-value">{order.total_quantity || 1}</span></div>
@@ -186,7 +187,7 @@ export default function StockOrdersScreen({ orders, ready = true, view, openActi
   const saOptions = useMemo(() => Array.from(new Set(orders.map((o) => o.salesperson).filter(Boolean)))
     .sort().map((name) => ({ value: name, label: name })), [orders]);
 
-  const locationOptions = useMemo(() => Array.from(new Set(orders.map((o) => (o.mode_of_delivery || "").trim()).filter(Boolean)))
+  const locationOptions = useMemo(() => Array.from(new Set(orders.map((o) => storeNameOf(o.mode_of_delivery)).filter(Boolean)))
     .sort().map((v) => ({ value: v, label: v })), [orders]);
   const designOptions = useMemo(() => Array.from(new Set(orders.flatMap((o) => itemsOf(o).map((i) => i.product_name)).filter(Boolean)))
     .sort().map((v) => ({ value: v, label: v })), [orders]);
@@ -232,7 +233,7 @@ export default function StockOrdersScreen({ orders, ready = true, view, openActi
 
   const q = search.trim().toLowerCase();
   const filtered = useMemo(() => orders.filter((o) => {
-    if (location && (o.mode_of_delivery || "").trim() !== location) return false;
+    if (location && storeNameOf(o.mode_of_delivery) !== location) return false;
     if (category && !itemsOf(o).some((i) => (category === "kids") === isKidsItem(i))) return false;
     if (design && !itemsOf(o).some((i) => i.product_name === design || itemGroupName(i) === design)) return false;
     if (size && !itemsOf(o).some((i) => i.size && sizeLabel(i.size) === size)) return false;

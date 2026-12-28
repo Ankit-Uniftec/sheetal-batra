@@ -3,6 +3,7 @@ import { Topline, Badge } from "./StockRoomUi";
 import { formatIndianNumber } from "../../utils/formatIndianNumber";
 import { catalogueTablesReady, listDesigns } from "../../utils/catalogue/designData";
 import { loadCatalogueSettings, saveCatalogueSettings } from "../../utils/catalogue/catalogueSettings";
+import { listingName } from "../../utils/storeCategory";
 
 // ============================================================
 // Stock Room — new-style designs (catalogue upgrade, step 3).
@@ -120,7 +121,7 @@ export default function DesignsScreen({ user, canEditProducts, openDesign, reloa
                     onKeyDown={(e) => { if (e.key === "Enter") openDesign(d.id); }}>
                     <td><strong>{d.name}</strong></td>
                     <td>{d.sku_id}</td>
-                    <td>{d.store_category || "All Stores"}</td>
+                    <td>{listingName(d.store_category)}</td>
                     <td>{d.colourCount}</td>
                     <td style={{ textAlign: "right" }}>₹{formatIndianNumber(Math.round(Number(d.base_price) || 0))}</td>
                     <td>{d.is_archived ? <Badge tone="plain">Archived</Badge> : d.is_draft ? <Badge tone="gold">Draft</Badge> : <Badge tone="ok">On sale</Badge>}</td>

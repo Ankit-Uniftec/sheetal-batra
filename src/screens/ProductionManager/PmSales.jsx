@@ -5,6 +5,7 @@ import { Card, Tile } from "./PmCommon";
 import { Legend, StackBars, windowStart } from "./PmQuality";
 import { channelOf, isLate, isRunning, pct, pieceState, plural, statusOf, todayStart } from "./pmModel";
 import "./PmToday2.css";
+import { storeNameOf } from "../../utils/stores";
 
 // ============================================================
 // Orders, returns and top sellers for the Today page. Counts and pieces only:
@@ -115,7 +116,7 @@ const bySize = (a, b) => {
 };
 const nameOf = (v) => (v && typeof v === "object" ? v.name : v);
 /** B2B for B2B orders, otherwise the salesperson's store. */
-export const storeOf = (o) => (o.is_b2b ? "B2B" : String(o.salesperson_store || "").trim() || "Other");
+export const storeOf = (o) => (o.is_b2b ? "B2B" : storeNameOf(o.salesperson_store) || "Other");
 const colourOf = (it) => nameOf(it.top_color) || nameOf(it.color) || nameOf(it.bottom_color);
 const qtyOf = (it) => Number(it.quantity) || 1;
 

@@ -8,6 +8,7 @@
 // so each dashboard passes its own base array (Admin: nonCommsOrders; CEO/GM:
 // orders) and the numbers stay byte-identical to before.
 import { cleanMerchandiserName } from "./merchandiserName";
+import { storeNameOf } from "./stores";
 
 
 // LXRTS (Shopify-synced) orders are excluded from the accounts view.
@@ -55,7 +56,7 @@ export function buildAccountsLineItems(orders) {
                 taxable_value: Math.round(taxableValue * 100) / 100, gst: Math.round(gst * 100) / 100,
                 invoice_value: Math.round(invoiceValue * 100) / 100, quantity,
                 status: order.status || "order_received", delivery_date: item.delivery_date || order.delivery_date,
-                store: order.salesperson_store || "-", payment_mode: order.payment_mode || "-",
+                store: storeNameOf(order.salesperson_store) || "-", payment_mode: order.payment_mode || "-",
             });
         });
     });

@@ -33,7 +33,7 @@ import { openPrivateWarehousePdf } from "../../utils/pdfLazy";
 import { RM_ORDER_COLUMNS } from "./rmOrderColumns";
 import RmSalesTeam from "./RmSalesTeam";
 import RmOrderIssues from "./RmOrderIssues";
-import { STORES, STORE_LABELS } from "../../utils/stores";
+import { STORES, STORE_LABELS, storeNameOf } from "../../utils/stores";
 
 // Channels this dashboard never shows, dropped once at load (Release 13:
 // Shopify; Release 17: B2B and B2B internal stock; Release 32: Private).
@@ -1583,7 +1583,7 @@ export default function RetailManagerDashboard() {
                                                                 {(order.status === "pending" || order.status === "order_received" || !order.status) ? "Order Received" : (order.status.charAt(0).toUpperCase() + order.status.slice(1).replace("_", " "))}
                                                             </span>
                                                         </td>
-                                                        <td>{order.salesperson_store || "-"}</td>
+                                                        <td>{storeNameOf(order.salesperson_store) || "-"}</td>
                                                         <td>{getOrderSalesperson(order) || "-"}</td>
                                                         <td>{formatDate(order.created_at)}</td>
                                                         <td>

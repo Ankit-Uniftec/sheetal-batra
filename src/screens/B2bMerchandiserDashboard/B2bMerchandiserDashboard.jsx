@@ -42,6 +42,7 @@ import { poolsForUser } from "../../utils/stockVisibility";
 import downloadCsv from "../../utils/downloadCsv";
 import DashboardHeader from "../../components/DashboardHeader";
 import { uniqueMerchandiserNames, isSameMerchandiser } from "../../utils/merchandiserName";
+import { storeNameOf } from "../../utils/stores";
 
 // Garment value with its colour swatch — "Short Kurta ● Mint Green" — matching
 // how the Production Head / PM order cards render top and bottom.
@@ -1438,7 +1439,7 @@ export default function B2bMerchandiserDashboard() {
                                             <div><span className="merch-ocard-dlabel">Status:</span> <span className="merch-ocard-dval">{getOrderStatusLabel(o.status)}</span></div>
                                             <div><span className="merch-ocard-dlabel">Placed:</span> <span className="merch-ocard-dval">{formatDate(o.created_at)}</span></div>
                                             <div><span className="merch-ocard-dlabel">Amount:</span> <span className="merch-ocard-dval">{`₹${formatIndianNumber(orderAmount(o))}`}</span></div>
-                                            <div><span className="merch-ocard-dlabel">Store:</span> <span className="merch-ocard-dval">{o.salesperson_store || "—"}</span></div>
+                                            <div><span className="merch-ocard-dlabel">Store:</span> <span className="merch-ocard-dval">{storeNameOf(o.salesperson_store) || "—"}</span></div>
                                             <div><span className="merch-ocard-dlabel">Customer:</span> <span className="merch-ocard-dval">{o.delivery_name || "—"}</span></div>
                                             <div><span className="merch-ocard-dlabel">Salesperson:</span> <span className="merch-ocard-dval">{o.salesperson || "—"}</span></div>
                                             <div><span className="merch-ocard-dlabel">Delivery Date:</span> <span className="merch-ocard-dval">{o.delivery_date ? formatDate(o.delivery_date) : "—"}</span></div>
@@ -1670,7 +1671,7 @@ export default function B2bMerchandiserDashboard() {
                             <div className="merch-profile-row"><span className="merch-plabel">Name</span><span className="merch-pvalue">{profile?.saleperson || "User"}</span></div>
                             <div className="merch-profile-row"><span className="merch-plabel">Email</span><span className="merch-pvalue">{user?.email}</span></div>
                             <div className="merch-profile-row"><span className="merch-plabel">Role</span><span className="merch-pvalue">B2B Merchandiser</span></div>
-                            <div className="merch-profile-row"><span className="merch-plabel">Store</span><span className="merch-pvalue">{profile?.store_name || "N/A"}</span></div>
+                            <div className="merch-profile-row"><span className="merch-plabel">Store</span><span className="merch-pvalue">{storeNameOf(profile?.store_name) || "N/A"}</span></div>
                         </div>
                     </div>
                 )}

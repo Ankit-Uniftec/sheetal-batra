@@ -12,6 +12,7 @@ import { ClientName, inr, StatusPill } from "./SaCommon";
 import {
   balanceOf, colourHex, colourName, dueNote, editHoursLeft, fmtDate, isOwn, orderAmount, paidOf, plural,
 } from "./saModel";
+import { storeNameOf } from "../../utils/stores";
 
 // ============================================================
 // One order in the side panel: where it stands, the money, the products and
@@ -92,7 +93,7 @@ export default function OrderDrawer({ order: o, ctx, onClose, onBack }) {
             <div className="pm-od-details">
               {[
                 ["Client", o.delivery_name && <ClientName ctx={ctx} order={o} />], ["Phone", o.delivery_phone], ["Email", o.delivery_email],
-                ["Delivery", o.mode_of_delivery], ["Address", address], ["Salesperson", ctx.services ? o.salesperson : null],
+                ["Delivery", storeNameOf(o.mode_of_delivery)], ["Address", address], ["Salesperson", ctx.services ? o.salesperson : null],
               ].filter(([, v]) => v).map(([k, v]) => <div key={k} className={`pm-od-item${k === "Address" ? " is-wide" : ""}`}><span>{k}</span><b>{v}</b></div>)}
               {o.cancellation_reason && <div className="pm-od-item is-wide"><span>Cancellation reason</span><b>{o.cancellation_reason}</b></div>}
               {o.exchange_reason && <div className="pm-od-item is-wide"><span>Exchange / return reason</span><b>{o.exchange_reason}</b></div>}

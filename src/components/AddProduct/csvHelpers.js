@@ -4,7 +4,7 @@
 // functions only — no React, no Supabase calls. The component owns the
 // fetch + insert orchestration.
 
-import { STORE_CATEGORIES, DEFAULT_STORE_CATEGORY } from "../../utils/storeCategory";
+import { STORE_CATEGORIES, DEFAULT_STORE_CATEGORY, listingFrom } from "../../utils/storeCategory";
 
 // ─── Column schema (also used for template + export + import) ──────
 // Order matters — this is the column order in the generated CSV.
@@ -182,7 +182,7 @@ export const validateRow = (row, rowIndex, dupattaColorNames = []) => {
   const rawStore = (row.store_category || "").trim();
   let storeCategory = DEFAULT_STORE_CATEGORY;
   if (rawStore) {
-    const match = STORE_CATEGORIES.find((c) => c.toLowerCase() === rawStore.toLowerCase());
+    const match = listingFrom(rawStore);
     if (!match) {
       errors.push(`Row ${rowIndex}: store_category '${rawStore}' must be one of ${STORE_CATEGORIES.join(", ")}.`);
     } else {

@@ -19,6 +19,7 @@ import { StatePill, dateFor } from "./B2bBits";
 import { EDIT_HOURS, approvalOf, awaitsApproval, canEditB2b, editHoursLeft, hasPrice, isRejected, typeOf } from "./b2bModel";
 import { openB2bEdit } from "./b2bEdit";
 import { codeReach, skipFromLines } from "../../utils/codeScope";
+import { storeNameOf } from "../../utils/stores";
 
 // ============================================================
 // One B2B order, the same in the dashboard's side panel and on its own page:
@@ -204,7 +205,7 @@ export default function B2bOrderBody({ order: o, partner, contacts, role, showPo
             {people && (
               <>
                 <Item label="Gift for">{[o.gift_recipient_name, o.gift_recipient_contact].filter(Boolean).join(" · ")}</Item>
-                <Item label="Delivery method">{o.mode_of_delivery}</Item>
+                <Item label="Delivery method">{storeNameOf(o.mode_of_delivery)}</Item>
                 <Item label="Address" wide>{o.delivery_address}</Item>
                 {(contacts || []).map((c, i) => <Item key={c.id || i} wide label={c.is_primary ? "Main contact" : "Contact"}>{[c.contact_name, c.contact_phone, c.contact_email].filter(Boolean).join(" · ")}</Item>)}
               </>

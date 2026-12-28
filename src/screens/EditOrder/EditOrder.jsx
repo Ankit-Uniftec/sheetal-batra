@@ -8,6 +8,7 @@ import formatDate from "../../utils/formatDate";
 import { cancelOrder } from "../../utils/cancelOrder";
 import "./EditOrder.css";
 import { usePopup } from "../../components/Popup";
+import { storeNameOf } from "../../utils/stores";
 
 function ColorDotDisplay({ colorObject }) {
   if (!colorObject) return null;
@@ -513,7 +514,7 @@ export default function EditOrder() {
                   <option value="Store Pickup">Store Pickup</option>
                 </select>
               ) : (
-                <span>{order.mode_of_delivery}</span>
+                <span>{storeNameOf(order.mode_of_delivery)}</span>
               )}
             </div>
             <div className="eo-field">

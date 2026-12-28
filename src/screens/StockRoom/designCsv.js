@@ -14,7 +14,7 @@
 
 import { buildCombos, comboKey, optionsOf, validateDesign, OPTION_KINDS, NO_DUPATTA, NO_PART } from "../../utils/catalogue/designModel";
 import { hasDupatta } from "../../utils/catalogue/designPrice";
-import { STORE_CATEGORIES, DEFAULT_STORE_CATEGORY } from "../../utils/storeCategory";
+import { STORE_CATEGORIES, DEFAULT_STORE_CATEGORY, listingFrom } from "../../utils/storeCategory";
 import { GENDERS } from "../../utils/catalogue/productTags";
 import { SIZE_OPTIONS } from "../../components/AddProduct/csvHelpers";
 
@@ -171,7 +171,7 @@ export function readDesignFile(parsed, ctx) {
         : `Leave design_sku blank for a new design: it is numbered automatically.`);
     }
 
-    const store = blank(head.store_category) ? DEFAULT_STORE_CATEGORY : pick(STORE_CATEGORIES, head.store_category);
+    const store = blank(head.store_category) ? DEFAULT_STORE_CATEGORY : listingFrom(head.store_category);
     if (!store) errors.push(`store_category "${clean(head.store_category)}" is not one of ${STORE_CATEGORIES.join(", ")}.`);
 
     const sizes = [];

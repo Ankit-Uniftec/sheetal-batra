@@ -1,4 +1,5 @@
 import { supabase } from "../lib/supabaseClient";
+import { listingName } from "./storeCategory";
 
 /**
  * labelTemplate — the shared definition of what a printed barcode slip says.
@@ -76,7 +77,7 @@ export const LABEL_FIELDS = [
         : `Rs ${Number(p.base_price).toLocaleString("en-IN", { maximumFractionDigits: 0 })}`,
   },
   { field: "default_color", label: "Colour", caption: "Colour", get: (p) => p.default_color },
-  { field: "store_category", label: "Category", caption: "Category", get: (p) => p.store_category },
+  { field: "store_category", label: "Category", caption: "Category", get: (p) => (p.store_category ? listingName(p.store_category) : p.store_category) },
   {
     field: "available_size",
     label: "Sizes",

@@ -1,5 +1,5 @@
-import { storeByName, storeByPickup, storeByPrefix, salespersonStoreIs, DELIVERY_CHOICES } from "./stores";
-import { normalizeStore, isProductVisibleForStore } from "./storeCategory";
+import { storeByName, storeByPickup, storeByPrefix, salespersonStoreIs, DELIVERY_CHOICES, storeNameOf, storeNamesIn, deliveryChoicesFor } from "./stores";
+import { normalizeStore, isProductVisibleForStore, listingName, listingFrom } from "./storeCategory";
 import { classifyBarcode, BARCODE_KIND } from "./barcodeKind";
 
 test("store names, old and new spellings", () => {
@@ -37,4 +37,23 @@ test("product store category", () => {
   expect(isProductVisibleForStore({ store_category: "Delhi" }, "Ambawatta")).toBe(false);
   expect(isProductVisibleForStore({ store_category: "Ambawatta" }, "Ambawatta")).toBe(true);
   expect(isProductVisibleForStore({ store_category: "All Stores" }, "Ambawatta")).toBe(true);
+});
+
+describe("one name for old and new saved values", () => {
+  test("old store name reads as GK Delhi Store, others unchanged", () => {
+    ["Delhi Store", " delhi store ", "GK Delhi Store", "GK Delhi store"].forEach((v) => expect(storeNameOf(v)).toBe("GK Delhi Store"));
+    ["WH Delhi", "B2B", "Exhibition", "Home Delivery", "Ludhiana Store", "Delhi"].forEach((v) => expect(storeNameOf(v)).toBe(v));
+    [null, undefined, ""].forEach((v) => expect(storeNameOf(v)).toBe(""));
+    expect(storeNamesIn("Delhi Store, Website")).toBe("GK Delhi Store, Website");
+  });
+  test("an edit form shows the store once and keeps the saved value", () => {
+    const old = deliveryChoicesFor("Delhi Store").filter((c) => c.label === "GK Delhi Store");
+    expect(old).toEqual([{ value: "Delhi Store", label: "GK Delhi Store" }]);
+    expect(deliveryChoicesFor("").map((c) => c.value)).toEqual(DELIVERY_CHOICES);
+    expect(deliveryChoicesFor("WH Delhi").at(-1)).toEqual({ value: "WH Delhi", label: "WH Delhi" });
+  });
+  test("product store listing", () => {
+    expect(listingName("Delhi")).toBe("GK Delhi"); expect(listingName(null)).toBe("All Stores"); expect(listingName("Factory One")).toBe("Factory One");
+    ["Delhi", "gk delhi", "GK Delhi Store"].forEach((v) => expect(listingFrom(v)).toBe("Delhi")); expect(listingFrom("Mumbai")).toBe(null);
+  });
 });

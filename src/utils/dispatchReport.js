@@ -17,6 +17,7 @@ import { fetchAllRowsParallel, runLimited } from "./fetchAllRowsParallel";
 import { shipmentBalances, orderNetTotal } from "./shipmentBalance";
 import { getOrderChannelLabel } from "./barcodeService";
 import { shippingAddressOf } from "./shippingAddress";
+import { storeNameOf } from "./stores";
 
 const ORDER_COLUMNS = [
   "id", "order_no", "created_at", "delivery_date", "items", "status",
@@ -139,7 +140,7 @@ export function buildDispatchRows({ dispatched = [], orders = [], allShipments =
         address: shipToOf(order).address,
         pincode: shipToOf(order).pincode,
         store: shipToOf(order).store,
-        modeOfDelivery: order.mode_of_delivery || "",
+        modeOfDelivery: storeNameOf(order.mode_of_delivery),
         boxValue,
         toCollect,
         paymentMode: paymentModeOf(order),

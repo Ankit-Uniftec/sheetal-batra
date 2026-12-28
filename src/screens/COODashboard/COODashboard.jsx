@@ -35,7 +35,7 @@ import {
     BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer,
     PieChart, Pie, Cell, LineChart, Line, AreaChart, Area
 } from "recharts";
-import { STORE_LABELS, salespersonStoreIs } from "../../utils/stores";
+import { STORE_LABELS, salespersonStoreIs, storeNameOf } from "../../utils/stores";
 
 const ORDER_STATUS_OPTIONS = [
     // The order lifecycle, in order. Deliberately excludes the dead statuses
@@ -699,7 +699,7 @@ export default function COODashboard() {
     const handleExportCSV = () => {
         if (filteredOrders.length === 0) return;
         const headers = ["Order No", "Product", "Customer", "Phone", "Amount", "SA", "Store", "Status", "Order Date", "Delivery Date"];
-        const rows = filteredOrders.map(o => { const it = o.items?.[0] || {}; return [o.order_no || "", it.product_name || "", o.delivery_name || "", o.delivery_phone || "", o.net_total ?? o.grand_total_after_discount ?? o.grand_total ?? 0, o.salesperson || "", o.salesperson_store || "", o.status || "", o.created_at ? new Date(o.created_at).toLocaleDateString("en-GB") : "", o.delivery_date ? new Date(o.delivery_date).toLocaleDateString("en-GB") : ""].map(v => `"${String(v).replace(/"/g, '""')}"`); });
+        const rows = filteredOrders.map(o => { const it = o.items?.[0] || {}; return [o.order_no || "", it.product_name || "", o.delivery_name || "", o.delivery_phone || "", o.net_total ?? o.grand_total_after_discount ?? o.grand_total ?? 0, o.salesperson || "", storeNameOf(o.salesperson_store), o.status || "", o.created_at ? new Date(o.created_at).toLocaleDateString("en-GB") : "", o.delivery_date ? new Date(o.delivery_date).toLocaleDateString("en-GB") : ""].map(v => `"${String(v).replace(/"/g, '""')}"`); });
         const csv = [headers.join(","), ...rows.map(r => r.join(","))].join("\n");
         const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8;" });
         const url = URL.createObjectURL(blob); const a = document.createElement("a"); a.href = url; a.download = `coo_orders_${new Date().toISOString().slice(0, 10)}.csv`; a.click(); URL.revokeObjectURL(url);
@@ -1089,7 +1089,7 @@ export default function COODashboard() {
                                 <thead><tr><th>Order ID</th><th>Customer</th><th>Product</th><th>Amount</th><th>Payment</th><th>Status</th><th>Store</th><th>Date</th><th>Actions</th></tr></thead>
                                 <tbody>{currentOrders.length === 0 ? <tr><td colSpan="9" className="no-data">No orders</td></tr> : currentOrders.map(o => {
                                     const urg = getPriority(o) === "urgent"; return (
-                                        <tr key={o.id} className={urg ? "urgent-row" : ""}><td><span className="order-id">{o.order_no || "-"}</span>{urg && <span className="urgent-badge">URGENT</span>}</td><td>{o.delivery_name || "-"}</td><td className="product-cell">{o.items?.[0]?.product_name || "-"}</td><td>{"\u20B9"}{formatIndianNumber(o.net_total ?? o.grand_total_after_discount ?? o.grand_total ?? 0)}</td><td><span className={`payment-badge ${getPaymentStatus(o)}`}>{getPaymentStatus(o).charAt(0).toUpperCase() + getPaymentStatus(o).slice(1)}</span></td><td><select className="status-select" value={o.status || "pending"} onChange={(e) => updateOrderStatus(o.id, e.target.value)} disabled={statusUpdating === o.id}>{ORDER_STATUS_OPTIONS.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}</select></td><td>{o.salesperson_store || "-"}</td><td>{formatDate(o.created_at)}</td><td><div className="action-buttons"><button className="action-btn pdf" onClick={() => handleGeneratePdf(o)} disabled={pdfLoading === o.id}>{pdfLoading === o.id ? "..." : "PDF"}</button></div></td></tr>
+                                        <tr key={o.id} className={urg ? "urgent-row" : ""}><td><span className="order-id">{o.order_no || "-"}</span>{urg && <span className="urgent-badge">URGENT</span>}</td><td>{o.delivery_name || "-"}</td><td className="product-cell">{o.items?.[0]?.product_name || "-"}</td><td>{"\u20B9"}{formatIndianNumber(o.net_total ?? o.grand_total_after_discount ?? o.grand_total ?? 0)}</td><td><span className={`payment-badge ${getPaymentStatus(o)}`}>{getPaymentStatus(o).charAt(0).toUpperCase() + getPaymentStatus(o).slice(1)}</span></td><td><select className="status-select" value={o.status || "pending"} onChange={(e) => updateOrderStatus(o.id, e.target.value)} disabled={statusUpdating === o.id}>{ORDER_STATUS_OPTIONS.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}</select></td><td>{storeNameOf(o.salesperson_store) || "-"}</td><td>{formatDate(o.created_at)}</td><td><div className="action-buttons"><button className="action-btn pdf" onClick={() => handleGeneratePdf(o)} disabled={pdfLoading === o.id}>{pdfLoading === o.id ? "..." : "PDF"}</button></div></td></tr>
                                     );
                                 })}</tbody>
                             </table></div></div>

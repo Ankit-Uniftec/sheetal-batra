@@ -108,7 +108,7 @@ test("walk-ins show conversion by source and store", () => {
   ], all, { "a@x": { store_name: "Delhi Store", saleperson: "Asha" } });
   expect(f.rate).toBeCloseTo(33.33, 1);
   expect(f.bySource[0]).toMatchObject({ name: "Instagram", rate: 50 });
-  expect(f.byStore.find((s) => s.name === "Delhi Store").count).toBe(2);
+  expect(f.byStore.find((s) => s.name === "GK Delhi Store").count).toBe(2);
 });
 
 test("exhibitions keep what was left after the partner's share", () => {
