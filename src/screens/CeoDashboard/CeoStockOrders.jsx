@@ -11,7 +11,7 @@ import { STOCK_STATUS_TABS, stockHeadOf, stockQty, stockRows } from "./ceoStock"
 import { FilterFooter, PeriodFacet, usePagePeriod } from "./CeoWork";
 import { Card, Chips, Drawer, FilterButton, FilterGroup, Icon, num, PageHead, Pager, SearchBox, Seg, Select, Table, Thumb, Tile } from "./CeoUi";
 import { storeNameOf } from "../../utils/stores";
-import { topLabel } from "../../utils/catalogue/accessories";
+import { sizeText, topLabel } from "../../utils/catalogue/accessories";
 
 const PAGE = 15;
 const IDS_PER_READ = 200; // more ids than this in one address and the server refuses it
@@ -241,7 +241,7 @@ export function StockOrderBody({ order: o, ctx, open }) {
             <div className="ceo-ditems">
               <button type="button" onClick={() => open({ type: "design", name: it.product_name })}>
                 <Thumb src={it.image_url} alt={it.product_name} />
-                <span><b>{it.product_name || "–"}</b><small>{[it.size && `Size ${it.size}`, `Qty ${Number(it.quantity) || 1}`, it.sku_id, getItemCategory(it)].filter(Boolean).join(" · ")}</small></span>
+                <span><b>{it.product_name || "–"}</b><small>{[it.size && sizeText(it.size), `Qty ${Number(it.quantity) || 1}`, it.sku_id, getItemCategory(it)].filter(Boolean).join(" · ")}</small></span>
                 <Icon name="chevron" width={1.6} />
               </button>
             </div>

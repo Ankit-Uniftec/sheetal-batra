@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { goesWithText, topLabel } from "../../utils/catalogue/accessories";
+import { goesWithText, sizeText, topLabel } from "../../utils/catalogue/accessories";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "../../lib/supabaseClient";
 import { downloadCustomerPdf, downloadWarehousePdf } from "../../utils/pdfLazy";
@@ -83,7 +83,7 @@ function Product({ it, money }) {
       <Thumb src={publicImageUrl(it.image_url)} alt={it.product_name} large />
       <div className="sa-product-body">
         <b>{it.product_name || "—"}</b>
-        <small>{[it.sku_id, getItemCategory(it), it.size && `Size ${it.size}`, `Qty ${Number(it.quantity) || 1}`, goesWithText(it)].filter(Boolean).join(" · ")}</small>
+        <small>{[it.sku_id, getItemCategory(it), it.size && sizeText(it.size), `Qty ${Number(it.quantity) || 1}`, goesWithText(it)].filter(Boolean).join(" · ")}</small>
         <div className="sa-garments">
           {it.top && <span><em>{topLabel(it)}</em> {it.top} <Colour c={it.top_color} /></span>}
           {it.bottom && <span><em>Bottom</em> {it.bottom} <Colour c={it.bottom_color} /></span>}
