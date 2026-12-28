@@ -252,7 +252,7 @@ const ProductItem = ({ item, order, showPricing = true }) => {
   const codeOff = Number(item?.code_discount) || 0;
 
   return (
-    <View style={styles.productRow}>
+    <View style={styles.productRow} wrap={false}>
       {item.image_url && (
         <Image src={item.image_url} style={styles.productImage} />
       )}
