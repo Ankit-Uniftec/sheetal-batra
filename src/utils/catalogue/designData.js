@@ -93,7 +93,8 @@ async function nextSku() {
 /** New option values typed in the editor become managed values (ignored if already there). */
 async function rememberOptionValues(draft, userEmail) {
   const rows = [];
-  ["fabric", "top", "bottom", "extra"].forEach((kind) => realOptions(kind, [...(draft.options?.[kind] || []), ...(kind === "extra" ? draft.addOns || [] : [])]).forEach((value) => {
+  // What an accessory is ("Lehenga Lifter") is not a top to offer on other designs.
+  ["fabric", ...(draft.accessoryType ? [] : ["top"]), "bottom", "extra"].forEach((kind) => realOptions(kind, [...(draft.options?.[kind] || []), ...(kind === "extra" ? draft.addOns || [] : [])]).forEach((value) => {
     if (String(value || "").trim()) rows.push({ kind, value: String(value).trim(), created_by: userEmail || null });
   }));
   for (const row of rows) {

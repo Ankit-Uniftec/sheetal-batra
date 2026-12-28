@@ -3,6 +3,7 @@ import Logo from "../../images/logo.png";
 import { lineTotalOf } from "../../utils/orderLine";
 import formatIndianNumber from "../../utils/formatIndianNumber";
 import formatDate from "../../utils/formatDate";
+import { goesWithText, sizeText } from "../../utils/catalogue/accessories";
 import { SafSteps } from "../../components/saFlow/SafShell";
 
 // ============================================================
@@ -175,7 +176,7 @@ export function FlowItems({ items = [], showPrices = true }) {
           {it.image_url ? <img src={it.image_url} alt="" /> : <span className="of-nophoto" />}
           <div>
             <b>{it.product_name}</b>
-            <small>Size {it.size} · Qty {it.quantity || 1}</small>
+            <small>{[it.size && sizeText(it.size), `Qty ${it.quantity || 1}`, goesWithText(it)].filter(Boolean).join(" · ")}</small>
             <span className="of-cart-foot">
               <small>{it.delivery_date ? `Delivery ${formatDate(it.delivery_date)}` : ""}</small>
               {showPrices && <b>₹{formatIndianNumber(lineTotal(it))}</b>}

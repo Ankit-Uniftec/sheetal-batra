@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { goesWithText, sizeText, topLabel } from "../../utils/catalogue/accessories";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "../../lib/supabaseClient";
 import { downloadCustomerPdf, downloadWarehousePdf } from "../../utils/pdfLazy";
@@ -82,9 +83,9 @@ function Product({ it, money }) {
       <Thumb src={publicImageUrl(it.image_url)} alt={it.product_name} large />
       <div className="sa-product-body">
         <b>{it.product_name || "—"}</b>
-        <small>{[it.sku_id, getItemCategory(it), it.size && `Size ${it.size}`, `Qty ${Number(it.quantity) || 1}`].filter(Boolean).join(" · ")}</small>
+        <small>{[it.sku_id, getItemCategory(it), it.size && sizeText(it.size), `Qty ${Number(it.quantity) || 1}`, goesWithText(it)].filter(Boolean).join(" · ")}</small>
         <div className="sa-garments">
-          {it.top && <span><em>Top</em> {it.top} <Colour c={it.top_color} /></span>}
+          {it.top && <span><em>{topLabel(it)}</em> {it.top} <Colour c={it.top_color} /></span>}
           {it.bottom && <span><em>Bottom</em> {it.bottom} <Colour c={it.bottom_color} /></span>}
           {it.includes_dupatta && <span><em>Dupatta</em> {colourName(it.dupatta_color) ? <Colour c={it.dupatta_color} like={[it.top_color, it.bottom_color]} /> : "Included"}</span>}
           {(it.extras || []).map((x, i) => <span key={i}><em>Extra</em> {x.name}{price(x.price, extrasQty(it) > 1)} <Colour c={x.color} like={[it.top_color, it.bottom_color]} /></span>)}

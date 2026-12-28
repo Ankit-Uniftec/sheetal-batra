@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { goesWithText, sizeText } from "../../utils/catalogue/accessories";
 import downloadCsv from "../../utils/downloadCsv";
 import formatDate from "../../utils/formatDate";
 import Paginator from "../../components/Paginator";
@@ -39,7 +40,7 @@ export function OrderCard({ order: o, set, onOpen, focus }) {
               <div>
                 <b>{i.product_name || "Product"}</b>
                 <span className="cp-facts">
-                  <span>{[i.size && `Size ${i.size}`, `Qty ${i.quantity || 1}`, getItemCategory(i)].filter(Boolean).join(", ")}</span>
+                  <span>{[i.size && sizeText(i.size), `Qty ${i.quantity || 1}`, getItemCategory(i), goesWithText(i)].filter(Boolean).join(", ")}</span>
                   {(i.top || i.top_color?.name) && <span>{i.top}<Colour color={i.top_color} /></span>}
                   {(i.bottom || i.bottom_color?.name) && <span>{i.bottom}<Colour color={i.bottom_color} /></span>}
                 </span>

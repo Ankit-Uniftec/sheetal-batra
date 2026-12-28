@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { extrasQty, withExtrasRule } from "../utils/orderLine";
 import { getItemCategory, KIDS_SIZE_OPTIONS, isCustomMensProduct } from "../utils/itemCategory";
 import { listedFor } from "../utils/catalogue/productTags";
+import { accessoriesOf, accessoryStyles, addLine, alreadyHas, isAccessory, onlySize, settleLinks, sizeText, styleOf } from "../utils/catalogue/accessories";
 import { useNavigate, useLocation } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { supabase } from "../lib/supabaseClient";
@@ -15,6 +16,8 @@ import { SearchableSelect } from "./OrderForm/OrderSelect";
 import ExtrasPicker, { extraWithoutColour } from "./OrderForm/ExtrasPicker";
 import CustomerStrip, { useCustomerInsights } from "./OrderForm/CustomerStrip";
 import OrderPreview from "./OrderForm/OrderPreview";
+import AccessoryWindow from "./OrderForm/AccessoryWindow";
+import { accessoryChoice, accessoryLine } from "../utils/catalogue/accessoryLine";
 import useLeaveOrder from "./OrderForm/useLeaveOrder";
 import useAutoDraft from "../hooks/useAutoDraft";
 import { currentDraftId, isCustomerLogin } from "../utils/orderDraft";
@@ -238,6 +241,8 @@ const measurementFields = MEASUREMENT_FIELDS;
 // read again in the background every time.
 let lastDesigns = null;
 
+const makeId = () => `${Date.now()}_${Math.random().toString(16).slice(2)}`;
+
 export default function ProductForm() {
   const navigate = useNavigate();
   const location = useLocation();
@@ -325,7 +330,7 @@ export default function ProductForm() {
   // Release 38: every product offers every top / bottom (client decision); the
   // product only sets the default. = every value any catalogue product uses +
   // the client's drop-down lists + Separate Top / Separate Bottom.
-  const allTopOptions = useMemo(() => mergeOptions(products.flatMap((p) => [...(p.top_options || []), p.default_top]), CLIENT_TOPS), [products]);
+  const allTopOptions = useMemo(() => mergeOptions(products.filter((p) => !isAccessory(p)).flatMap((p) => [...(p.top_options || []), p.default_top]), CLIENT_TOPS), [products]);
   const allBottomOptions = useMemo(() => mergeOptions(products.flatMap((p) => [...(p.bottom_options || []), p.default_bottom]), CLIENT_BOTTOMS), [products]);
   const [globalExtras, setGlobalExtras] = useState([]);
 
@@ -416,9 +421,14 @@ export default function ProductForm() {
   // Men: for now a label only — men's pieces use the women's sizes, chart and
   // measurements (no kids discount). Men's own sizes/chart come later.
   const [isMenProduct, setIsMenProduct] = useState(false);
+  // Accessories (r62_01) are added with a product. The line of the product still
+  // in the form gets this id, so its accessories can already point at it.
+  const [formLineId, setFormLineId] = useState(() => makeId());
+  const [accessoryFor, setAccessoryFor] = useState(null); // the open window: { id, name } of the product, or { id: null } = on its own
   // Custom Men's Product (no men's catalogue yet): price typed per order.
   const [customMensPrice, setCustomMensPrice] = useState("");
   const isCustomMens = isCustomMensProduct(selectedProduct);
+  const accessoryPicked = isAccessory(selectedProduct);
   const [isGiftingOrder, setIsGiftingOrder] = useState(false); // Gifting order toggle
   // A one-off piece (old "Non-standard SKU" product): read from the product itself.
   // Independent of Gifting (a customer can gift one).
@@ -460,7 +470,6 @@ export default function ProductForm() {
   const pendingScanRef = useRef(null);
 
   // tiny id helper so list keys are stable
-  const makeId = () => `${Date.now()}_${Math.random().toString(16).slice(2)}`;
 
   // update helpers
   const toggleExpand = (id) => {
@@ -913,6 +922,7 @@ export default function ProductForm() {
     if (data.activeCategory) setActiveCategory(data.activeCategory);
 
     put("orderItems", setOrderItems);
+    put("formLineId", setFormLineId);
     put("expandedItemCategories", setExpandedItemCategories);
 
     if (data.deliveryDate) setDeliveryDate(data.deliveryDate);
@@ -994,7 +1004,7 @@ export default function ProductForm() {
       total: totalRef.current,
       selectedProduct, selectedColor, selectedTop, selectedBottom, selectedTopColor, selectedBottomColor,
       selectedExtrasWithColors, selectedAdditionals, workOpen, includesDupatta, selectedDupattaColor, designChoice,
-      designReady, pickedPlace, customPiece, scannedPiece, selectedSize, quantity, measurements, orderItems,
+      designReady, pickedPlace, customPiece, scannedPiece, selectedSize, quantity, measurements, orderItems, formLineId,
       deliveryDate, deliveryNotes, modeOfDelivery, productionHead, orderFlag, comments, attachments, isKidsProduct,
       isMenProduct, customMensPrice, isGiftingOrder, urgentReason, otherUrgentReason, availableSizes, tops, bottoms,
       showMeasurements, activeCategory, expandedItemCategories, isSyncProduct, productVariants, localInventory,
@@ -1003,7 +1013,7 @@ export default function ProductForm() {
   }, [
     selectedProduct, selectedColor, selectedTop, selectedBottom, selectedTopColor, selectedBottomColor,
     selectedExtrasWithColors, selectedAdditionals, workOpen, includesDupatta, selectedDupattaColor, designChoice,
-    designReady, pickedPlace, customPiece, scannedPiece, selectedSize, quantity, measurements, orderItems,
+    designReady, pickedPlace, customPiece, scannedPiece, selectedSize, quantity, measurements, orderItems, formLineId,
     deliveryDate, deliveryNotes, modeOfDelivery, productionHead, orderFlag, comments, attachments, isKidsProduct,
     isMenProduct, customMensPrice, isGiftingOrder, urgentReason, otherUrgentReason, availableSizes, tops, bottoms,
     showMeasurements, activeCategory, expandedItemCategories, isSyncProduct, productVariants, localInventory,
@@ -1400,7 +1410,7 @@ export default function ProductForm() {
     // list but always allowed (client, 23 Nov 2026).
     if (newAvailableSizes !== null) setAvailableSizes(newAvailableSizes);
     setSelectedSize((cur) => {
-      if (isNew) return "";
+      if (isNew) return onlySize(selectedProduct);
       if (newAvailableSizes === null || cur === CUSTOM_SIZE || newAvailableSizes.includes(cur)) return cur;
       return "";
     });
@@ -1638,8 +1648,9 @@ export default function ProductForm() {
   // (the next label can be held up at once), else as a pop-up.
   const scanSays = (p) => (scanBoxOpen ? setScanIssue(p) : showPopup(p));
 
-  // One-off pieces and other products go in separate orders.
-  const mixesKinds = (p) => orderItems.length > 0 && !!orderItems[0].is_custom_piece !== (p.is_custom_piece === true);
+  // One-off pieces and other products go in separate orders. Accessories go with either (owner, 28 Dec 2026).
+  const firstProduct = orderItems.find((it) => !it.accessory_type);
+  const mixesKinds = (p) => !isAccessory(p) && !!firstProduct && !!firstProduct.is_custom_piece !== (p.is_custom_piece === true);
   const mixMessage = (p) => ({
     title: "Please place a separate order", type: "warning",
     message: p.is_custom_piece ? `${p.name} is a one-off piece. It cannot be in the same order as the products already added.`
@@ -2155,6 +2166,7 @@ export default function ProductForm() {
     if (obj.name) { setSelectedBottomColor(obj); setSelectedDupattaColor(obj.name); }
   };
   const designFieldsOn = !!selectedDesign && !activeCustomPiece;
+  const accessoryNoColour = accessoryPicked && designFieldsOn && !currentDesignChoice().colour;
 
   /** Design fields for a new cart line (null for an old product). */
   const designFieldsForNewLine = () => {
@@ -2166,7 +2178,7 @@ export default function ProductForm() {
   };
 
   /** Comms reservations: { title, message } when this product (or size) is reserved now. */
-  const commsReservation = async () => {
+  const commsReservation = async (product = selectedProduct) => {
     // Comms' own orders and stock orders are exempt.
     if (isCommsOrder || isStockOrder) return null;
     try {
@@ -2174,9 +2186,9 @@ export default function ProductForm() {
       const reserved = async (column, id) => (await supabase.from("comms_inventory_blocks").select("end_date, purpose")
         .eq(column, id).eq("status", "active").gte("end_date", today).limit(1)).data?.[0];
       const until = (b) => `by the Comms team for "${b.purpose}" until ${new Date(b.end_date).toLocaleDateString("en-GB")}`;
-      const whole = await reserved("product_id", selectedProduct.id);
+      const whole = await reserved("product_id", product.id);
       if (whole) return { title: "Product Reserved", message: `This product is reserved ${until(whole)}. Please pick a different product or contact Nazreen.` };
-      if (isSyncProduct) {
+      if (isSyncProduct && product === selectedProduct) {
         const variant = productVariants.find((v) => v.size === selectedSize && v.product_id === selectedProduct.id);
         const one = variant && await reserved("variant_id", variant.id);
         if (one) return { title: "Size Reserved", message: `Size ${selectedSize} of this product is reserved ${until(one)}. Pick a different size or contact Nazreen.` };
@@ -2198,6 +2210,7 @@ export default function ProductForm() {
     if (isNewDesign && !selectedDesign) return { title: "Product Not Loaded", message: "The details of this product could not be loaded. Please refresh the page. Your order is kept." };
     // A line without a size reaches the tailor with nothing, so it is refused.
     if (!selectedSize) return { title: "Size Required", message: "Please select a size for this product." };
+    if (accessoryNoColour) return { title: "Colour Required", message: "Please choose the colour." };
     // Custom Men's Product: the garment(s) and the price are typed in.
     if (isCustomMens) {
       if (!selectedTop.trim() && !selectedBottom.trim()) return { title: "Garment Required", message: "Please type the Top and/or Bottom for this Custom Men's Product." };
@@ -2236,7 +2249,7 @@ export default function ProductForm() {
   /** The product in the form as an order line. */
   const buildLine = () => ({
     ...scannedPieceFields().fields,
-    _id: makeId(),
+    _id: formLineId,
     product_id: selectedProduct.id,
     product_name: selectedProduct.name,
     sku_id: selectedProduct.sku_id,
@@ -2258,7 +2271,8 @@ export default function ProductForm() {
     // Part of the price that takes no % discount (a "with dupatta / potli"
     // design's dupatta or potli charge; client sheet, 26 Nov 2026). Per unit.
     discount_exempt: Number(selectedProduct.discount_exempt_amount) || 0,
-    measurements: getRelevantMeasurements(),
+    measurements: accessoryPicked ? {} : getRelevantMeasurements(),
+    ...(accessoryPicked ? { accessory_type: selectedProduct.accessory_type } : {}),
     image_url: selectedProduct.image_url || selectedProduct.image || null,
     notes: comments,
     isKids: isKidsProduct,
@@ -2302,7 +2316,8 @@ export default function ProductForm() {
     if (problem) { showPopup({ ...problem, type: "warning" }); return; }
     const line = buildLine();
     justAddedRef.current = true;
-    setOrderItems((prev) => [...prev, line]);
+    setOrderItems((prev) => addLine(prev, line));
+    setFormLineId(makeId());
     if (line.stock_piece_code) setScannedPiece(null); // the line now carries the piece
 
     // Clear the form for the next product. The delivery date stays: the next
@@ -2477,7 +2492,7 @@ export default function ProductForm() {
       });
     });
 
-    if (hasCustomMeasurements) return "Custom";
+    if (hasCustomMeasurements && !accessoryPicked) return "Custom";
 
     return "Standard";
   };
@@ -2605,8 +2620,10 @@ export default function ProductForm() {
     if (selectedProduct) {
       const problem = await pendingProblem();
       if (problem) { showPopup({ ...problem, type: "warning" }); return; }
-      finalItems.push(buildLine());
+      finalItems = addLine(finalItems, buildLine());
     }
+
+    finalItems = settleLinks(finalItems);
 
     // NEW VALIDATION: Ensure at least one product is in the order
     if (finalItems.length === 0) {
@@ -2851,11 +2868,83 @@ export default function ProductForm() {
   const choiceLists = designFieldsOn ? designChoiceLists(selectedDesign) : { dupattas: [], fabrics: [] };
   const typedPrice = isCustomMens && !isPrivateSA;
 
+  // ── Accessories added with a product, or on their own ──
+  const hasAccessories = products.some(isAccessory);
+  const formLine = selectedProduct ? { _id: formLineId, product_name: selectedProduct.name, extras: selectedExtrasWithColors, includes_dupatta: includesDupatta } : null;
+  const productOf = (id) => (id === formLineId ? formLine : orderItems.find((it) => it._id === id)) || null;
+  const nameOfLine = (line) => line?.design_name || line?.product_name || "";
+  const askAboutAccessories = (id, name) => {
+    const own = accessoriesOf(orderItems, id);
+    if (!own.length) return;
+    const names = own.map((it) => it.product_name).join(", ");
+    showPopup({
+      title: own.length === 1 ? "Remove its accessory too?" : "Remove its accessories too?", type: "confirm", confirmText: own.length === 1 ? "Remove it too" : "Remove them too", cancelText: own.length === 1 ? "Keep it" : "Keep them",
+      message: `${name} was removed. ${names} ${own.length === 1 ? "was" : "were"} added with it and can stay on ${own.length === 1 ? "its" : "their"} own.`,
+      onConfirm: () => setOrderItems((prev) => prev.filter((it) => it.goes_with?.id !== id)),
+    });
+  };
+  const removeLine = (item) => { handleDelete(item._id); askAboutAccessories(item._id, nameOfLine(item)); };
+  /** Ready pieces of an accessory choice, less the ones already in this order. */
+  const accessoryStock = (product, d, choice) => {
+    const v = variationFor(d, choice);
+    if (!v || !designColour(d, choice.colour)) return { free: 0, places: [] };
+    const free = Math.max(0, readyCount(d, choice) - readyInOrder(v.id, choice.size));
+    return { free, places: placesAt(product.id, v.id, choice.size, free) };
+  };
+  const addAccessory = async ({ product, design, colour, style, size, quantity: qty, ready, place, deliveryDate: date }) => {
+    if (design && isPausedChoice(design, accessoryChoice({ product, colour, style, size }))) return "This colour is switched off in the Stock Room, so it can't be ordered. Choose another one.";
+    const taken = await commsReservation(product);
+    if (taken) return taken.message;
+    const parent = productOf(accessoryFor.id);
+    const line = accessoryLine({
+      id: makeId(), product, design, colour, style, size, quantity: qty, ready, settings: catalogueSettings, colors, noPrice: isStockOrder,
+      place: ready && place ? placeField(place) : undefined, deliveryDate: isCommsOrder ? deliveryDate : date,
+      goesWith: parent ? { id: accessoryFor.id, name: nameOfLine(parent) } : null,
+    });
+    setOrderItems((prev) => addLine(prev, { ...line, mode_of_delivery: modeOfDelivery, is_gifting: prev.length ? !!prev[0].is_gifting : isGiftingOrder }));
+    setAccessoryFor(null);
+    return null;
+  };
+
+  /** One product of the order summary; an accessory stands under the product it goes with. */
+  const cartLine = (item) => {
+    const parent = item.goes_with ? productOf(item.goes_with.id) : null;
+    const twice = parent ? alreadyHas(parent, item.accessory_type) : "";
+    return (
+      <li key={item._id} className={parent ? "is-with" : undefined}>
+        {item.image_url ? <img src={item.image_url} alt="" /> : <span className="of-nophoto" />}
+        <div>
+          <b>{item.product_name}</b>
+          <small>{[item.accessory_type ? "Accessory" : getItemCategory(item), sizeText(item.size), `Qty ${item.quantity}`].join(" · ")}</small>
+          <small>{item.delivery_date ? `Delivery ${formatDate(item.delivery_date)}` : parent ? "Delivery with the product" : "No delivery date"}</small>
+          {parent && <small>With {nameOfLine(parent)}</small>}
+          {twice && <small className="of-twice">{nameOfLine(parent)} already has {twice}</small>}
+          <LinePlace item={item} />
+          <span className="of-cart-foot">
+            <button type="button" onClick={() => toggleExpand(item._id)}>Edit</button>
+            {canSeeStock(item) && <button type="button" disabled={stockBusy} onClick={() => openStock(item.design_id, item._id)}>In stock</button>}
+            <button type="button" onClick={() => removeLine(item)}>Remove</button>
+            <b>₹{formatIndianNumber(lineTotal(item))}</b>
+          </span>
+          {hasAccessories && !item.accessory_type && <button type="button" className="of-link" onClick={() => setAccessoryFor({ id: item._id, name: nameOfLine(item) })}>+ Add accessory</button>}
+        </div>
+      </li>
+    );
+  };
+
+  const styles = accessoryStyles(selectedDesign);
+  const pickStyle = (v) => {
+    const s = styles.find((x) => x.value === v);
+    if (!s) return;
+    onDesignChange({ fabric: s.fabric });
+    setSelectedTop(s.top);
+  };
+
   const pickAudience = (v) => {
     setIsKidsProduct(v === "kids");
     setIsMenProduct(v === "men");
     // Each list shows its own products (listedFor): drop a picked one that no longer belongs.
-    if (selectedProduct && !listedFor(selectedProduct, v)) setSelectedProduct(null);
+    if (selectedProduct && !accessoryPicked && !listedFor(selectedProduct, v)) setSelectedProduct(null);
   };
   const pickGifting = (v) => {
     const next = v === "gifting";
@@ -2872,6 +2961,7 @@ export default function ProductForm() {
   const pickProduct = (val) => {
     const next = products.find((p) => String(p.id) === String(val)) || null;
     if (next && mixesKinds(next)) { showPopup(mixMessage(next)); return; }
+    if (!next && selectedProduct) askAboutAccessories(formLineId, selectedProduct.name);
     // Custom Men's Product starts blank: garments and price are typed in.
     if (isCustomMensProduct(next) && !isCustomMensProduct(selectedProduct)) {
       setSelectedTop("");
@@ -2883,10 +2973,11 @@ export default function ProductForm() {
     if (scannedPiece && next?.id !== scannedPiece.productId) dropScannedPiece();
     setSelectedProduct(next);
   };
+  const audience = isKidsProduct ? "kids" : isMenProduct ? "men" : "women";
   const productOptionList = products
     .filter((p) => isProductVisibleForStore(p, saStore))
     // A scanned or reopened product stays in the list whatever its gender.
-    .filter((p) => p.id === selectedProduct?.id || listedFor(p, isKidsProduct ? "kids" : isMenProduct ? "men" : "women"))
+    .filter((p) => p.id === selectedProduct?.id || listedFor(p, audience))
     .map((p) => ({
       label: p.name,
       value: p.id,
@@ -2900,7 +2991,7 @@ export default function ProductForm() {
   const measureKey = getCategoryKeyFromDisplayName(activeCategory) || activeCategory;
   const measureCount = countMeasurements(measurements);
   const copyFirstMeasurements = () => {
-    const first = orderItems[0];
+    const first = firstProduct;
     const has = first?.measurements && Object.keys(first.measurements).length > 0;
     if (has) setMeasurements(first.measurements);
     showPopup(has
@@ -2921,6 +3012,7 @@ export default function ProductForm() {
   const missing = !selectedProduct ? [] : [
     isCustomMens && !selectedTop.trim() && !selectedBottom.trim() && "top or bottom",
     typedPrice && !(Number(customMensPrice) > 0) && "price",
+    accessoryNoColour && "colour",
     !selectedSize && "size",
     extraWithoutColour(selectedExtrasWithColors) && "colour of an extra",
     !isCommsOrder && !deliveryDate && "delivery date",
@@ -2956,7 +3048,7 @@ export default function ProductForm() {
       {previewOpen && (
         <OrderPreview
           customer={customerInfo?.name?.split(" ")[0]}
-          items={[...orderItems, ...(selectedProduct ? [buildLine()] : [])]}
+          items={settleLinks(selectedProduct ? addLine(orderItems, buildLine()) : orderItems)}
           hexFor={(n) => colourNamed(n).hex}
           showPrices={!isStockOrder}
           details={[
@@ -2996,7 +3088,7 @@ export default function ProductForm() {
           {/* ---------- product ---------- */}
           <div ref={pickerRef} className="of-anchor" />
           <Section
-            title={orderItems.length ? "Add another product" : "Product"}
+            title={orderItems.some((it) => it.goes_with?.id !== formLineId) ? "Add another product" : "Product"}
             action={scanAllowed && (
               <button type="button" className="of-btn" onClick={openScanBox} disabled={scanBusy} title="Scan a piece label with the scanner gun or camera, or type its code">
                 {scanBusy ? "Checking" : "Scan label"}
@@ -3004,7 +3096,7 @@ export default function ProductForm() {
             )}
           >
             <div className="of-modes">
-              <Seg label="For" value={isKidsProduct ? "kids" : isMenProduct ? "men" : "women"} onChange={pickAudience} disabled={isSyncProduct || isOneOff}
+              <Seg label="For" value={audience} onChange={pickAudience} disabled={isSyncProduct || isOneOff}
                 options={[{ value: "women", label: "Women" }, { value: "men", label: "Men" }, { value: "kids", label: "Kids" }]} />
               <Seg label="Order type" value={isGiftingOrder ? "gifting" : "regular"} onChange={pickGifting}
                 options={[{ value: "regular", label: "Regular" }, { value: "gifting", label: "Gifting" }]} />
@@ -3012,6 +3104,9 @@ export default function ProductForm() {
 
             <SearchableSelect options={productOptionList} value={selectedProduct?.id || ""} onChange={pickProduct}
               placeholder={products.length ? "Search a product by name or SKU" : "Loading products"} className="of-product-search" />
+            {hasAccessories && !selectedProduct && (
+              <p className="of-only-acc">Only an accessory? <button type="button" className="of-link" onClick={() => setAccessoryFor({ id: null })}>Add it on its own</button></p>
+            )}
 
             {selectedProduct && (
               <div className="of-product">
@@ -3037,6 +3132,7 @@ export default function ProductForm() {
                   {selectedDesign && !scannedPiece && (
                     <button type="button" className="of-btn of-see-stock" disabled={stockBusy} onClick={() => openStock(selectedProduct.id)}>See pieces in stock</button>
                   )}
+                  {hasAccessories && !accessoryPicked && <button type="button" className="of-link" onClick={() => setAccessoryFor({ id: formLineId, name: selectedProduct.name })}>+ Add accessory</button>}
                 </div>
                 <div className="of-product-qty">
                   <span className="of-label">Quantity</span>
@@ -3078,7 +3174,7 @@ export default function ProductForm() {
           {selectedProduct && (
             <>
               {/* ---------- outfit ---------- */}
-              <Section title="Outfit" hint={garmentsLocked && !activeCustomPiece ? "This is a ready piece, so its garments and colours are fixed." : ""}>
+              <Section title={!accessoryPicked ? "Outfit" : selectedDesign ? "Colour" : "Piece"} hint={accessoryPicked ? "" : garmentsLocked && !activeCustomPiece ? "This is a ready piece, so its garments and colours are fixed." : ""}>
                 {designsLoaded && designLoadProblem() && !selectedDesign && (selectedProduct?.is_design === true || selectedProduct?.new_catalogue === true) && (
                   <p className="of-wait is-problem" role="alert" data-testid="design-load-problem">
                     This design's options could not be loaded, so its Dupatta and colour choices are missing. Refresh the page (Ctrl+Shift+R). If it stays, send this to the tech team: {designLoadProblem()}
@@ -3086,6 +3182,19 @@ export default function ProductForm() {
                 )}
                 {pickedDesignId && !designsLoaded && !activeCustomPiece ? (
                   <p className="of-wait" role="status" data-testid="design-loading">Loading this design's options<span className="of-dots" aria-hidden="true"><i /><i /><i /></span></p>
+                ) : accessoryPicked ? (
+                  selectedDesign ? (
+                    <div className="of-grid of-stack">
+                      <Field label="Colour">
+                        <SearchableSelect options={designColourOptions(selectedDesign, colors)} value={selectedTopColor.name} onChange={onDesignTopColour} placeholder="Choose colour" disabled={garmentsLocked} />
+                      </Field>
+                      {styles.length > 0 && (
+                        <Field label="Style">
+                          <SearchableSelect options={styles} value={styleOf({ fabric: designChoice.fabric, top: selectedTop })} onChange={pickStyle} placeholder="Choose style" disabled={garmentsLocked} />
+                        </Field>
+                      )}
+                    </div>
+                  ) : <p className="of-muted">A one-off piece, sold as it is.</p>
                 ) : (<>
                 <div className="of-grid is-pairs">
                   <Field label="Top">
@@ -3142,21 +3251,23 @@ export default function ProductForm() {
               </Section>
 
               {/* ---------- size ---------- */}
-              <Section title="Size" hint={!selectedSize && customerInfo?.usualSize && !isKidsProduct ? `Usually orders size ${customerInfo.usualSize}.` : ""}>
+              {(!accessoryPicked || selectedDesign || availableSizes.length !== 1) && (
+              <Section title={accessoryPicked && availableSizes.length === 1 ? "Stock" : "Size"} hint={!accessoryPicked && !selectedSize && customerInfo?.usualSize && !isKidsProduct ? `Usually orders size ${customerInfo.usualSize}.` : ""}>
                 {syncLoading ? (
                   <p className="of-muted" role="status">Checking the stock</p>
                 ) : isSyncProduct && !availableSizes.length ? (
                   <p className="of-muted">No sizes in stock</p>
-                ) : (
+                ) : accessoryPicked && availableSizes.length === 1 && selectedSize === availableSizes[0] ? null : (
                   /* Custom: no size-chart auto-fill, the SA enters the measurements. Not for
                      LXRTS, which sells fixed sizes. Always offered otherwise, so a product
                      with no sizes set up can still get one. */
                   <SizeChips sizes={availableSizes} value={selectedSize} disabled={!!activeCustomPiece || oneScanned}
                     counts={isSyncProduct ? localInventory : null}
                     onPick={(s) => { setSelectedSize(s); if (isSyncProduct) setQuantity(1); }}
-                    customLabel={CUSTOM_SIZE} onCustom={isSyncProduct ? null : selectCustomSize} />
+                    customLabel={CUSTOM_SIZE} onCustom={isSyncProduct || accessoryPicked ? null : selectCustomSize} />
                 )}
-                {designFieldsOn && (
+                {accessoryNoColour && <p className="of-muted">Choose the colour to see its stock.</p>}
+                {designFieldsOn && !accessoryNoColour && (
                   <DesignSummary
                     off={!activeCustomPiece && isPausedChoice(selectedDesign, currentDesignChoice())}
                     ready={designReadyOn}
@@ -3174,9 +3285,10 @@ export default function ProductForm() {
                   </div>
                 )}
               </Section>
+              )}
 
               {/* ---------- measurements ---------- */}
-              <Fold title="Measurements" testId="measurements" open={showMeasurements} onToggle={() => setShowMeasurements(!showMeasurements)}
+              {!accessoryPicked && <Fold title="Measurements" testId="measurements" open={showMeasurements} onToggle={() => setShowMeasurements(!showMeasurements)}
                 summary={measureCount ? `${measureCount} filled${selectedSize && selectedSize !== CUSTOM_SIZE ? ` (size ${selectedSize})` : ""}. Open to check or change.` : "Optional. Open to enter them in inches."}>
                 <div className="of-measure-bar">
                   <MeasureTabs names={getRelevantMeasurementCategories()} onPick={setActiveCategory}
@@ -3186,7 +3298,7 @@ export default function ProductForm() {
                       title={hasAutoPopulateData() ? "Fill from the client's saved measurements or the size chart" : "No saved measurements yet"}>
                       Fill saved
                     </button>
-                    {orderItems.length > 0 && <button type="button" className="of-btn" onClick={copyFirstMeasurements}>Same as first product</button>}
+                    {firstProduct && <button type="button" className="of-btn" onClick={copyFirstMeasurements}>Same as first product</button>}
                   </div>
                 </div>
                 <MeasureGrid
@@ -3195,7 +3307,7 @@ export default function ProductForm() {
                   values={measurements[measureKey]}
                   onChange={(field, val) => setMeasurements((prev) => ({ ...prev, [measureKey]: { ...(prev[measureKey] || {}), [field]: val } }))}
                 />
-              </Fold>
+              </Fold>}
 
               {/* ---------- customisation ---------- */}
               <Fold title={isPrivateSA ? "Price and customisation" : "Customisation"} testId="customisation" open={workShown} onToggle={toggleWork}
@@ -3264,31 +3376,16 @@ export default function ProductForm() {
             {!started && <p className="of-muted">Nothing added yet. Search a product or scan its label to start.</p>}
             {orderItems.length > 0 && (
               <ul className="of-cart">
-                {orderItems.map((item) => (
-                  <li key={item._id}>
-                    {item.image_url ? <img src={item.image_url} alt="" /> : <span className="of-nophoto" />}
-                    <div>
-                      <b>{item.product_name}</b>
-                      <small>{[getItemCategory(item), `Size ${item.size}`, `Qty ${item.quantity}`].join(" · ")}</small>
-                      <small>{item.delivery_date ? `Delivery ${formatDate(item.delivery_date)}` : "No delivery date"}</small>
-                      <LinePlace item={item} />
-                      <span className="of-cart-foot">
-                        <button type="button" onClick={() => toggleExpand(item._id)}>Edit</button>
-                        {canSeeStock(item) && <button type="button" disabled={stockBusy} onClick={() => openStock(item.design_id, item._id)}>In stock</button>}
-                        <button type="button" onClick={() => handleDelete(item._id)}>Remove</button>
-                        <b>₹{formatIndianNumber(lineTotal(item))}</b>
-                      </span>
-                    </div>
-                  </li>
-                ))}
+                {orderItems.filter((it) => !formLine || it.goes_with?.id !== formLineId).map(cartLine)}
               </ul>
             )}
             {selectedProduct && (
               <div className="of-now">
                 <b>{selectedProduct.name}</b>
-                <small>Being added{selectedSize ? ` · Size ${selectedSize}` : ""} · Qty {quantity}</small>
+                <small>Being added{selectedSize ? ` · ${sizeText(selectedSize)}` : ""} · Qty {quantity}</small>
               </div>
             )}
+            {formLine && accessoriesOf(orderItems, formLineId).length > 0 && <ul className="of-cart">{accessoriesOf(orderItems, formLineId).map(cartLine)}</ul>}
             {started && (
               <dl className="of-totals">
                 <div><dt>Pieces</dt><dd>{formatIndianNumber(totalQuantity)}</dd></div>
@@ -3319,6 +3416,14 @@ export default function ProductForm() {
         </aside>
       </div>
 
+      {accessoryFor && (
+        <AccessoryWindow products={products.filter((p) => isProductVisibleForStore(p, saStore))} designs={designs} designsLoaded={designsLoaded} colors={colors} settings={catalogueSettings}
+          forLine={accessoryFor.id && productOf(accessoryFor.id) ? { ...productOf(accessoryFor.id), name: accessoryFor.name } : null}
+          deliveryDate={(accessoryFor.id !== formLineId && productOf(accessoryFor.id)?.delivery_date) || deliveryDate} dateLater={accessoryFor.id === formLineId && !!formLine} noDate={isCommsOrder} noPrice={isStockOrder}
+          stockOf={isStockOrder ? undefined : accessoryStock} onProduct={(p) => { if (designs[p.id] && !isStockOrder) stockNow(p.id).catch((e) => console.warn("Stock not read:", e.message)); }}
+          onAdd={addAccessory} onClose={() => setAccessoryFor(null)} />
+      )}
+
       {/* ---------- edit a product already in the order ---------- */}
       {orderItems.filter((it) => expandedRowIds[it._id]).slice(0, 1).map((item) => {
         const opts = getProductOptions(item.product_id);
@@ -3339,6 +3444,7 @@ export default function ProductForm() {
         if (item.bottom && CATEGORY_KEY_MAP[item.bottom]) keys.add(CATEGORY_KEY_MAP[item.bottom]);
         const names = keys.size > 1 ? Array.from(keys).map((k) => CATEGORY_DISPLAY_NAMES[k]) : ALL_MEASUREMENT_CATEGORIES;
         const set = (patch) => updateItem(item._id, patch);
+        const accessory = !!item.accessory_type;
         const lineDesign = isDesignLine(item) ? designs[item.design_id] || null : null;
         const close = () => toggleExpand(item._id);
         return (
@@ -3353,11 +3459,24 @@ export default function ProductForm() {
                 {item.stock_place && <div className="of-places">{linePlaces.length > 0
                   ? <PlacePicker places={linePlaces} value={item.stock_place} label="Take it from" onPick={(p) => set({ stock_place: placeField(p), quantity: Math.min(item.quantity || 1, p.qty) })} />
                   : <LinePlace item={item} />}</div>}
-                {isDesignLine(item) && (asIs
+                {isDesignLine(item) && (asIs || !accessory) && (asIs
                   ? <div className="of-note is-custom">Custom piece {item.custom_piece_code}: sold as it is. {item.customised}</div>
                   : <DesignLineEditor design={designs[item.design_id]} item={item} onChange={(patch) => onDesignLineChange(item, patch)} hideColour />)}
 
-                <div className="of-grid is-pairs">
+                {accessory && lineDesign && (
+                  <div className="of-grid of-stack">
+                    <Field label="Colour">
+                      <SearchableSelect options={designColourOptions(lineDesign, colors)} value={item.design_colour || ""} onChange={(n) => { if (n) onDesignLineChange(item, { design_colour: n }); }} placeholder="Choose colour" disabled={fixed} />
+                    </Field>
+                    {accessoryStyles(lineDesign).length > 0 && (
+                      <Field label="Style">
+                        <SearchableSelect options={accessoryStyles(lineDesign)} value={styleOf(item)} disabled={fixed} placeholder="Choose style"
+                          onChange={(v) => { const s = accessoryStyles(lineDesign).find((x) => x.value === v); if (s) onDesignLineChange(item, { fabric: s.fabric, top: s.top }); }} />
+                      </Field>
+                    )}
+                  </div>
+                )}
+                {!accessory && <div className="of-grid is-pairs">
                   <Field label="Top">
                     {mens
                       ? <input type="text" className="of-input" value={item.top || ""} onChange={(e) => set({ top: e.target.value })} placeholder="Top" />
@@ -3377,15 +3496,15 @@ export default function ProductForm() {
                   <Field label="Bottom colour">
                     <SearchableSelect options={toColorOptions(colors)} value={item.bottom_color?.name || ""} onChange={(n) => set({ bottom_color: colourNamed(n) })} placeholder="Choose colour" disabled={asIs || !item.bottom} />
                   </Field>
-                </div>
+                </div>}
 
-                <h3>Size</h3>
+                {!(accessory && opts.sizes.length <= 1) && <><h3>Size</h3>
                 <SizeChips sizes={kids ? KIDS_SIZE_OPTIONS : opts.sizes} value={item.size} disabled={onePiece} onPick={(s) => selectSizeForItem(item, s)}
-                  customLabel={CUSTOM_SIZE} onCustom={item.sync_enabled ? null : () => selectCustomSizeForItem(item)} />
+                  customLabel={CUSTOM_SIZE} onCustom={item.sync_enabled || accessory ? null : () => selectCustomSizeForItem(item)} /></>}
 
                 {onePiece && !asIs && <p className="of-muted of-drawer-hint">This piece is already made. To change its size or quantity, remove it and add it again.</p>}
 
-                {!asIs && (
+                {!asIs && !accessory && (
                   <>
                     <h3>Extras</h3>
                     <ExtrasPicker all={extrasOnOffer({ product: products.find((p) => p.id === item.product_id), design: lineDesign, all: globalExtras, choice: lineDesign ? choiceOfLine(item) : {} })} value={item.extras || []} onChange={(extras) => set(lineDesign ? { extras, design_extra: "" } : { extras })}
@@ -3399,10 +3518,10 @@ export default function ProductForm() {
                     <h3>Customisation</h3>
                     <ExtraWork rows={item.additionals || []} onChange={(rows) => set({ additionals: rows })} addLabel="Add customisation" />
 
-                    <h3>Measurements (inches)</h3>
+                    {!accessory && <><h3>Measurements (inches)</h3>
                     <MeasureTabs names={names} isActive={(n) => n === activeName || getCategoryKeyFromDisplayName(n) === key} onPick={(n) => setExpandedItemCategories((prev) => ({ ...prev, [item._id]: n }))} />
                     <MeasureGrid fields={(kids ? KIDS_MEASUREMENT_FIELDS : measurementFields)[key] || []} chart={(kids ? KIDS_SIZE_CHART : SIZE_CHART_US)[item.size] || {}}
-                      values={item.measurements?.[key]} onChange={(field, v) => updateItemMeasurement(item._id, key, field, v)} />
+                      values={item.measurements?.[key]} onChange={(field, v) => updateItemMeasurement(item._id, key, field, v)} /></>}
                   </>
                 )}
 

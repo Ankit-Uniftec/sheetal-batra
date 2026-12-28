@@ -106,7 +106,7 @@ export async function loadStockRoomCatalogue({ drafts: withDrafts = false } = {}
   return {
     products: products.filter((p) => p && p.name),
     archived: archived.filter((p) => p.name),
-    tags: { ready: tags.ready, categories: tags.categories },
+    tags: { ready: tags.ready, categories: tags.categories, accessories: tags.accessories },
     variants,
     warehouses,
     warehouseStock,

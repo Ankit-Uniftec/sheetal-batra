@@ -10,6 +10,9 @@ import { B2B_SIZE_OPTIONS, SIZE_CHART_US, resolveSizeChart, chartValueSet, measu
 import { isB2bStockOrder, isB2bGifting, isEditingB2bOrder } from "../../utils/b2bStockOrder";
 import { DesignSummary, DesignLineEditor, designColourOptions, designDupattaOptions } from "../../components/DesignPicker";
 import { loadSellableDesigns } from "../../utils/catalogue/designData";
+import { accessoriesOf, accessoryStyles, addLine, alreadyHas, isAccessory, onlySize, settleLinks, sizeText, styleOf } from "../../utils/catalogue/accessories";
+import { accessoryChoice, accessoryLine } from "../../utils/catalogue/accessoryLine";
+import AccessoryWindow from "../OrderForm/AccessoryWindow";
 import { loadCatalogueSettings } from "../../utils/catalogue/catalogueSettings";
 import { lineTotalOf, patchB2bLine } from "../../utils/orderLine";
 import { designLineFields, repriceDesignLine, designColour, isDesignLine, designChoiceLists, defaultDesignColour, designPhoto, choiceOfLine } from "../../utils/catalogue/designOrderLine";
@@ -112,6 +115,8 @@ const KIDS_MEASUREMENT_FIELDS = {
 
 const measuredFor = (id, kids, size, top, bottom) => [id, !!kids, size || "", top || "", bottom || ""].join("|");
 
+const makeId = () => `${Date.now()}_${Math.random().toString(16).slice(2)}`;
+
 export default function B2bProductForm() {
     const navigate = useNavigate();
     const location = useLocation();
@@ -165,6 +170,11 @@ export default function B2bProductForm() {
     const [availableSizes, setAvailableSizes] = useState(SIZE_OPTIONS);
 
     const [isKidsProduct, setIsKidsProduct] = useState(false);
+    // Accessories (r62_01) are added with a product. The line of the product still
+    // in the form gets this id, so its accessories can already point at it.
+    const [formLineId, setFormLineId] = useState(() => makeId());
+    const [accessoryFor, setAccessoryFor] = useState(null); // the open window: { id, name } of the product, or { id: null } = on its own
+    const accessoryPicked = isAccessory(selectedProduct);
 
     // The adult size chart in effect: the selected vendor's chart
     // (vendors.size_chart_id → size_charts.chart, joined in on selection) layered
@@ -211,7 +221,6 @@ export default function B2bProductForm() {
     const isRestoredRef = useRef(false); // what was kept in this tab is being put back
     const setupRef = useRef({ id: null }); // the product whose usual choices were filled in
     const pickerRef = useRef(null);
-    const makeId = () => `${Date.now()}_${Math.random().toString(16).slice(2)}`;
 
     // ==================== LOAD VENDOR DATA FROM SESSION ====================
     useEffect(() => {
@@ -274,7 +283,7 @@ export default function B2bProductForm() {
         put("tops", setTops); put("bottoms", setBottoms); put("availableSizes", setAvailableSizes);
         put("selectedSize", setSelectedSize); put("quantity", setQuantity);
         put("measurements", setMeasurements); put("showMeasurements", setShowMeasurements); put("activeCategory", setActiveCategory);
-        put("orderItems", setOrderItems); put("deliveryDate", setDeliveryDate); put("modeOfDelivery", setModeOfDelivery); put("orderFlag", setOrderFlag);
+        put("orderItems", setOrderItems); put("formLineId", setFormLineId); put("deliveryDate", setDeliveryDate); put("modeOfDelivery", setModeOfDelivery); put("orderFlag", setOrderFlag);
         put("comments", setComments); put("attachments", setAttachments); put("urgentReason", setUrgentReason); put("chosenReason", setUrgentReason); put("otherUrgentReason", setOtherUrgentReason);
     }, []);
 
@@ -289,12 +298,12 @@ export default function B2bProductForm() {
             selectedProduct, isKidsProduct, designChoice, scannedLabel, selectedTop, selectedBottom, selectedTopColor, selectedBottomColor,
             includesDupatta, selectedDupattaColor, selectedExtrasWithColors, selectedAdditionals, workOpen, tops, bottoms, availableSizes,
             selectedSize, quantity, measurements, showMeasurements, activeCategory,
-            orderItems, deliveryDate, modeOfDelivery, orderFlag, comments, attachments, urgentReason, otherUrgentReason,
+            orderItems, formLineId, deliveryDate, modeOfDelivery, orderFlag, comments, attachments, urgentReason, otherUrgentReason,
         }));
     }, [selectedProduct, isKidsProduct, designChoice, scannedLabel, selectedTop, selectedBottom, selectedTopColor, selectedBottomColor,
         includesDupatta, selectedDupattaColor, selectedExtrasWithColors, selectedAdditionals, workOpen, tops, bottoms, availableSizes,
         selectedSize, quantity, measurements, showMeasurements, activeCategory,
-        orderItems, deliveryDate, modeOfDelivery, orderFlag, comments, attachments, urgentReason, otherUrgentReason]);
+        orderItems, formLineId, deliveryDate, modeOfDelivery, orderFlag, comments, attachments, urgentReason, otherUrgentReason]);
 
     // ==================== FETCH DATA ====================
     useEffect(() => {
@@ -387,6 +396,7 @@ export default function B2bProductForm() {
             extras: selectedExtrasWithColors,
         })
         : null);
+    const accessoryNoColour = accessoryPicked && !!selectedDesign && !currentDesignChoice().colour;
     const onDesignChange = (patch) => {
         if (!selectedDesign || "ready" in patch) return;
         if (patch.otherColour) { setDesignChoice((c) => ({ ...c, colour: "" })); return; }
@@ -434,7 +444,7 @@ export default function B2bProductForm() {
         setSelectedBottom(defaultBottom);
         setSelectedBottomColor(defaultBottom ? defaultColor : { name: "", hex: "" });
         // The size is always chosen: a new product starts with none, and a size the list does not have is cleared.
-        setSelectedSize((cur) => (!isNew && (cur === CUSTOM_SIZE || sizes.includes(cur)) ? cur : ""));
+        setSelectedSize((cur) => (!isNew && (cur === CUSTOM_SIZE || sizes.includes(cur)) ? cur : onlySize(selectedProduct)));
         if (selectedProduct.default_extra) {
             const extra = globalExtras.find(e => e.name === selectedProduct.default_extra);
             if (extra) setSelectedExtrasWithColors([{ name: selectedProduct.default_extra, color: defaultColor, price: extra.price || 0 }]);
@@ -609,8 +619,36 @@ export default function B2bProductForm() {
     };
     const handleDelete = (item) => showPopup({
         title: "Remove this product?", message: `${item.product_name || "The product"} is taken off this order.`,
-        type: "confirm", confirmText: "Remove", cancelText: "Keep", onConfirm: () => setOrderItems(prev => prev.filter(it => it._id !== item._id)),
+        type: "confirm", confirmText: "Remove", cancelText: "Keep", onConfirm: () => {
+            setOrderItems(prev => prev.filter(it => it._id !== item._id));
+            setTimeout(() => askAboutAccessories(item._id, nameOfLine(item)), 0); // after this question has closed
+        },
     });
+    // ── Accessories added with a product, or on their own ──
+    const hasAccessories = products.some(isAccessory);
+    const formLine = selectedProduct ? { _id: formLineId, product_name: selectedProduct.name, extras: selectedExtrasWithColors, includes_dupatta: includesDupatta } : null;
+    const productOf = (id) => (id === formLineId ? formLine : orderItems.find((it) => it._id === id)) || null;
+    const nameOfLine = (line) => line?.design_name || line?.product_name || "";
+    const askAboutAccessories = (id, name) => {
+        const own = accessoriesOf(orderItems, id);
+        if (!own.length) return;
+        showPopup({
+            title: own.length === 1 ? "Remove its accessory too?" : "Remove its accessories too?", type: "confirm", confirmText: own.length === 1 ? "Remove it too" : "Remove them too", cancelText: own.length === 1 ? "Keep it" : "Keep them",
+            message: `${name} was removed. ${own.map((it) => it.product_name).join(", ")} ${own.length === 1 ? "was" : "were"} added with it and can stay on ${own.length === 1 ? "its" : "their"} own.`,
+            onConfirm: () => setOrderItems((prev) => prev.filter((it) => it.goes_with?.id !== id)),
+        });
+    };
+    const addAccessory = async ({ product, design, colour, style, size, quantity: qty, deliveryDate: date }) => {
+        if (design && isPausedChoice(design, accessoryChoice({ product, colour, style, size }))) return "This colour is switched off in the Stock Room, so it can't be ordered. Choose another one.";
+        const parent = productOf(accessoryFor.id);
+        const line = accessoryLine({
+            id: makeId(), product, design, colour, style, size, quantity: qty, settings: catalogueSettings, colors, deliveryDate: date, noPrice: isStockOrder,
+            goesWith: parent ? { id: accessoryFor.id, name: nameOfLine(parent) } : null,
+        });
+        setOrderItems((prev) => addLine(prev, line));
+        setAccessoryFor(null);
+        return null;
+    };
     // Release 40: a design line follows its rules when its garments, size or customisations change.
     const updateItem = (id, patch) => setOrderItems(prev => prev.map((it) => {
         if (it._id !== id) return it;
@@ -667,13 +705,14 @@ export default function B2bProductForm() {
 
     /** The product being filled in, as an order line. */
     const buildLine = () => ({
-        _id: makeId(), product_id: selectedProduct.id, product_name: selectedProduct.name, sku_id: selectedProduct.sku_id,
+        _id: formLineId, product_id: selectedProduct.id, product_name: selectedProduct.name, sku_id: selectedProduct.sku_id,
         top: selectedTop, top_color: selectedTopColor, bottom: selectedBottom, bottom_color: selectedBottomColor,
         includes_dupatta: includesDupatta,
         dupatta_color: includesDupatta ? (selectedDupattaColor || null) : null,
         extras: selectedExtrasWithColors, extras_per_piece: true, additionals: selectedAdditionals.filter(a => a.name?.trim()), size: selectedSize, quantity,
-        price: getBasePrice(), measurements: getRelevantMeasurements(), image_url: selectedProduct.image_url, notes: comments, delivery_date: deliveryDate,
+        price: getBasePrice(), measurements: accessoryPicked ? {} : getRelevantMeasurements(), image_url: selectedProduct.image_url, notes: comments, delivery_date: deliveryDate,
         isKids: isKidsProduct, category: isKidsProduct ? "Kids" : "Women",
+        ...(accessoryPicked ? { accessory_type: selectedProduct.accessory_type } : {}),
         ...designFieldsForNewLine(),
     });
 
@@ -682,6 +721,7 @@ export default function B2bProductForm() {
     const lineProblem = () => {
         if (!designsLoaded) return { title: "One Moment", message: "The catalogue is still loading. Please try again." };
         if (!selectedSize) return { title: "Size Required", message: "Please select a size for this product." };
+        if (accessoryNoColour) return { title: "Colour Required", message: "Please choose the colour." };
         if (!deliveryDate) return { title: "Delivery Date Required", message: "Please select a delivery date." };
         if (deliveryDate < dateIn(0)) return { title: "Delivery Date Has Passed", message: "Please select a new delivery date for this product." };
         if (selectedDesign && isPausedChoice(selectedDesign, currentDesignChoice())) return PAUSED_MESSAGE;
@@ -697,7 +737,8 @@ export default function B2bProductForm() {
         const problem = lineProblem();
         if (problem) { showPopup({ ...problem, type: "warning" }); return; }
         const line = buildLine();
-        setOrderItems(prev => [...prev, line]);
+        setOrderItems(prev => addLine(prev, line));
+        setFormLineId(makeId());
         setSelectedProduct(null); setSelectedTop(""); setSelectedBottom(""); setSelectedTopColor({ name: "", hex: "" }); setSelectedBottomColor({ name: "", hex: "" }); setIncludesDupatta(false); setSelectedDupattaColor("");
         setSelectedExtrasWithColors([]); setSelectedAdditionals([]); setWorkOpen(false); setShowMeasurements(false);
         setSelectedSize(""); setQuantity(1); setMeasurements({}); setComments("");
@@ -731,9 +772,12 @@ export default function B2bProductForm() {
         if (selectedProduct) {
             const problem = lineProblem();
             if (problem) { showPopup({ ...problem, type: "warning" }); return; }
-            finalItems.push(buildLine());
+            finalItems = addLine(finalItems, buildLine());
         }
+        finalItems = settleLinks(finalItems);
         if (finalItems.length === 0) { showPopup({ title: "No Products", message: "Please add at least one product.", type: "warning" }); return; }
+        const undated = finalItems.find((it) => !it.delivery_date);
+        if (undated) { showPopup({ title: "Delivery Date Required", message: `Please choose the delivery date of ${undated.product_name}, with Edit in the order summary.`, type: "warning" }); return; }
         const unnamed = finalItems.find((it) => unnamedWork(it.additionals));
         if (unnamed) { showPopup({ title: "Customisation Not Named", message: `Please write what is changed or added on ${unnamed.product_name}, or remove its price.`, type: "warning" }); return; }
         // A row opened and left empty is not a customisation.
@@ -821,7 +865,39 @@ export default function B2bProductForm() {
     };
     const choiceLists = selectedDesign ? designChoiceLists(selectedDesign) : { dupattas: [], fabrics: [] };
     const photo = (selectedDesign && designPhoto(selectedDesign, currentDesignChoice())) || selectedProduct?.image_url || null;
-    const productOptions = products.map((p) => ({
+    const styles = accessoryStyles(selectedDesign);
+    const pickStyle = (v) => {
+        const s = styles.find((x) => x.value === v);
+        if (!s) return;
+        onDesignChange({ fabric: s.fabric });
+        setSelectedTop(s.top);
+    };
+    // One product of the order summary; an accessory stands under the product it goes with.
+    const cartLine = (item) => {
+        const parent = item.goes_with ? productOf(item.goes_with.id) : null;
+        const twice = parent ? alreadyHas(parent, item.accessory_type) : "";
+        return (
+            <li key={item._id} className={parent ? "is-with" : undefined}>
+                {item.image_url ? <img src={item.image_url} alt="" /> : <span className="of-nophoto" />}
+                <div>
+                    <b>{item.product_name}</b>
+                    <small>{[item.accessory_type ? "Accessory" : getItemCategory(item), sizeText(item.size), `Qty ${item.quantity}`].join(" · ")}</small>
+                    <small>{item.delivery_date ? `Delivery ${formatDate(item.delivery_date)}` : parent ? "Delivery with the product" : "No delivery date"}</small>
+                    {item.extras?.length > 0 && <small>With {item.extras.map((x) => x.name.trim()).join(", ")}</small>}
+                    {parent && <small>With {nameOfLine(parent)}</small>}
+                    {twice && <small className="of-twice">{nameOfLine(parent)} already has {twice}</small>}
+                    <span className="of-cart-foot">
+                        <button type="button" onClick={() => openEdit(item._id)}>Edit</button>
+                        <button type="button" onClick={() => handleDelete(item)}>Remove</button>
+                        {!isStockOrder && <b>{rupees(lineTotalOf(item))}</b>}
+                    </span>
+                    {hasAccessories && !item.accessory_type && <button type="button" className="of-link" onClick={() => setAccessoryFor({ id: item._id, name: nameOfLine(item) })}>+ Add accessory</button>}
+                </div>
+            </li>
+        );
+    };
+    // Accessories are added with "+ Add accessory"; everything else is listed as before.
+    const productOptions = products.filter((p) => p.id === selectedProduct?.id || !isAccessory(p)).map((p) => ({
         label: p.name, value: p.id, search: `${p.sku_id || ""} ${allCelebs(designs[p.id]).join(" ")}`, image: p.image_url || "",
         note: allCelebs(designs[p.id]).length ? `${p.sku_id || ""} · ${wornByText(allCelebs(designs[p.id]))}` : p.sku_id || "",
         meta: isStockOrder || !Number(p.base_price) ? "" : rupees(p.base_price), badge: allCelebs(designs[p.id]).length ? "★ CELEB" : p.new_catalogue ? "NEW" : null,
@@ -836,6 +912,7 @@ export default function B2bProductForm() {
         setWorkOpen(!workOpen);
     };
     const missing = !selectedProduct ? [] : [
+        accessoryNoColour && "colour",
         !selectedSize && "size",
         extraWithoutColour(selectedExtrasWithColors) && "colour of an extra",
         !deliveryDate && "delivery date",
@@ -865,8 +942,14 @@ export default function B2bProductForm() {
                             <Seg label="For" value={isKidsProduct ? "kids" : "women"} onChange={(v) => setIsKidsProduct(v === "kids")}
                                 options={[{ value: "women", label: "Women" }, { value: "kids", label: "Kids" }]} />
                         </div>
-                        <SearchableSelect options={productOptions} value={selectedProduct?.id || ""} onChange={(v) => { setScannedLabel(null); setSelectedProduct(products.find((p) => String(p.id) === String(v)) || null); }}
+                        <SearchableSelect options={productOptions} value={selectedProduct?.id || ""} onChange={(v) => {
+                            if (!v && selectedProduct) askAboutAccessories(formLineId, selectedProduct.name);
+                            setScannedLabel(null); setSelectedProduct(products.find((p) => String(p.id) === String(v)) || null);
+                        }}
                             placeholder={products.length ? "Search a product by name or SKU" : "Loading products"} className="of-product-search" />
+                        {hasAccessories && !selectedProduct && (
+                            <p className="of-only-acc">Only an accessory? <button type="button" className="of-link" onClick={() => setAccessoryFor({ id: null })}>Add it on its own</button></p>
+                        )}
                         {selectedProduct && (
                             <div className="of-product">
                                 {photo ? <img src={photo} alt={selectedProduct.name} /> : <span className="of-nophoto">No photo</span>}
@@ -878,6 +961,7 @@ export default function B2bProductForm() {
                                         {isGifting && <i>Gift</i>}
                                     </p>
                                     {!isStockOrder && <p className="of-price">{rupees(getBasePrice())}</p>}
+                                    {hasAccessories && !accessoryPicked && <button type="button" className="of-link" onClick={() => setAccessoryFor({ id: formLineId, name: selectedProduct.name })}>+ Add accessory</button>}
                                 </div>
                                 <div className="of-product-qty">
                                     <span className="of-label">Quantity</span>
@@ -894,6 +978,23 @@ export default function B2bProductForm() {
 
                     {selectedProduct && (
                         <>
+                            {accessoryPicked ? (
+                                <Section title="Colour">
+                                    {selectedDesign ? (
+                                        <div className="of-grid of-stack">
+                                            <Field label="Colour">
+                                                <SearchableSelect options={designColourOptions(selectedDesign, colors)} value={selectedTopColor.name} onChange={pickTopColour} placeholder="Choose colour" />
+                                            </Field>
+                                            {styles.length > 0 && (
+                                                <Field label="Style">
+                                                    <SearchableSelect options={styles} value={styleOf({ fabric: designChoice.fabric, top: selectedTop })} onChange={pickStyle} placeholder="Choose style" />
+                                                </Field>
+                                            )}
+                                        </div>
+                                    ) : <p className="of-muted">{designsLoaded ? "A one-off piece, sold as it is." : "Loading the colours"}</p>}
+                                    {selectedDesign && !isStockOrder && availableSizes.length === 1 && <DesignSummary line={currentDesignLine()} off={isPausedChoice(selectedDesign, currentDesignChoice())} />}
+                                </Section>
+                            ) : (
                             <Section title="Outfit">
                                 <div className="of-grid">
                                     <Field label="Top">
@@ -932,18 +1033,19 @@ export default function B2bProductForm() {
                                     needed={extraStillNeeded(selectedDesign, currentDesignChoice(), selectedExtrasWithColors)}
                                     colours={colors} defaultColour={selectedTopColor?.name ? selectedTopColor : selectedBottomColor} />
                             </Section>
+                            )}
 
-                            <Section title="Size">
-                                <SizeChips sizes={availableSizes} value={selectedSize} onPick={setSelectedSize} customLabel={CUSTOM_SIZE} onCustom={selectCustomSize} />
+                            {!(accessoryPicked && availableSizes.length === 1) && <Section title="Size">
+                                <SizeChips sizes={availableSizes} value={selectedSize} onPick={setSelectedSize} customLabel={CUSTOM_SIZE} onCustom={accessoryPicked ? null : selectCustomSize} />
                                 {selectedDesign && !isStockOrder && <DesignSummary line={currentDesignLine()} off={isPausedChoice(selectedDesign, currentDesignChoice())} />}
-                            </Section>
+                            </Section>}
 
-                            <Fold title="Measurements" testId="measurements" open={showMeasurements} onToggle={() => setShowMeasurements(!showMeasurements)}
+                            {!accessoryPicked && <Fold title="Measurements" testId="measurements" open={showMeasurements} onToggle={() => setShowMeasurements(!showMeasurements)}
                                 summary={measureCount ? `${measureCount} filled${selectedSize && selectedSize !== CUSTOM_SIZE ? ` (size ${selectedSize})` : ""}. Open to check or change.` : selectedSize === CUSTOM_SIZE ? "A custom size needs its own measurements. Open to enter them in inches." : "Optional. Open to enter them in inches."}>
                                 <MeasureTabs names={groupNames} isActive={(n) => n === groupName} onPick={setActiveCategory} />
                                 <MeasureGrid fields={(isKidsProduct ? KIDS_MEASUREMENT_FIELDS : measurementFields)[groupKey] || []} chart={b2bSizeChart(selectedSize, isKidsProduct) || {}} values={measurements[groupKey]}
                                     onChange={(field, v) => setMeasurements((prev) => ({ ...prev, [groupKey]: { ...(prev[groupKey] || {}), [field]: v } }))} />
-                            </Fold>
+                            </Fold>}
 
                             <Fold title="Customisation" testId="customisation" open={workOpen} onToggle={toggleWork}
                                 summary={namedWork.length
@@ -1002,27 +1104,13 @@ export default function B2bProductForm() {
                         {!anything && <p className="of-muted">Nothing added yet. Search a product or scan its label to start.</p>}
                         {orderItems.length > 0 && (
                             <ul className="of-cart">
-                                {orderItems.map((item) => (
-                                    <li key={item._id}>
-                                        {item.image_url ? <img src={item.image_url} alt="" /> : <span className="of-nophoto" />}
-                                        <div>
-                                            <b>{item.product_name}</b>
-                                            <small>{[getItemCategory(item), `Size ${item.size}`, `Qty ${item.quantity}`].join(" · ")}</small>
-                                            <small>{item.delivery_date ? `Delivery ${formatDate(item.delivery_date)}` : "No delivery date"}</small>
-                                            {item.extras?.length > 0 && <small>With {item.extras.map((x) => x.name.trim()).join(", ")}</small>}
-                                            <span className="of-cart-foot">
-                                                <button type="button" onClick={() => openEdit(item._id)}>Edit</button>
-                                                <button type="button" onClick={() => handleDelete(item)}>Remove</button>
-                                                {!isStockOrder && <b>{rupees(lineTotalOf(item))}</b>}
-                                            </span>
-                                        </div>
-                                    </li>
-                                ))}
+                                {orderItems.filter((it) => !formLine || it.goes_with?.id !== formLineId).map(cartLine)}
                             </ul>
                         )}
                         {selectedProduct && (
-                            <div className="of-now"><b>{selectedProduct.name}</b><small>Being added{selectedSize ? ` · Size ${selectedSize}` : ""} · Qty {quantity}</small></div>
+                            <div className="of-now"><b>{selectedProduct.name}</b><small>Being added{selectedSize ? ` · ${sizeText(selectedSize)}` : ""} · Qty {quantity}</small></div>
                         )}
+                        {formLine && accessoriesOf(orderItems, formLineId).length > 0 && <ul className="of-cart">{accessoriesOf(orderItems, formLineId).map(cartLine)}</ul>}
                         {anything && (
                             <B2bTotals amounts={{ subtotal, taxes, grandTotal: totalOrder, pieces: totalQty }} vendorData={vendorData} stock={isStockOrder} gifting={isGifting} />
                         )}
@@ -1038,12 +1126,21 @@ export default function B2bProductForm() {
                 </aside>
             </div>
 
+            {accessoryFor && (
+                <AccessoryWindow products={products} designs={designs} designsLoaded={designsLoaded} colors={colors} settings={catalogueSettings}
+                    forLine={accessoryFor.id && productOf(accessoryFor.id) ? { ...productOf(accessoryFor.id), name: accessoryFor.name } : null}
+                    deliveryDate={(accessoryFor.id !== formLineId && productOf(accessoryFor.id)?.delivery_date) || deliveryDate} dateLater={accessoryFor.id === formLineId && !!formLine} noPrice={isStockOrder}
+                    onAdd={addAccessory} onClose={() => setAccessoryFor(null)} />
+            )}
+
             {/* ---------- edit a product already in the order ---------- */}
             {editing && (() => {
                 const item = editing;
                 const opts = getProductOptions(item.product_id);
                 const design = isDesignLine(item) ? designs[item.design_id] : null;
                 const kids = item.isKids || false;
+                const accessory = !!item.accessory_type;
+                const lineStyles = accessoryStyles(design);
                 const keys = new Set(["Height"]);
                 [item.top, item.bottom].forEach((g) => { if (g && CATEGORY_KEY_MAP[g]) keys.add(CATEGORY_KEY_MAP[g]); });
                 const names = keys.size > 1 ? [...keys].map((k) => CATEGORY_DISPLAY_NAMES[k]) : ALL_MEASUREMENT_CATEGORIES;
@@ -1059,7 +1156,20 @@ export default function B2bProductForm() {
                                 <button type="button" className="of-btn is-primary" onClick={close}>Done</button>
                             </div>
                             <div className="of-drawer-body">
-                                {isDesignLine(item) && designsLoaded && <DesignLineEditor design={design} item={item} onChange={(patch) => onDesignLineChange(item, patch)} hideColour />}
+                                {isDesignLine(item) && designsLoaded && !(accessory && design) && <DesignLineEditor design={design} item={item} onChange={(patch) => onDesignLineChange(item, patch)} hideColour />}
+                                {accessory ? design && (
+                                    <div className="of-grid of-stack">
+                                        <Field label="Colour">
+                                            <SearchableSelect options={designColourOptions(design, colors)} value={item.design_colour || ""} onChange={(n) => { if (n) onDesignLineChange(item, { design_colour: n }); }} placeholder="Choose colour" />
+                                        </Field>
+                                        {lineStyles.length > 0 && (
+                                            <Field label="Style">
+                                                <SearchableSelect options={lineStyles} value={styleOf(item)} placeholder="Choose style"
+                                                    onChange={(v) => { const s = lineStyles.find((x) => x.value === v); if (s) onDesignLineChange(item, { fabric: s.fabric, top: s.top }); }} />
+                                            </Field>
+                                        )}
+                                    </div>
+                                ) : (
                                 <div className="of-grid">
                                     <Field label="Top"><SearchableSelect options={toOptions(opts.tops)} value={item.top || ""} onChange={(v) => set({ top: v })} placeholder="Choose top" /></Field>
                                     <Field label="Top colour">
@@ -1074,21 +1184,22 @@ export default function B2bProductForm() {
                                         <Field label="Dupatta colour"><SearchableSelect options={toDupattaColorOptions(dupattaColors)} value={item.dupatta_color || ""} onChange={(v) => set({ dupatta_color: v })} placeholder="Choose colour" /></Field>
                                     )}
                                 </div>
+                                )}
 
-                                <h3>Size</h3>
-                                <SizeChips sizes={kids ? KIDS_SIZE_OPTIONS : opts.sizes} value={item.size} onPick={(v) => selectSizeForItem(item, v)} customLabel={CUSTOM_SIZE} onCustom={() => selectCustomSizeForItem(item)} />
+                                {!(accessory && opts.sizes.length <= 1) && <><h3>Size</h3>
+                                <SizeChips sizes={kids ? KIDS_SIZE_OPTIONS : opts.sizes} value={item.size} onPick={(v) => selectSizeForItem(item, v)} customLabel={CUSTOM_SIZE} onCustom={accessory ? null : () => selectCustomSizeForItem(item)} /></>}
 
-                                <h3>Extras</h3>
+                                {!accessory && <><h3>Extras</h3>
                                 <ExtrasPicker all={extrasFor(products.find((p) => p.id === item.product_id), design, design ? choiceOfLine(item) : {})} value={item.extras || []} onChange={(extras) => set(design ? { extras, design_extra: "" } : { extras })}
-                                    needed={design ? extraStillNeeded(design, choiceOfLine(item), item.extras) : ""} colours={colors} defaultColour={item.top_color?.name ? item.top_color : item.bottom_color} />
+                                    needed={design ? extraStillNeeded(design, choiceOfLine(item), item.extras) : ""} colours={colors} defaultColour={item.top_color?.name ? item.top_color : item.bottom_color} /></>}
 
                                 <h3>Customisation</h3>
                                 <ExtraWork rows={item.additionals || []} onChange={(rows) => set({ additionals: rows })} addLabel="Add customisation" noPrice={isStockOrder} />
 
-                                <h3>Measurements (inches)</h3>
+                                {!accessory && <><h3>Measurements (inches)</h3>
                                 <MeasureTabs names={names} isActive={(n) => n === name} onPick={setEditGroup} />
                                 <MeasureGrid fields={(kids ? KIDS_MEASUREMENT_FIELDS : measurementFields)[key] || []} chart={b2bSizeChart(item.size, kids) || {}} values={item.measurements?.[key]}
-                                    onChange={(field, v) => set({ measurements: { ...(item.measurements || {}), [key]: { ...(item.measurements?.[key] || {}), [field]: v } } })} />
+                                    onChange={(field, v) => set({ measurements: { ...(item.measurements || {}), [key]: { ...(item.measurements?.[key] || {}), [field]: v } } })} /></>}
 
                                 <h3>Quantity and delivery</h3>
                                 <div className="of-grid">

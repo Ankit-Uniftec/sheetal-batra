@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { goesWithText } from "../utils/catalogue/accessories";
 import { supabase } from "../lib/supabaseClient";
 import { staffEmail } from "../lib/tabLogin";
 import { useAuth } from "../context/AuthContext";
@@ -455,6 +456,7 @@ export default function OrderDetailPage() {
                       <Photo src={item.image_url} alt={item.product_name} />
                       <div>
                         <div className="of-pv-name"><h3>{item.product_name}</h3>{!ceoStock && <b>{inr(item.price)}</b>}</div>
+                        {goesWithText(item) && <p className="of-muted">{goesWithText(item)}</p>}
                         <ItemFacts item={item} staff={!!(fromAssociate || fromCeo)} />
                         {measured.length > 0 && (
                           <details className="of-pv-measures">

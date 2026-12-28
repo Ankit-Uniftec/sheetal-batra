@@ -128,8 +128,9 @@ export function validateDesign(draft, { existingNames = [], colourNames = [] } =
   const errors = [];
   const name = norm(draft.name);
   if (!name) errors.push("Give the design a name, e.g. Raha.");
-  if (NAME_WORDS.test(name)) errors.push("The design name should be the design only (e.g. Raha). Garments, dupatta and colour are chosen below and added to the name automatically.");
-  if (colourNames.some((c) => c && low(name).includes(low(c)) && low(c).length > 3)) errors.push("The design name contains a colour. Add colours in the Colours part instead.");
+  // An accessory is called what it is ("Separate Potli"), r62_01.
+  if (!draft.accessoryType && NAME_WORDS.test(name)) errors.push("The design name should be the design only (e.g. Raha). Garments, dupatta and colour are chosen below and added to the name automatically.");
+  if (!draft.accessoryType && colourNames.some((c) => c && low(name).includes(low(c)) && low(c).length > 3)) errors.push("The design name contains a colour. Add colours in the Colours part instead.");
   if (existingNames.some((n) => low(n) === low(name))) errors.push(`Another design in this store listing is already called "${name}".`);
   const base = Number(draft.basePrice);
   if (!(base > 0)) errors.push("Enter a starting price above 0.");
@@ -192,11 +193,13 @@ export function rowsForSave(draft) {
     store_category: draft.storeCategory,
     available_size: draft.sizes || [],
     image_url: norm(draft.imageUrl) || norm(firstColour?.imageUrl) || null,
-    top_options: tops.length ? tops : null,
+    // An accessory's piece ("Potli") is not offered as a top on other products.
+    top_options: tops.length && !draft.accessoryType ? tops : null,
+    ...(draft.accessoryType ? { accessory_type: draft.accessoryType } : {}),
     bottom_options: bottoms.length ? bottoms : null,
     default_top: pickOf(tops, draft.defaultTop) || tops[0] || null,
     default_bottom: pickOf(bottoms, draft.defaultBottom) || bottoms[0] || null,
-    default_color: pickOf((draft.colours || []).map((c) => norm(c.colour)).filter(Boolean), draft.defaultColour) || norm(firstColour?.colour) || null,
+    default_color: pickOf((draft.colours || []).map((c) => norm(c.colour)).filter(Boolean), draft.defaultColour) || (draft.accessoryType ? null : norm(firstColour?.colour)) || null,
     has_dupatta: dupattas.some((d) => hasDupatta(d)),
     extra_options: addOns.length ? addOns : null,
     advance_standard_pct: pct(draft.advanceStandard),
@@ -291,6 +294,7 @@ export function draftFromRows(product, colours = [], variations = [], rules = []
     advanceStandard: product.advance_standard_pct ?? "",
     advanceCustom: product.advance_custom_pct ?? "",
     ...(product.genders ? { genders: product.genders, categories: product.categories || [] } : {}),
+    ...(product.accessory_type ? { accessoryType: product.accessory_type } : {}),
     sizes: product.available_size || [],
     imageUrl: product.image_url || "",
     // The design's default top, bottom and colour: a line that changes the top or

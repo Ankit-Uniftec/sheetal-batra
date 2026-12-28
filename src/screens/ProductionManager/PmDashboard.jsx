@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { goesWithText, sizeText } from "../../utils/catalogue/accessories";
 import { LinePlace } from "../../components/StockPlace/StockPlace";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
@@ -821,7 +822,7 @@ function OrderDrawer({ order: o, ctx, onClose, onBack }) {
                 : <Thumb src={it.image_url} alt={it.product_name} large />}
               <div className="pm-product-body">
                 <b>{it.product_name || "–"}</b>
-                <small>{[it.size && `Size ${it.size}`, `Qty ${Number(it.quantity) || 1}`].filter(Boolean).join(" · ")}</small>
+                <small>{[it.size && sizeText(it.size), `Qty ${Number(it.quantity) || 1}`, goesWithText(it)].filter(Boolean).join(" · ")}</small>
                 <LinePlace item={it} />
                 {it.custom_piece_id && <small>Custom piece {it.custom_piece_code} (from stock, as-is): {it.customised}{measurementsText(it.piece_measurements) ? ` · ${measurementsText(it.piece_measurements)}` : ""}</small>}
                 {it.notes && <small>Note: {it.notes}</small>}

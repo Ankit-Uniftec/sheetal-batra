@@ -1,4 +1,5 @@
 import { isCustomMensProduct } from "../itemCategory";
+import { isAccessory } from "./accessories";
 
 // ============================================================
 // Gender and Category of a product (client point 13, r60_01).
@@ -48,9 +49,11 @@ export const tagText = (p) => [p?.genders, p?.categories].map((l) => (l || []).j
  * Whether the order form lists a product under Women, Men or Kids.
  * A product with no gender is listed as it always was: under Women and Kids,
  * and the Custom Men's Product under Men only.
+ * An accessory (r62_01) is never listed here: it is added with "+ Add accessory".
  * @param audience "women" | "men" | "kids"
  */
 export function listedFor(product, audience) {
+  if (isAccessory(product)) return false;
   if (isCustomMensProduct(product)) return audience === "men";
   const genders = product?.genders || [];
   if (!genders.length) return audience !== "men";

@@ -16,16 +16,19 @@ import { CategoriesWindow } from "./TagFields";
 import { categoryOptions, genderFilterOptions, matchesTags, tagLabel, tagText } from "../../utils/catalogue/productTags";
 import { allCelebs, celebsFor } from "../../utils/catalogue/celebrities";
 import { listingName } from "../../utils/storeCategory";
+import { isAccessory } from "../../utils/catalogue/accessories";
 
 // The Shopify ID moved into the product's detail view: a 34-character GID in
 // every row pushed the useful columns off-screen on anything but a wide monitor.
 
 const TYPE_DESIGN = "design";
+const TYPE_ACCESSORY = "accessory";
 const TYPE_OPTIONS = [
   { value: TYPE_DESIGN, label: "Design" },
   { value: TYPE_LXRTS, label: "LXRTS" },
   { value: TYPE_CUSTOM, label: "Custom piece" },
   { value: TYPE_MTO, label: "Made to order" },
+  { value: TYPE_ACCESSORY, label: "Accessory" },
 ];
 
 const STATUS_OPTIONS = [
@@ -288,7 +291,7 @@ function ArchivedList({ view, q, canEditProducts, openArchive }) {
 const cellName = (r) => `${r.product.design_name || ""} - ${comboLabel(r)}`;
 const priceText = (r) => (!r.price ? "—" : r.priceMax > r.price ? `${formatInr(r.price)} to ${formatInr(r.priceMax)}` : formatInr(r.price));
 
-export default function ProductsScreen({ view, openProduct, openDesign, openDesignView, canEditProducts, openImport, onBulkDone, user, setSale, openArchive, initialShow }) {
+export default function ProductsScreen({ view, openProduct, openDesign, openNewAccessory, openDesignView, canEditProducts, openImport, onBulkDone, user, setSale, openArchive, initialShow }) {
   const [show, setShow] = useState(initialShow || "designs");
   const [sale, setSaleFilter] = useState("");
   const [advance, setAdvance] = useState(false);
@@ -329,7 +332,8 @@ export default function ProductsScreen({ view, openProduct, openDesign, openDesi
   const source = show !== "combos" ? view.rowsGrouped : view.rows;
   const rows = useMemo(() => source.filter((r) => {
     if (type === TYPE_DESIGN && !isDesign(r)) return false;
-    if (type && type !== TYPE_DESIGN && (isDesign(r) || r.type !== type)) return false;
+    if (type === TYPE_ACCESSORY && !isAccessory(r.product)) return false;
+    if (type && type !== TYPE_DESIGN && type !== TYPE_ACCESSORY && (isDesign(r) || r.type !== type)) return false;
     if (color && !rowColours(r).includes(color)) return false;
     if (size && !r.stock.sizes.some((s) => sizeLabel(s) === size)) return false;
     if (heldAt && !(r.isDesignGroup ? r.combos.map((c) => c.id) : [r.id])
@@ -381,6 +385,7 @@ export default function ProductsScreen({ view, openProduct, openDesign, openDesi
             <button type="button" className="sr-btn" onClick={() => setBulkNoDiscount(true)}>No-discount amounts</button>
             <button type="button" className="sr-btn" onClick={() => setAdvance(true)}>Advance setting</button>
             {view.tags.ready && <button type="button" className="sr-btn" onClick={() => setCategoriesOpen(true)}>Categories</button>}
+            {view.tags.accessories && <button type="button" className="sr-btn" onClick={openNewAccessory}><Icon name="plus" width={2} />Add accessory</button>}
             <button type="button" className="sr-btn sr-btn-primary" onClick={() => openDesign(null)}><Icon name="plus" width={2} />Add product</button>
           </>
         )}
@@ -402,7 +407,7 @@ export default function ProductsScreen({ view, openProduct, openDesign, openDesi
             : "Every combination of every design as its own row, plus the old products."}</p>
           <ActiveFilters items={[
             { key: "sale", label: "Order forms", value: sale, display: SALE_OPTIONS.find((s) => s.value === sale)?.label, onClear: () => setSaleFilter("") },
-            { key: "type", label: "Type", value: type, display: TYPE_LABELS[type], onClear: () => setType("") },
+            { key: "type", label: "Type", value: type, display: TYPE_OPTIONS.find((t) => t.value === type)?.label, onClear: () => setType("") },
             { key: "gender", label: "Gender", value: gender, display: tagLabel(gender, "Gender"), onClear: () => setGender("") },
             { key: "category", label: "Category", value: category, display: tagLabel(category, "Category"), onClear: () => setCategory("") },
             { key: "store", label: "Store", value: store, onClear: () => setStore("") },
@@ -431,7 +436,9 @@ export default function ProductsScreen({ view, openProduct, openDesign, openDesi
                 {visible.map((r) => {
                   const p = r.product;
                   const sid = shopifyNumber(p.shopify_product_id);
-                  const typeCell = r.isDesignGroup
+                  const typeCell = isAccessory(p)
+                    ? <span>Accessory<span className="sr-muted"> · {p.accessory_type}</span></span>
+                    : r.isDesignGroup
                     ? <span>Design<span className="sr-muted"> · {formatUnits(r.combos.length)} combination{r.combos.length === 1 ? "" : "s"}</span></span>
                     : isDesignRow(r) ? "Design combination"
                     : r.type === TYPE_LXRTS
@@ -475,7 +482,7 @@ export default function ProductsScreen({ view, openProduct, openDesign, openDesi
       {drawer && (
         <FilterDrawer sub={`${formatUnits(rows.length)} of ${formatUnits(source.length)} ${show === "designs" ? "designs" : "rows"}`} onClose={() => setDrawer(false)}
           onClear={clearAll}>
-          <Facet label="Type" options={TYPE_OPTIONS} value={type} onChange={setType} />
+          <Facet label="Type" options={TYPE_OPTIONS.filter((t) => t.value !== TYPE_ACCESSORY || view.tags.accessories)} value={type} onChange={setType} />
           <Facet label="On the order forms" options={SALE_OPTIONS} value={sale} onChange={setSaleFilter} />
           {view.tags.ready && <Facet label="Gender" options={genderFilterOptions} value={gender} onChange={setGender} />}
           {view.tags.ready && (categoryChoices.length > 8 ? (

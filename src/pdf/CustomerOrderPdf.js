@@ -1,4 +1,5 @@
 import React from "react";
+import { goesWithText, topLabel } from "../utils/catalogue/accessories";
 import { getItemCategory } from "../utils/itemCategory";
 import {
   Document,
@@ -251,7 +252,7 @@ const ProductItem = ({ item, order, showPricing = true }) => {
   const codeOff = Number(item?.code_discount) || 0;
 
   return (
-    <View style={styles.productRow}>
+    <View style={styles.productRow} wrap={false}>
       {item.image_url && (
         <Image src={item.image_url} style={styles.productImage} />
       )}
@@ -260,6 +261,7 @@ const ProductItem = ({ item, order, showPricing = true }) => {
         <View style={styles.rowSpaceBetween}>
           <View>
             <Text style={styles.productName}>{safeString(item?.product_name)}</Text>
+            {!!goesWithText(item) && <Text style={styles.label}>{goesWithText(item)}</Text>}
             {showPricing && codesVary && codeOff > 0 && (
               <Text style={[styles.label, pdfStyles.inrText]}>Code {(item.codes || []).join(" + ")}: - {formatINR(codeOff)}</Text>
             )}
@@ -279,7 +281,7 @@ const ProductItem = ({ item, order, showPricing = true }) => {
           {/* Top - only if present */}
           {hasTop && (
             <View style={[styles.productField, { width: "20%" }]}>
-              <Text style={styles.label}>Top</Text>
+              <Text style={styles.label}>{topLabel(item)}</Text>
               <Text style={styles.value}>{safeString(item.top)}</Text>
               {item?.top_color?.hex && (
                 <View style={{ flexDirection: "row", alignItems: "center", marginTop: 3 }}>

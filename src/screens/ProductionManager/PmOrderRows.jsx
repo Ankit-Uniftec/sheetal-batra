@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { goesWithText } from "../../utils/catalogue/accessories";
 import { createPortal } from "react-dom";
 import { fmtDate as formatDate } from "./pmModel";
 import { supabase } from "../../lib/supabaseClient";
@@ -290,6 +291,7 @@ export default function OrderRows({ ctx, rows, disposals = {} }) {
                           {it.product_name && <span className="pmc-kv"><span className="pmc-k">Category</span><b>{getItemCategory(it)}</b></span>}
                           <span className="pmc-kv"><span className="pmc-k">Size</span>{it.size ? <span className="pmo-size-pill">{it.size}</span> : <b>–</b>}</span>
                           <span className="pmc-kv"><span className="pmc-k">Qty</span><b>{Number(it.quantity) || 1}</b></span>
+                          {goesWithText(it) && <span className="pmc-kv"><span className="pmc-k">Goes with</span><b>{it.goes_with.name}</b></span>}
                         </span>
                       </div>
                       {piecesOf(i).length

@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { goesWithText, sizeText, topLabel } from "../../utils/catalogue/accessories";
 import { LinePlace } from "../../components/StockPlace/StockPlace";
 import OrderProofLine from "../../components/OrderProofLine";
 import { fetchProofStatus } from "../../utils/paymentProofs";
@@ -109,9 +110,9 @@ export default function OrderDrawer({ order: o, ctx, onClose, onBack }) {
                   <Thumb src={it.image_url} alt={it.product_name} large />
                   <div className="sa-product-body">
                     <b>{it.product_name || "—"}</b>
-                    <small>{[getItemCategory(it), it.size && `Size ${it.size}`, `Qty ${Number(it.quantity) || 1}`].filter(Boolean).join(" · ")}</small>
+                    <small>{[getItemCategory(it), it.size && sizeText(it.size), `Qty ${Number(it.quantity) || 1}`, goesWithText(it)].filter(Boolean).join(" · ")}</small>
                     <div className="sa-garments">
-                      {it.top && <span><em>Top</em> {it.top} <Swatch c={it.top_color || it.color} /></span>}
+                      {it.top && <span><em>{topLabel(it)}</em> {it.top} <Swatch c={it.top_color || it.color} /></span>}
                       {it.bottom && <span><em>Bottom</em> {it.bottom} <Swatch c={it.bottom_color || it.color} /></span>}
                       {it.includes_dupatta && <span><em>Dupatta</em> <Swatch c={it.dupatta_color} /></span>}
                       {(it.extras || []).map((x, k) => <span key={k}><em>Extra</em> {x.name} <Swatch c={x.color} /></span>)}

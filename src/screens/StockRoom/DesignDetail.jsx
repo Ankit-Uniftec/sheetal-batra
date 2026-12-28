@@ -78,7 +78,7 @@ export default function DesignDetail({ group, view, onClose, openAction, openPro
   const meta = (
     <>
       <span>{p.sku_id || "No SKU"}</span>
-      <Badge tone="plain">Design</Badge>
+      <Badge tone="plain">{p.accessory_type ? `Accessory · ${p.accessory_type}` : "Design"}</Badge>
       <Badge tone="plain">{listingName(p.store_category)}</Badge>
       <StockBadge status={group.status} />
       <SaleBadge row={group} />
@@ -109,7 +109,7 @@ export default function DesignDetail({ group, view, onClose, openAction, openPro
             <button type="button" className="sr-btn" onClick={() => openAction("adjust", { designId, locationId: "", lines: [{ productId: first.id, size: first.stock.sizes[0] || "" }] })}>Recount</button>
           </>
         )}
-        {canEditProducts && <button type="button" className="sr-btn" onClick={() => openEditor(designId)}><Icon name="edit" width={1.7} />Edit design</button>}
+        {canEditProducts && <button type="button" className="sr-btn" onClick={() => openEditor(designId)}><Icon name="edit" width={1.7} />{p.accessory_type ? "Edit accessory" : "Edit design"}</button>}
         {canEditProducts && <button type="button" className="sr-btn" onClick={() => openArchive(p, true)}>Archive</button>}
       </div>
       <div className="sr-stock-hint" style={{ display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap" }}>

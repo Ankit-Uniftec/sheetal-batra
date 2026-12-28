@@ -12,7 +12,8 @@ const notSetUp = (e) => !!e && (["42703", "42P01", "PGRST202", "PGRST204", "PGRS
  * @returns {Promise<{ ready: boolean, categories: string[], byId: Object }>}
  */
 export async function loadProductTags() {
-  const none = { ready: false, categories: [], byId: {} };
+  const accessories = await loadAccessoryTypes();
+  const none = { ready: false, categories: [], byId: accessories.byId, accessories: accessories.ready };
   try {
     const [list, rows] = await Promise.all([
       supabase.from("product_categories").select("name").order("name"),
@@ -23,15 +24,23 @@ export async function loadProductTags() {
       if (!notSetUp(error)) console.warn("Gender and category not read:", error.message);
       return none;
     }
-    return {
-      ready: true,
-      categories: cleanTags((list.data || []).map((r) => r.name)),
-      byId: Object.fromEntries((rows.data || []).map((r) => [String(r.id), { genders: r.genders || [], categories: r.categories || [] }])),
-    };
+    const byId = { ...accessories.byId };
+    (rows.data || []).forEach((r) => { byId[String(r.id)] = { ...byId[String(r.id)], genders: r.genders || [], categories: r.categories || [] }; });
+    return { ready: true, accessories: accessories.ready, categories: cleanTags((list.data || []).map((r) => r.name)), byId };
   } catch (e) {
     console.warn("Gender and category not read:", e.message);
     return none;
   }
+}
+
+/** The accessory types in use (r62_01); { ready: false } when it is not on this database. */
+async function loadAccessoryTypes() {
+  const { data, error } = await supabase.from("products").select("id, accessory_type").not("accessory_type", "is", null).order("id");
+  if (error) {
+    if (!notSetUp(error)) console.warn("Accessories not read:", error.message);
+    return { ready: false, byId: {} };
+  }
+  return { ready: true, byId: Object.fromEntries((data || []).map((r) => [String(r.id), { accessory_type: r.accessory_type }])) };
 }
 
 /** Only the category list, for the product forms. Never throws: a failed read must not stop a form opening. */
