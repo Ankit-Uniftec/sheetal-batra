@@ -19,8 +19,9 @@ import { NOTIFICATION_TYPES, sendNotification } from "../../utils/notificationSe
 import { CalendarIcon, Chips, ClientsIcon, DateRange, Drawer, FilterGroup, GlobalSearch, Icon, MenuIcon, Select } from "./CeoUi";
 import CeoDetail from "./CeoDetail";
 import { B2bPage, ClientsPage, HomePage, OpsPage, ProductsPage, RevenuePage, StoresPage, TargetsPage, VendorsPage } from "./CeoPages";
-import { AccountsPage, CashPage, ExhibitionsPage, LossesPage, OrdersPage, StockPage } from "./CeoWork";
+import { AccountsPage, CashPage, ExhibitionsPage, LossesPage, OrdersPage } from "./CeoWork";
 import { StockOrdersPage } from "./CeoStockOrders";
+import { StockPage } from "./CeoStockPage";
 import { isRevenueOrder, isSaleOrder } from "../../utils/revenue";
 import "./CeoMakeover.css";
 import { usePopup } from "../../components/Popup";
@@ -114,7 +115,9 @@ export default function CEODashboard() {
     const [profiles, setProfiles] = useState([]);
     const [movements, setMovements] = useState([]);
     const [assignments, setAssignments] = useState({ available: false, rows: [] });
-    const [variants, setVariants] = useState({});
+    // Stock Room records, read when the Stock page is first opened.
+    const [stockRoom, setStockRoom] = useState(null);
+    const [loadFailed, setLoadFailed] = useState(false);
     const [historyLoading, setHistoryLoading] = useState(false);
     const [syncedAt, setSyncedAt] = useState(null);
     const [navOpen, setNavOpen] = useState(false);
@@ -198,6 +201,7 @@ export default function CEODashboard() {
     // the page. With no copy, the page opens as soon as the newest orders are here.
     const refresh = useCallback(async (email, hasCopy) => {
         setRefreshing(true);
+        setLoadFailed(false);
         try {
             const corePromise = loadCore();
             if (!hasCopy) {
@@ -229,6 +233,7 @@ export default function CEODashboard() {
             saveSnapshot(email, { orders: finalOrders, ...coreDone, extras });
         } catch (err) {
             console.error("Error fetching data:", err);
+            setLoadFailed(true);
             setHistoryLoading(false);
             setLoading(false);
         } finally {
@@ -1230,7 +1235,7 @@ export default function CEODashboard() {
         b2b: b2bStats,
         b2bUi: { search: b2bSearch, setSearch: setB2bSearch, page: b2bPage, setPage: setB2bPage, merchandiser: b2bMerchandiserFilter, setMerchandiser: setB2bMerchandiserFilter },
         lapsed, saProgress, delayedRows, delayedValue, internalLate, averageOrder, averageOrderGrowth, fairGrowth, pulse, book, cash, health, feed, birthdays, bands, big, months, heat, slow, stages, cities, concentration, promise, walkin,
-        allOrders: orders, orders, allSales, products, setOrders, syncOrders, orderButtons: orderActions.buttons, startCancel: orderActions.startCancel, setProducts, variants, setVariants, showPopup,
+        allOrders: orders, orders, allSales, products, setOrders, syncOrders, orderButtons: orderActions.buttons, startCancel: orderActions.startCancel, setProducts, stockRoom, setStockRoom, historyLoading, showPopup,
         channelOf: getOrderChannelLabel, personOf, isPerson,
         partnerOf: (o) => vendors.find((v) => v.id === o.vendor_id)?.store_brand_name || o.delivery_name || "Unknown",
         storeOrders: (name) => brief.sales.filter((o) => (storeNameOf(o.salesperson_store) || "Other") === storeNameOf(name)),
@@ -1314,7 +1319,7 @@ export default function CEODashboard() {
                         <span><b title={userName}>{String(userName || currentUserEmail).replace(/(^|\s)[a-z]/g, (c) => c.toUpperCase())}</b><small>{syncedAt ? `Data updated ${syncedAt.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" })}` : "Founder"}</small></span>
                     </div>
                     <div className="ceo-foot-actions">
-                        <button type="button" className="ceo-btn" onClick={() => refresh(currentUserEmail, true)} disabled={refreshing}><Icon name="refresh" />{refreshing ? "Updating" : "Refresh"}</button>
+                        <button type="button" className="ceo-btn" onClick={() => { setStockRoom(null); refresh(currentUserEmail, true); }} disabled={refreshing}><Icon name="refresh" />{refreshing ? "Updating" : "Refresh"}</button>
                         <button type="button" className="ceo-btn" onClick={handleLogout}><Icon name="logout" />Log out</button>
                     </div>
                 </div>
@@ -1343,6 +1348,8 @@ export default function CEODashboard() {
                     <div className="ceo-top-end"><NotificationBell userEmail={currentUserEmail} look="soft" /></div>
                 </div>
                 {historyLoading && !loading && <div className="ceo-history">Loading older orders. All-time figures will update in a moment.</div>}
+
+                {loadFailed && !loading && <div className="ceo-history" role="alert">The latest orders could not be loaded, so some figures may be old or missing. Please press Refresh.</div>}
 
                 <div className="ceo-scroll" ref={scrollerRef}>
                     {!loading && (
