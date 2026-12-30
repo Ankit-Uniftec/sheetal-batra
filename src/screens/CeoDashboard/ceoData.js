@@ -132,7 +132,7 @@ export const loadCore = async () => {
     // products_live, not products: reserved barcode rows have NULL inventory.
     fetchAllRows("products_live", (q) => q.select("*").order("name", { ascending: true })),
     supabase.from("salesperson").select("saleperson, role, email, phone, store_name, sales_target, designation"),
-    supabase.from("vendors").select("id, store_brand_name, legal_name, vendor_code, is_active"),
+    supabase.from("vendors").select("id, store_brand_name, legal_name, vendor_code, is_active, location"),
   ]);
   return { products: rows(products), people: rows(people), vendors: rows(vendors) };
 };
@@ -140,18 +140,21 @@ export const loadCore = async () => {
 /** Everything else. A failure in any one of these never stops the page. */
 export const loadExtras = async () => {
   const now = new Date();
-  const [qc, payments, walkins, exhibitions, targets, consignment, profiles, movements] = await Promise.all([
+  const [qc, payments, walkins, exhibitions, targets, storeTargets, consignment, profiles, movements, commsPr, b2bReturns] = await Promise.all([
     quietly(fetchQcRecords({ paged: true }), []),
     quietly(fetchAllRowsParallel("order_payments", (q) => q.select("id, order_id, amount, paid_at, payment_mode").order("id")).then(rows), []),
-    quietly(fetchAllRows("walkins", (q) => q.select("id, sa_email, source, created_at, converted").order("id")).then(rows), []),
+    quietly(fetchAllRows("walkins", (q) => q.select("id, name, phone, sa_email, source, created_at, converted").order("id")).then(rows), []),
     quietly(fetchAllExhibitions(), []),
     quietly(supabase.from("sa_monthly_targets").select("salesperson_email, target_amount, year, month")
       .or(`year.lt.${now.getFullYear()},and(year.eq.${now.getFullYear()},month.lte.${now.getMonth() + 1})`).then(rows), []),
+    quietly(supabase.from("store_monthly_targets").select("store_name, target_amount, year, month").eq("year", now.getFullYear()).eq("month", now.getMonth() + 1).then(rows), []),
     quietly(supabase.from("consignment_inventory").select("*").then(rows), []),
     quietly(fetchAllRows("profiles", (q) => q.select("id, full_name, dob").not("dob", "is", null).order("id")).then(rows), []),
     quietly(fetchAllRowsParallel("external_movements", (q) => q.select("id, order_id, vendor_name, vendor_location, stages_outside, return_date, exit_scan_at, entry_scan_at, is_factory2").order("id")).then(rows), []),
+    quietly(fetchAllRows("comms_pr_performance", (q) => q.select("*").order("id")).then(rows), []),
+    quietly(fetchAllRows("b2b_post_dispatch_actions", (q) => q.select("id, order_id, returned_items, returned_amount").eq("action_type", "return").order("id")).then(rows), []),
   ]);
-  return { qc: qc || [], payments, walkins, exhibitions: exhibitions || [], targets, consignment, profiles, movements };
+  return { qc: qc || [], payments, walkins, exhibitions: exhibitions || [], targets, storeTargets, consignment, profiles, movements, commsPr, b2bReturns };
 };
 
 // ---- Assignments from Today's Brief. The table arrives with r30_01; until then

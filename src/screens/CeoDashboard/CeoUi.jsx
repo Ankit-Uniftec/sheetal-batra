@@ -1,11 +1,13 @@
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import React, { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, ComposedChart, LabelList, Line, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from "recharts";
 import formatIndianNumber from "../../utils/formatIndianNumber";
+import downloadCsv from "../../utils/downloadCsv";
 import { Icon } from "../StockRoom/StockRoomUi";
 import { shortInr } from "./ceoInsights";
+import { fileOf } from "./ceoLists";
 
 // ============================================================
 // CEO dashboard building blocks. Every control here is our own, drawn in the
@@ -113,13 +115,34 @@ export function Delta({ value, inverse = false, suffix = "%" }) {
  * `span` is the card's share of 12 columns on a wide screen; `md` its share on a
  * laptop or tablet. Each row is planned to add up to 12, so no row leaves a hole.
  */
-export function Card({ title, sub, action, onAction, children, className = "", span, md, info }) {
+/** The dashboard's "open a panel" function. Without it (other dashboards), cards show no View Details. */
+export const OpenContext = createContext(null);
+/** Finds the explanation for a name on screen (ceoDefinitions.js). Without it, only an `info` passed in shows. */
+export const InfoContext = createContext(null);
+/** A small label, explained when its name has an explanation. */
+export function Term({ children, info }) {
+  const look = useContext(InfoContext);
+  const text = info || look?.(children);
+  return text ? <InfoTip text={text}>{children}</InfoTip> : children;
+}
+export const CsvButton = ({ list, rows, small }) => (
+  <button type="button" className={`ceo-btn${small ? " is-small" : ""}`} onClick={() => downloadCsv(fileOf(list(), rows))}><Icon name="download" />CSV</button>
+);
+
+// "Click a bar to see the orders." is for the card, not for the list it opens.
+const HINT = /(^|\s)[^.]*\b(Click|View Details|CSV)\b[^.]*\.?/g;
+/** `details` returns the full list behind the card (see ceoLists.js): View Details opens it, CSV saves it. */
+export function Card({ title, sub, action, onAction, children, className = "", span, md, info, details }) {
+  const open = useContext(OpenContext);
+  const look = useContext(InfoContext);
+  const about = info || look?.(title, "card");
+  const list = details && open ? () => ({ title, sub: typeof sub === "string" ? sub.replace(HINT, "").trim() : undefined, ...details() }) : null;
   return (
-    <section className={`ceo-card ${className}`} style={span ? { "--span": span, "--md": md || 12 } : undefined}>
+    <section className={`ceo-card ${className}${list ? " has-details" : ""}`} style={span ? { "--span": span, "--md": md || 12 } : undefined}>
       {(title || action) && (
         <header className="ceo-card-head">
           <div className="ceo-card-titles">
-            {title && <h3>{info ? <InfoTip text={info}>{title}</InfoTip> : title}</h3>}
+            {title && <h3>{about ? <InfoTip text={about}>{title}</InfoTip> : title}</h3>}
             {sub && <p>{sub}</p>}
           </div>
           {action && (
@@ -130,6 +153,12 @@ export function Card({ title, sub, action, onAction, children, className = "", s
         </header>
       )}
       {children}
+      {list && (
+        <footer className="ceo-card-foot">
+          <button type="button" className="ceo-btn is-small" onClick={() => open({ ...list(), type: "list" })}>View Details</button>
+          <CsvButton list={list} small />
+        </footer>
+      )}
     </section>
   );
 }
@@ -140,7 +169,7 @@ export function Tile({ label, value, title, delta, inverse, note, icon, onClick,
     <>
       {icon && <span className={`ceo-tile-ico${tone ? ` is-${tone}` : ""}`}><Icon name={icon} /></span>}
       <span className="ceo-tile-body">
-        <span className="ceo-tile-label">{info ? <InfoTip text={info}>{label}</InfoTip> : label}</span>
+        <span className="ceo-tile-label"><Term info={info}>{label}</Term></span>
         <span className="ceo-tile-value" title={title}>{value}</span>
         <span className="ceo-tile-foot">
           <Delta value={delta} inverse={inverse} />
@@ -500,7 +529,7 @@ export function Table({ columns, rows, rowKey = (r) => r.id, onRow, empty }) {
     <div className="ceo-table-wrap">
       <table className="ceo-table">
         <thead>
-          <tr>{columns.map((c) => <th key={c.key} className={cls(c)}>{c.info ? <InfoTip text={c.info}>{c.label}</InfoTip> : c.label}</th>)}</tr>
+          <tr>{columns.map((c) => <th key={c.key} className={cls(c)}><Term info={c.info}>{c.label}</Term></th>)}</tr>
         </thead>
         <tbody>
           {rows.map((r, i) => (

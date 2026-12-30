@@ -74,6 +74,20 @@ test("cities tidy their names and count clients abroad", () => {
   expect(c.abroadCount).toBe(1);
 });
 
+test("a store pickup counts under the store's city, and one city has one name", () => {
+  const c = cityBoard([
+    order({ mode_of_delivery: "Delhi Store", delivery_city: "" }),
+    order({ mode_of_delivery: "Ambawatta Store", delivery_city: "Jammu" }),
+    order({ mode_of_delivery: "Ludhiana Store" }),
+    order({ mode_of_delivery: "Home Delivery", delivery_city: "WEST", delivery_state: "Delhi" }),
+    order({ mode_of_delivery: "Courier", delivery_city: "GURGAON" }),
+    order({ mode_of_delivery: "Courier", delivery_city: "Gurugram" }),
+    order({ mode_of_delivery: "Courier", delivery_city: "SOUTH GOA", delivery_state: "Goa" }),
+    order({ mode_of_delivery: "Home Delivery" }),
+  ]);
+  expect(Object.fromEntries(c.rows.map((r) => [r.name, r.orders.length]))).toEqual({ Delhi: 3, Ludhiana: 1, Gurugram: 2, "South Goa": 1, "Not Recorded": 1 });
+});
+
 test("months come back oldest first, including empty ones", () => {
   const m = monthlySeries([order({ net_total: 500 })], NOW, 3);
   expect(m.map((x) => x.name)).toEqual(["Sep 26", "Oct 26", "Nov 26"]);
