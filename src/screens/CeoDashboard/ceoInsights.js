@@ -16,7 +16,7 @@ import { storeNameOf } from "../../utils/stores";
 
 export const orderRevenue = (o) => totalNetSbRevenue([o]);
 export const sumRevenue = (orders) => totalNetSbRevenue(orders);
-const grossOf = (o) => Number(o.net_total ?? o.grand_total_after_discount ?? o.grand_total ?? 0);
+export const grossOf = (o) => Number(o.net_total ?? o.grand_total_after_discount ?? o.grand_total ?? 0);
 const inRangeOf = (range, ts) => {
   if (!range) return false;
   const t = new Date(ts).getTime();
@@ -155,7 +155,10 @@ export function channelMovers(sales, previousSales, channelOf) {
     .sort((a, b) => b.current - a.current);
 }
 
-const productKey = (name) => String(name || "Unknown").trim();
+/** One design however it is typed: "HAAYAT - LONG KAFTAN" and "Haayat - Long  Kaftan" are the same. */
+export const designKey = (name) => String(name || "Unknown").trim().replace(/\s+/g, " ").toLowerCase();
+/** Of two spellings, the one that is not all capitals. */
+export const nicerName = (a, b) => (a === a.toUpperCase() && b !== b.toUpperCase() ? b : a);
 
 /** Designs ranked by money, with images, and what is rising or falling. */
 /**
@@ -181,45 +184,47 @@ export const itemShare = (order, item) => orderItemShares(order)[(order.items ||
 
 export function productBoard(sales, previousSales, products) {
   const byName = {};
-  (products || []).forEach((p) => { if (p.name) byName[productKey(p.name)] = p; });
+  (products || []).forEach((p) => { if (p.name) byName[designKey(p.name)] = p; });
   const add = (map, order, item, amount) => {
-    const name = productKey(itemGroupName(item));
-    if (!map[name]) {
-      map[name] = {
-        name, revenue: 0, qty: 0, orders: new Set(),
-        image: item.image_url || byName[name]?.image_url || null,
-      };
+    const typed = String(itemGroupName(item) || "Unknown").trim();
+    const key = designKey(typed);
+    if (!map[key]) {
+      map[key] = { key, name: typed, revenue: 0, qty: 0, orders: new Set(), image: byName[key]?.image_url || null };
     }
-    map[name].revenue += amount;
-    map[name].qty += Number(item.quantity) || 1;
-    map[name].orders.add(order.id);
+    const row = map[key];
+    row.name = byName[key]?.name?.trim() || nicerName(row.name, typed);
+    row.image = row.image || item.image_url || null;
+    row.revenue += amount;
+    row.qty += Number(item.quantity) || 1;
+    row.orders.add(order.id);
   };
   const cur = {};
   const prev = {};
   const addOrder = (map, o) => {
     const shares = orderItemShares(o);
-    (o.items || []).forEach((it, i) => add(map, o, it, shares[i]));
+    (o.items || []).forEach((it, i) => { if (it && !it.is_charge) add(map, o, it, shares[i]); });
   };
   (sales || []).forEach((o) => addOrder(cur, o));
   (previousSales || []).forEach((o) => addOrder(prev, o));
   const rows = Object.values(cur).map((p) => ({
     ...p,
     orders: p.orders.size,
-    previous: prev[p.name]?.revenue || 0,
-    delta: p.revenue - (prev[p.name]?.revenue || 0),
-    product: byName[p.name] || null,
+    previous: prev[p.key]?.revenue || 0,
+    delta: p.revenue - (prev[p.key]?.revenue || 0),
+    product: byName[p.key] || null,
   })).sort((a, b) => b.revenue - a.revenue);
+  const allRising = rows.filter((r) => r.previous > 0 && r.delta > 0).sort((a, b) => b.delta - a.delta);
+  const allFalling = Object.values(prev)
+    .map((p) => ({ name: p.name, image: p.image, previous: p.revenue, revenue: cur[p.key]?.revenue || 0, qty: cur[p.key]?.qty || 0 }))
+    .map((p) => ({ ...p, delta: p.revenue - p.previous }))
+    .filter((p) => p.delta < 0)
+    .sort((a, b) => a.delta - b.delta);
   return {
-    rows,
+    rows, allRising, allFalling,
     top: rows.slice(0, 10),
     bottom: [...rows].sort((a, b) => a.revenue - b.revenue).slice(0, 10),
-    rising: rows.filter((r) => r.previous > 0 && r.delta > 0).sort((a, b) => b.delta - a.delta).slice(0, 5),
-    falling: Object.values(prev)
-      .map((p) => ({ name: p.name, image: p.image, previous: p.revenue, revenue: cur[p.name]?.revenue || 0 }))
-      .map((p) => ({ ...p, delta: p.revenue - p.previous }))
-      .filter((p) => p.delta < 0)
-      .sort((a, b) => a.delta - b.delta)
-      .slice(0, 5),
+    rising: allRising.slice(0, 5),
+    falling: allFalling.slice(0, 5),
   };
 }
 
@@ -282,6 +287,8 @@ export function clientMix(allSales, inPeriod) {
     newRevenue, returningRevenue,
     newCount: newSet.size,
     returningCount: returningSet.size,
+    newPhones: [...newSet],
+    returningPhones: [...returningSet],
     returningShare: total ? (returningRevenue / total) * 100 : 0,
   };
 }
@@ -311,15 +318,22 @@ export function lapsedVips(allSales, now = new Date(), days = 180, limit = 10) {
  * made in it. Cancellations go by the day they were cancelled, the same rule as
  * the Cancellations page, so the two pages always show the same figure.
  */
+export const wasReturned = (o) => !!o.return_reason;
+export const wasExchanged = (o) => !!o.exchange_reason;
+export const wasRefunded = (o) => !!(o.refund_reason || o.refund_status);
+/** The orders behind the returned, exchanged and refunded figures. */
+export const aftercareOrders = (orders, inPeriod, test) =>
+  (orders || []).filter((o) => inPeriod(o.created_at) && !o.is_stock_order && !o.is_alteration && test(o));
+
 export function aftercare(orders, inPeriod) {
   const out = { refunds: { count: 0, value: 0 }, returns: { count: 0, value: 0 }, exchanges: { count: 0, value: 0 }, cancellations: { count: 0, value: 0 } };
   (orders || []).forEach((o) => {
     if (isSaleCancellation(o) && inPeriod(cancelledAtOf(o))) { out.cancellations.count += 1; out.cancellations.value += orderValue(o); }
     if (!inPeriod(o.created_at) || o.is_stock_order || o.is_alteration) return;
     const v = grossOf(o);
-    if (o.refund_reason || o.refund_status) { out.refunds.count += 1; out.refunds.value += v; }
-    if (o.return_reason) { out.returns.count += 1; out.returns.value += v; }
-    if (o.exchange_reason) { out.exchanges.count += 1; out.exchanges.value += v; }
+    if (wasRefunded(o)) { out.refunds.count += 1; out.refunds.value += v; }
+    if (wasReturned(o)) { out.returns.count += 1; out.returns.value += v; }
+    if (wasExchanged(o)) { out.exchanges.count += 1; out.exchanges.value += v; }
   });
   return out;
 }

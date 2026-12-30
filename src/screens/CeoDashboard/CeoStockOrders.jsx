@@ -113,7 +113,7 @@ export function StockOrdersPage({ ctx }) {
     try { await downloadWarehousePdf(order, null, true); } catch (err) { console.error("Warehouse PDF failed:", err); } finally { setPdfBusy(null); }
   };
   const exportCsv = () => downloadCsv({
-    filename: `stock_orders_${new Date().toISOString().slice(0, 10)}`,
+    filename: "stock_orders",
     headers: ["Order No", "Stock For", "Design", "SKU", "Size", "Quantity", "Top", "Top Colour", "Bottom", "Bottom Colour", "Dupatta", "Dupatta Colour", "Status", "Production Head", "Raised By", "Order Date", "Delivery Date", "Overdue", "Notes"],
     rows: list.flatMap((r) => (itemsOf(r.order).length ? itemsOf(r.order) : [{}]).map((it) => [
       r.order.order_no || "", getOrderChannelLabel(r.order), it.product_name || "", it.sku_id || "", it.size || "", Number(it.quantity) || 1,

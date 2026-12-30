@@ -7,7 +7,7 @@ import LogoLoader from "../../components/LogoLoader";
 import NotificationBell from "../../components/NotificationBell";
 import { fetchAllExhibitions, totalNetSbRevenue } from "../../utils/exhibitionService";
 import useFilterParam from "../../hooks/useFilterParam";
-import { buildAttention, buildBrief, buildHighlights, headline, itemShare, lapsedVips, revenueSeries } from "./ceoInsights";
+import { buildAttention, buildBrief, buildHighlights, headline, itemShare, lapsedVips, productBoard, revenueSeries } from "./ceoInsights";
 import {
   biggestOrders, birthdaysSoon, briefItems, cashIn, cityBoard, clientConcentration, dateKey, dayHeat, deliveryPromise, dueSoonBoard, exhibitionBoard, healthBoard, monthlySeries, orderBook, priceBands, slowDesigns, stageBoard, targetCoach, todayPulse, vendorBoard, walkinFunnel,
 } from "./ceoOwner";
@@ -16,12 +16,15 @@ import useOrderActions from "../OrderView/useOrderActions";
 import "../OrderForm/orderForm.css";
 import "../OrderView/orderView.css";
 import { NOTIFICATION_TYPES, sendNotification } from "../../utils/notificationService";
-import { CalendarIcon, Chips, ClientsIcon, DateRange, Drawer, FilterGroup, GlobalSearch, Icon, MenuIcon, Select } from "./CeoUi";
+import { CalendarIcon, Chips, ClientsIcon, DateRange, Drawer, FilterGroup, GlobalSearch, Icon, InfoContext, MenuIcon, OpenContext, Select } from "./CeoUi";
+import { infoFor } from "./ceoDefinitions";
+import { CommsPage } from "./CeoComms";
 import CeoDetail from "./CeoDetail";
 import { B2bPage, ClientsPage, HomePage, OpsPage, ProductsPage, RevenuePage, StoresPage, TargetsPage, VendorsPage } from "./CeoPages";
 import { AccountsPage, CashPage, ExhibitionsPage, LossesPage, OrdersPage } from "./CeoWork";
 import { StockOrdersPage } from "./CeoStockOrders";
 import { StockPage } from "./CeoStockPage";
+import { ageBoard } from "./ceoAges";
 import { isRevenueOrder, isSaleOrder } from "../../utils/revenue";
 import "./CeoMakeover.css";
 import { usePopup } from "../../components/Popup";
@@ -31,6 +34,7 @@ import { usePeriodFilterParam, comparisonPeriodRange, inRange, periodLabel, PERI
 import { summariseQcFails, isOrderStillRunning, computeStatusStats } from "../../utils/productionMetrics";
 import { cleanMerchandiserName } from "../../utils/merchandiserName";
 import { storeNameOf } from "../../utils/stores";
+import { isB2bDispatched } from "../../utils/postDispatch";
 
 // Comparison options (like Shopify)
 const COMPARISON_OPTIONS = [
@@ -85,6 +89,9 @@ const dayLabel = (ts) => {
 
 
 
+// Who sells in a store. Store managers take orders too.
+const SELLING_ROLES = ["salesperson", "sa_services", "store_manager"];
+
 export default function CEODashboard() {
     const { showPopup, PopupComponent } = usePopup();
     const navigate = useNavigate();
@@ -114,6 +121,18 @@ export default function CEODashboard() {
     const [exhibitions, setExhibitions] = useState([]);
     const [profiles, setProfiles] = useState([]);
     const [movements, setMovements] = useState([]);
+    // Comms orders are no sales: kept apart from `orders`, for the Comms page only.
+    const [comms, setComms] = useState([]);
+    const [commsPr, setCommsPr] = useState([]);
+    const [b2bReturns, setB2bReturns] = useState([]);
+    const [storeTargets, setStoreTargets] = useState([]);
+    // Branches of one partner share a name: those also show their location.
+    const vendorNames = useMemo(() => {
+        const clean = (v) => String(v.store_brand_name || "").trim();
+        const times = {};
+        vendors.forEach((v) => { const k = clean(v).toLowerCase(); times[k] = (times[k] || 0) + 1; });
+        return Object.fromEntries(vendors.map((v) => [v.id, times[clean(v).toLowerCase()] > 1 && v.location ? `${clean(v)}, ${v.location}` : clean(v)]));
+    }, [vendors]);
     const [assignments, setAssignments] = useState({ available: false, rows: [] });
     // Stock Room records, read when the Stock page is first opened.
     const [stockRoom, setStockRoom] = useState(null);
@@ -195,6 +214,9 @@ export default function CEODashboard() {
         setConsignmentInventory(x.consignment || []);
         setProfiles(x.profiles || []);
         setMovements(x.movements || []);
+        setCommsPr(x.commsPr || []);
+        setB2bReturns(x.b2bReturns || []);
+        setStoreTargets(x.storeTargets || []);
     }, []);
 
     // Show the saved copy at once if there is one, then bring in fresh data behind
@@ -217,12 +239,15 @@ export default function CEODashboard() {
             const allRows = await loadOrders((rows, done) => {
                 if (hasCopy) return;
                 setOrders(clean(rows));
+                setComms(rows.filter((o) => o.is_comms));
                 setLoading(false);
                 if (done) setHistoryLoading(false);
             });
             const extras = await extrasPromise;
             const finalOrders = clean(allRows);
+            const commsOrders = allRows.filter((o) => o.is_comms);
             setOrders(finalOrders);
+            setComms(commsOrders);
             setProducts(coreDone.products);
             setSalespersonTable(coreDone.people);
             setVendors(coreDone.vendors);
@@ -230,7 +255,7 @@ export default function CEODashboard() {
             setHistoryLoading(false);
             setLoading(false);
             setSyncedAt(new Date());
-            saveSnapshot(email, { orders: finalOrders, ...coreDone, extras });
+            saveSnapshot(email, { orders: finalOrders, comms: commsOrders, ...coreDone, extras });
         } catch (err) {
             console.error("Error fetching data:", err);
             setLoadFailed(true);
@@ -265,6 +290,7 @@ export default function CEODashboard() {
             const snap = await readSnapshot(email);
             if (snap?.orders?.length) {
                 setOrders(snap.orders);
+                setComms(snap.comms || []);
                 setProducts(snap.products || []);
                 setSalespersonTable(snap.people || []);
                 setVendors(snap.vendors || []);
@@ -416,9 +442,8 @@ export default function CEODashboard() {
                 }
             });
         });
-        const topColors = Object.values(colorSales)
-            .sort((a, b) => b.sales - a.sales)
-            .slice(0, 10);
+        const allColors = Object.values(colorSales).sort((a, b) => b.sales - a.sales);
+        const topColors = allColors.slice(0, 10);
 
         // 3. Sales by Store / Channel
         const storeSales = {};
@@ -440,9 +465,8 @@ export default function CEODashboard() {
             salespersonData[sp].discount += Number(order.discount_amount || 0);
             salespersonData[sp].count += 1;
         });
-        const salesBySalesperson = Object.values(salespersonData)
-            .sort((a, b) => b.sales - a.sales)
-            .slice(0, 10);
+        // Everyone, not a top 10: the discount card ranks them by discount instead.
+        const salesBySalesperson = Object.values(salespersonData).sort((a, b) => b.sales - a.sales);
 
         // 5. Alteration by Outfit (filter alteration orders)
         const alterationOrders = orders.filter(o => o.is_alteration && inAnalyticsPeriod(o.created_at));
@@ -455,9 +479,7 @@ export default function CEODashboard() {
                 outfitAlterations[outfit].count += 1;
             });
         });
-        const alterationsByOutfit = Object.values(outfitAlterations)
-            .sort((a, b) => b.count - a.count)
-            .slice(0, 10);
+        const alterationsByOutfit = Object.values(outfitAlterations).sort((a, b) => b.count - a.count);
 
         // 6. Alteration by Customers
         const customerAlterations = {};
@@ -472,7 +494,7 @@ export default function CEODashboard() {
 
         return {
             topProducts,
-            topColors,
+            topColors, allColors,
             salesByStore,
             salesBySalesperson,
             alterationsByOutfit,
@@ -657,7 +679,7 @@ export default function CEODashboard() {
 
         return {
             totalClients, repeatRate: repeatRate.toFixed(1), newClientsCount: newClients.length,
-            currentClients, clientsTotalPages, sortedClients,
+            currentClients, clientsTotalPages, sortedClients, everyone: [...clients].sort((a, b) => b.totalSpend - a.totalSpend),
             segmentation, storeClients: Object.values(storeClients).sort((a, b) => b.spend - a.spend),
             topClients: [...clients].sort((a, b) => b.totalSpend - a.totalSpend).slice(0, 10),
             storeList,
@@ -699,16 +721,20 @@ export default function CEODashboard() {
             const vendorInfo = o.vendor_id ? vendors.find(v => v.id === o.vendor_id) : null;
             return {
                 key: vendorInfo?.id || (o.delivery_name || "").trim().toLowerCase() || "unknown",
-                name: vendorInfo?.store_brand_name || o.delivery_name || "Unknown",
+                name: vendorNames[o.vendor_id] || o.delivery_name || "Unknown",
             };
         };
 
         const clientSales = {};
         currentB2b.forEach(o => {
             const { key: client, name } = b2bClientKey(o);
-            if (!clientSales[client]) clientSales[client] = { name, sales: 0, orders: 0, advance: 0, balance: 0, firstSeen: o.created_at };
+            if (!clientSales[client]) clientSales[client] = { name, sales: 0, orders: 0, advance: 0, balance: 0, firstSeen: o.created_at, delivered: 0, pending: 0, list: [] };
             clientSales[client].sales += orderNetRevenue(o);
             clientSales[client].orders += 1;
+            clientSales[client].list.push(o);
+            // An order the approver turned down is neither delivered nor on its way.
+            if (isB2bDispatched(o)) clientSales[client].delivered += 1;
+            else if (o.approval_status !== "rejected") clientSales[client].pending += 1;
             // Collections, not the order-time advance — read total_paid.
             clientSales[client].advance += Number(o.total_paid ?? o.advance_payment) || 0;
             clientSales[client].balance += Math.max(0, Number(o.net_total ?? o.grand_total_after_discount ?? o.grand_total ?? 0) - (Number(o.total_paid ?? o.advance_payment) || 0));
@@ -733,18 +759,10 @@ export default function CEODashboard() {
             }
         });
         const newClientsCount = Object.entries(allClientFirstOrders).filter(([, firstOrder]) => inPeriod(firstOrder)).length;
+        const newPartners = Object.entries(clientSales).filter(([k]) => inPeriod(allClientFirstOrders[k])).map(([, c]) => c);
 
-        // Product analysis from B2B orders
-        const productSales = {};
-        currentB2b.forEach(o => {
-            (o.items || []).forEach(item => {
-                const name = itemGroupName(item);
-                if (!productSales[name]) productSales[name] = { name, qty: 0, revenue: 0 };
-                productSales[name].qty += Number(item.quantity || 1);
-                productSales[name].revenue += itemShare(o, item);
-            });
-        });
-        const topB2bProducts = Object.values(productSales).sort((a, b) => b.revenue - a.revenue).slice(0, 10);
+        // Designs in B2B orders, ranked the same way as on the Designs page
+        const topB2bProducts = productBoard(currentB2b, [], products).rows;
 
         const allClientSales = Object.values(clientSales).sort((a, b) => b.sales - a.sales);
         // Money actually collected (drives totalB2bBalance below), so total_paid.
@@ -767,11 +785,11 @@ export default function CEODashboard() {
             buyoutOrders: buyoutOrders.length, buyoutValue,
             consignmentOrders: consignmentOrders.length, consignmentValue,
             clientOrderOrders: clientOrderOrders.length, clientOrderValue,
-            currentB2bClients, b2bTotalPages, allClientSales,
+            currentB2bClients, b2bTotalPages, allClientSales, filteredPartners: filteredB2b,
             advancePending: allClientSales.filter(c => c.balance > 0).sort((a, b) => b.balance - a.balance),
-            merchandiserList, topB2bProducts,
+            merchandiserList, topB2bProducts, newPartners, currentOrders: currentB2b,
         };
-    }, [orders, inPeriod, periodRangeValue, b2bSearch, b2bPage, b2bMerchandiserFilter, salespersonTable, vendors]);
+    }, [orders, inPeriod, periodRangeValue, b2bSearch, b2bPage, b2bMerchandiserFilter, salespersonTable, vendors, products]);
 
     // ═══════════════════════════════════════════════════════════
     // NEW: ENHANCED INVENTORY (Delayed deliveries)
@@ -799,7 +817,7 @@ export default function CEODashboard() {
         });
 
         return {
-            totalDiscount, discountPercent,
+            totalDiscount, discountPercent, orders: validOrders,
             channelDiscounts: Object.values(channelDiscounts).sort((a, b) => b.discount - a.discount),
         };
     }, [orders, inPeriod]);
@@ -911,6 +929,16 @@ export default function CEODashboard() {
             if (o.exchange_reason) { saIssues[sp].exchanges++; saIssues[sp].total += Number(o.net_total ?? o.grand_total_after_discount ?? o.grand_total ?? 0); }
             if (o.status === "cancelled") { saIssues[sp].cancellations++; saIssues[sp].total += Number(o.net_total ?? o.grand_total_after_discount ?? o.grand_total ?? 0); }
         });
+        // Everyone who can sell in a store, with zeros for those with no sale in the period.
+        const listed = new Set(Object.keys(saMap).map(n => n.trim().toLowerCase()));
+        const saAll = [...saBreakdown];
+        salespersonTable.filter(s => SELLING_ROLES.includes(s.role) && (s.store_name || "").toLowerCase() !== "b2b").forEach(s => {
+            const name = String(s.saleperson || s.email || "").trim();
+            if (!name || listed.has(name.toLowerCase())) return;
+            listed.add(name.toLowerCase());
+            saAll.push({ name, store: storeNameOf(s.store_name) || "Other", revenue: 0, orders: 0, items: 0, discount: 0, newClients: 0 });
+        });
+
         const saIssuesList = Object.values(saIssues).sort((a, b) => (b.refunds + b.returns + b.exchanges + b.cancellations) - (a.refunds + a.returns + a.exchanges + a.cancellations));
         const maxIssueSA = saIssuesList.length > 0 ? saIssuesList[0] : null;
 
@@ -927,8 +955,8 @@ export default function CEODashboard() {
         });
         const dailySalesData = Object.values(dailySales).sort((a, b) => a.fullDate.localeCompare(b.fullDate));
 
-        return { storeBreakdown, saBreakdown, topDays, saIssuesList, maxIssueSA, dailySalesData, storeNames: storeBreakdown.map(s => s.name) };
-    }, [orders, inPeriod]);
+        return { storeBreakdown, saBreakdown, saAll, topDays, saIssuesList, maxIssueSA, dailySalesData, storeNames: storeBreakdown.map(s => s.name) };
+    }, [orders, inPeriod, salespersonTable]);
 
 
     // ═══════════════════════════════════════════════════════════
@@ -946,7 +974,8 @@ export default function CEODashboard() {
         // (comms orders are filtered out of `orders`). null until loaded so the
         // card can show "—" rather than a green 0.
         const orderIds = new Set(orders.map(o => o.id));
-        const qc = qcLoaded ? summariseQcFails(qcRecords.filter(r => orderIds.has(r.order_id) && inPeriod(r.created_at))) : null;
+        const checks = qcLoaded ? qcRecords.filter(r => orderIds.has(r.order_id) && inPeriod(r.created_at)) : null;
+        const qc = checks ? summariseQcFails(checks) : null;
 
         // In Production / backlog from the real warehouse_stage signal.
         // orders.status "in_production" and production_status are dead — this
@@ -959,6 +988,7 @@ export default function CEODashboard() {
             qcFailCount: qc ? qc.fail : null,
             qcFailRate: qc && qc.inspected > 0 ? qc.ratePct.toFixed(1) : null,
             qcInspected: qc ? qc.inspected : 0,
+            qcFails: (checks || []).filter(r => r.result === "fail" && r.is_override !== true),
             backlogCount: stats.orderReceived,
             delayed: delayed.slice(0, 15),
             inProductionCount: stats.inProd,
@@ -1018,6 +1048,7 @@ export default function CEODashboard() {
     const stages = useMemo(() => stageBoard(orders), [orders]);
     const concentration = useMemo(() => clientConcentration(allSales), [allSales]);
     const birthdays = useMemo(() => birthdaysSoon(profiles, allSales), [profiles, allSales]);
+    const ages = useMemo(() => ageBoard(brief.sales, allSales, profiles), [brief.sales, allSales, profiles]);
     const exhibitionRows = useMemo(() => exhibitionBoard(exhibitions, allSales), [exhibitions, allSales]);
     const peopleByEmail = useMemo(() => Object.fromEntries(salespersonTable.map((s) => [String(s.email || "").toLowerCase(), s])), [salespersonTable]);
     const walkin = useMemo(() => walkinFunnel(walkins, inPeriod, peopleByEmail), [walkins, inPeriod, peopleByEmail]);
@@ -1040,8 +1071,9 @@ export default function CEODashboard() {
     }, [orders]);
     const delayedValue = useMemo(() => delayedRows.reduce((s, o) => s + Number(o.net_total ?? o.grand_total_after_discount ?? o.grand_total ?? 0), 0), [delayedRows]);
 
-    // Each person's target: this month's row, or the most recent one before it.
-    const saProgress = useMemo(() => {
+    // Everyone who sells, with this month's sales and their target: this month's
+    // row, or the most recent one before it (0 when none was ever set).
+    const team = useMemo(() => {
         const now = new Date();
         const latest = {};
         monthlyTargets.forEach((r) => {
@@ -1057,14 +1089,16 @@ export default function CEODashboard() {
             soldBy[e] = (soldBy[e] || 0) + orderNetRevenue(o);
         });
         return salespersonTable
-            .filter((s) => ["salesperson", "sa_services"].includes(s.role))
             .map((s) => {
                 const e = String(s.email || "").toLowerCase();
-                return { email: e, name: String(s.saleperson || e).trim(), store: storeNameOf(s.store_name), target: latest[e]?.amount || Number(s.sales_target) || 0, sold: soldBy[e] || 0 };
+                return { email: e, name: String(s.saleperson || e).trim(), store: storeNameOf(s.store_name), role: s.role, target: latest[e]?.amount || Number(s.sales_target) || 0, sold: soldBy[e] || 0 };
             })
-            .filter((r) => r.target > 0)
-            .sort((a, b) => (b.sold / b.target) - (a.sold / a.target));
+            // A GM or anyone else who sold this month is listed too.
+            .filter((r) => SELLING_ROLES.includes(r.role) || (r.email && r.sold > 0 && r.role !== "merchandiser"))
+            .sort((a, b) => Number(b.target > 0) - Number(a.target > 0) || (a.target > 0 ? b.sold / b.target - a.sold / a.target : b.sold - a.sold) || a.name.localeCompare(b.name));
     }, [monthlyTargets, salespersonTable, allOrders]);
+    // The team's target figures count only the Sales Associates who have one.
+    const saProgress = useMemo(() => team.filter((r) => r.target > 0 && ["salesperson", "sa_services"].includes(r.role)), [team]);
 
     const attention = useMemo(() => buildAttention({
         pendingExhibitions,
@@ -1106,7 +1140,19 @@ export default function CEODashboard() {
     }, [movements, orders, channelFilter]);
     const vendorStats = useMemo(() => vendorBoard(scopedMovements, inPeriod), [scopedMovements, inPeriod]);
     const dueSoon = useMemo(() => dueSoonBoard(book.dueWeek), [book]);
-    const coach = useMemo(() => targetCoach(saProgress), [saProgress]);
+    // A store with its own target this month is measured on everything the store sold.
+    const storeGoals = useMemo(() => {
+        const now = new Date();
+        const goals = Object.fromEntries(storeTargets.filter((r) => r.year === now.getFullYear() && r.month === now.getMonth() + 1).map((r) => [storeNameOf(r.store_name), { target: Number(r.target_amount) || 0, sold: 0 }]));
+        if (Object.keys(goals).length) allOrders.forEach((o) => {
+            const goal = goals[storeNameOf(o.salesperson_store)];
+            if (!goal || o.is_b2b || !isSaleOrder(o)) return;
+            const d = new Date(o.created_at);
+            if (d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth()) goal.sold += orderNetRevenue(o);
+        });
+        return goals;
+    }, [storeTargets, allOrders]);
+    const coach = useMemo(() => targetCoach(saProgress, new Date(), storeGoals), [saProgress, storeGoals]);
     const peopleTotal = useMemo(() => salespersonTable.filter((s) => ["salesperson", "sa_services"].includes(s.role)).length, [salespersonTable]);
     const brief2 = useMemo(() => briefItems({
         attention,
@@ -1147,7 +1193,7 @@ export default function CEODashboard() {
     }, [setActiveTab]);
     const personOf = useCallback((o) => getOrderSalesperson(o), []); // eslint-disable-line react-hooks/exhaustive-deps
     const isPerson = useCallback((n) => isPersonName(n), [knownStoreNames]); // eslint-disable-line react-hooks/exhaustive-deps
-    const showPeriodPicker = ["home", "revenue", "store_performance", "products_style", "client_insights", "b2b_vendor", "cost_expenditure", "targets_growth", "outstanding", "ops_flags", "vendors"].includes(activeTab);
+    const showPeriodPicker = ["home", "revenue", "store_performance", "products_style", "client_insights", "b2b_vendor", "comms", "cost_expenditure", "targets_growth", "outstanding", "ops_flags", "vendors"].includes(activeTab);
     const reloadExhibitions = useCallback(async () => {
         const rows = await fetchAllExhibitions();
         setExhibitions(rows || []);
@@ -1195,6 +1241,7 @@ export default function CEODashboard() {
             { id: "products_style", label: "Designs", icon: "products" },
             { id: "client_insights", label: "Clients", icon: "clients" },
             { id: "b2b_vendor", label: "B2B Partners", icon: "transfer" },
+            { id: "comms", label: "Comms", icon: "movements" },
             { id: "exhibition_approvals", label: "Exhibitions", icon: "receive", tag: pendingExhibitions },
             { id: "targets_growth", label: "Targets & Growth", icon: "trend" },
         ] },
@@ -1212,7 +1259,14 @@ export default function CEODashboard() {
     const storesSold = saProgress.reduce((s, r) => s + r.sold, 0);
 
     const ctx = {
-        vendors: vendorStats, dueSoon, coach, peopleTotal, briefList: brief2, assignments, assignItem, finishAssignment, people: salespersonTable,
+        comms, commsPr, b2bReturns,
+        targetsSaved: ({ sa, st }) => {
+            const now = new Date();
+            const stamp = now.getFullYear() * 12 + now.getMonth() + 1;
+            setMonthlyTargets(sa.filter((r) => r.year * 12 + r.month <= stamp));
+            setStoreTargets(st);
+        },
+        vendors: vendorStats, dueSoon, coach, team, peopleByEmail, vendorMoves: scopedMovements, peopleTotal, briefList: brief2, assignments, assignItem, finishAssignment, people: salespersonTable,
         go, open, navigate, userName, startOnCancellations: tabParam === "cancellations", brief, attention, highlights, periodName, sparkline, inPeriod, periodRangeValue,
         isThisMonth: periodTimeline === "month",
         trendData: sparkline,
@@ -1235,9 +1289,9 @@ export default function CEODashboard() {
         b2b: b2bStats,
         b2bUi: { search: b2bSearch, setSearch: setB2bSearch, page: b2bPage, setPage: setB2bPage, merchandiser: b2bMerchandiserFilter, setMerchandiser: setB2bMerchandiserFilter },
         lapsed, saProgress, delayedRows, delayedValue, internalLate, averageOrder, averageOrderGrowth, fairGrowth, pulse, book, cash, health, feed, birthdays, bands, big, months, heat, slow, stages, cities, concentration, promise, walkin,
-        allOrders: orders, orders, allSales, products, setOrders, syncOrders, orderButtons: orderActions.buttons, startCancel: orderActions.startCancel, setProducts, stockRoom, setStockRoom, historyLoading, showPopup,
+        allOrders: orders, orders, allSales, profiles, ages, products, setOrders, syncOrders, orderButtons: orderActions.buttons, startCancel: orderActions.startCancel, setProducts, stockRoom, setStockRoom, historyLoading, showPopup,
         channelOf: getOrderChannelLabel, personOf, isPerson,
-        partnerOf: (o) => vendors.find((v) => v.id === o.vendor_id)?.store_brand_name || o.delivery_name || "Unknown",
+        partnerOf: (o) => vendorNames[o.vendor_id] || o.delivery_name || "Unknown",
         storeOrders: (name) => brief.sales.filter((o) => (storeNameOf(o.salesperson_store) || "Other") === storeNameOf(name)),
         exhibitionRows, reloadExhibitions, currentUserEmail,
         targetProgress: storesTarget > 0 ? { target: storesTarget, stores: storesSold } : null,
@@ -1248,6 +1302,11 @@ export default function CEODashboard() {
             const days = Math.round(mins / 1440);
             return days === 1 ? "Yesterday" : `${days} days ago`;
         },
+        // Full lists, worked out only when someone opens or saves them.
+        allLapsed: () => lapsedVips(allSales, new Date(), 180, Infinity),
+        allSlow: () => slowDesigns(products, allSales, new Date(), 90, Infinity),
+        salesOn: (key) => allSales.filter((o) => dateKey(o.created_at) === key),
+        salesIn: (m) => allSales.filter((o) => { const d = new Date(o.created_at); return d.getFullYear() === m.start.getFullYear() && d.getMonth() === m.start.getMonth(); }),
         openDay: (key) => {
             const list = allSales.filter((o) => dateKey(o.created_at) === key);
             open({ type: "orders", title: new Date(`${key}T12:00:00`).toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long" }), sub: "Sales on this day", orders: list });
@@ -1276,7 +1335,8 @@ export default function CEODashboard() {
             : "Here is how your house did today.";
 
     return (
-        <>
+        <InfoContext.Provider value={infoFor}>
+        <OpenContext.Provider value={open}>
         {PopupComponent}
         <div className={`ceo${navOpen ? " is-nav-open" : ""}`}>
             {welcome !== "off" && (
@@ -1310,7 +1370,7 @@ export default function CEODashboard() {
                 {/* Comms runs on its own dashboard (its orders are kept out of these
                     figures); the CEO opens it with every Comms page and action. */}
                 <div className="ceo-nav-group">
-                    <span className="ceo-label ceo-nav-title">Comms</span>
+                    <span className="ceo-label ceo-nav-title">Comms Team</span>
                     <button type="button" className="ceo-nav-item" onClick={() => navigate("/comms-dashboard")}><Icon name="transfer" />Comms Dashboard</button>
                 </div>
                 <div className="ceo-nav-foot">
@@ -1363,6 +1423,7 @@ export default function CEODashboard() {
                             {activeTab === "products_style" && <ProductsPage ctx={ctx} />}
                             {activeTab === "client_insights" && <ClientsPage ctx={ctx} />}
                             {activeTab === "b2b_vendor" && <B2bPage ctx={ctx} />}
+                            {activeTab === "comms" && <CommsPage ctx={ctx} />}
                             {activeTab === "exhibition_approvals" && <ExhibitionsPage ctx={ctx} />}
                             {activeTab === "targets_growth" && <TargetsPage ctx={ctx} />}
                             {activeTab === "ops_flags" && <OpsPage ctx={ctx} />}
@@ -1420,6 +1481,7 @@ export default function CEODashboard() {
             <CeoDetail stack={stack} setStack={setStack} ctx={ctx} />
         </div>
         {orderActions.windows}
-        </>
+        </OpenContext.Provider>
+        </InfoContext.Provider>
     );
 }

@@ -3,6 +3,7 @@ import useStockRoomView from "../StockRoom/useStockRoomView";
 import { loadLedger, loadStockRoomCatalogue } from "../StockRoom/stockRoomData";
 import { collectionLabel, sizeLabel } from "../StockRoom/stockRoomModel";
 import { valueOf } from "../StockRoom/designStockRows";
+import { count as countOf, money, text } from "./ceoLists";
 import downloadCsv from "../../utils/downloadCsv";
 import { shortInr } from "./ceoInsights";
 import { NOT_PLACED, TRANSIT, heldAt, sizeList, stockDesigns, stockPlaces, unitsOf } from "./ceoStockModel";
@@ -107,7 +108,7 @@ export function StockPage({ ctx }) {
   const collections = (ledger?.collections || []).map((c) => ({ value: c.id, label: collectionLabel(c) }));
 
   const exportCsv = () => downloadCsv({
-    filename: `stock_${new Date().toISOString().slice(0, 10)}`,
+    filename: "stock",
     headers: ["Design", "SKU", "Combination", "Location", "Size", "Pieces", "Value at MRP", "Status"],
     rows: list.flatMap((d) => {
       const lines = d.combos.flatMap((c) => {
@@ -139,7 +140,8 @@ export function StockPage({ ctx }) {
         {consignment.totalRemaining > 0 && <Tile icon="transfer" label="Consignment Pieces With Partners" value={num(consignment.totalRemaining)} />}
       </div>
 
-      <Card title="Stock by Location" sub="Click a location to see the designs there.">
+      <Card title="Stock by Location" sub="Click a location to see the designs there."
+        details={() => ({ name: "stock_by_location", rows: places, columns: [text("name", "Location"), countOf("units", "Pieces", { sum: true }), countOf("designs", "Designs"), countOf("oneOffs", "One-Off Pieces", { sum: true }), money("value", "Value at MRP", { sum: true })] })}>
         {held.length ? (
           <div className="ceo-places">
             {held.map((p) => (

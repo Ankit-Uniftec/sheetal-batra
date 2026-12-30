@@ -1,8 +1,10 @@
+import { itemGroupName } from "../../utils/itemGroupName";
 import { isSaleOrder } from "../../utils/revenue";
 import { STAGE_GROUPS, getStageGroupKey } from "../../utils/barcodeService";
 import { isOrderStillRunning } from "../../utils/productionMetrics";
 import { netSbRevenue } from "../../utils/exhibitionService";
-import { orderItemShares, orderRevenue, pctChange, shortInr, sumRevenue } from "./ceoInsights";
+import { designKey, nicerName, orderItemShares, orderRevenue, pctChange, shortInr, sumRevenue } from "./ceoInsights";
+import { cityOf, isDesign } from "./ceoLists";
 import { storeNameOf } from "../../utils/stores";
 
 // ============================================================
@@ -66,6 +68,8 @@ export function cashIn(allSales, payments, inPeriod) {
   const paidLater = {};
   (payments || []).forEach((p) => { paidLater[p.order_id] = (paidLater[p.order_id] || 0) + (Number(p.amount) || 0); });
   const modes = {};
+  const rows = [];
+  const orderOf = Object.fromEntries((allSales || []).map((o) => [o.id, o]));
   const addMode = (m, v) => {
     const k = clean(m) || "Other";
     modes[k] = (modes[k] || 0) + v;
@@ -75,7 +79,11 @@ export function cashIn(allSales, payments, inPeriod) {
     if (!inPeriod(o.created_at)) return;
     const paid = Number(o.total_paid ?? o.advance_payment) || 0;
     const first = Math.max(0, paid - (paidLater[o.id] || 0));
-    if (first > 0) { atOrder += first; addMode(o.payment_mode, first); }
+    if (first > 0) {
+      atOrder += first;
+      addMode(o.payment_mode, first);
+      rows.push({ order: o, at: o.created_at, amount: first, mode: clean(o.payment_mode) || "Other", kind: "At Order" });
+    }
   });
   let later = 0;
   let laterCount = 0;
@@ -85,10 +93,12 @@ export function cashIn(allSales, payments, inPeriod) {
     later += v;
     laterCount += 1;
     addMode(p.payment_mode, v);
+    rows.push({ order: orderOf[p.order_id] || null, at: p.paid_at, amount: v, mode: clean(p.payment_mode) || "Other", kind: "Balance Payment" });
   });
   const total = atOrder + later;
   return {
     total, atOrder, later, laterCount,
+    rows: rows.sort((a, b) => new Date(b.at) - new Date(a.at)),
     modes: Object.entries(modes).map(([name, value]) => ({ name, value, share: total ? (value / total) * 100 : 0 })).sort((a, b) => b.value - a.value),
   };
 }
@@ -100,6 +110,7 @@ export function deliveryPromise(orders, inPeriod) {
   const onTime = done.filter((o) => dayOf(o.delivered_at) <= dayOf(o.delivery_date)).length;
   const days = done.map((o) => (new Date(o.delivered_at).getTime() - new Date(o.created_at).getTime()) / DAY).filter((d) => d >= 0);
   return {
+    orders: done, isOnTime: (o) => dayOf(o.delivered_at) <= dayOf(o.delivery_date),
     delivered: done.length, onTime,
     rate: done.length ? (onTime / done.length) * 100 : null,
     leadDays: days.length ? days.reduce((s, d) => s + d, 0) / days.length : null,
@@ -136,7 +147,7 @@ export function cityBoard(sales) {
   const map = {};
   (sales || []).forEach((o) => {
     if (o.is_b2b) return;
-    const name = titleCase(o.delivery_city) || "Not recorded";
+    const name = cityOf(o) || "Not Recorded";
     if (!map[name]) map[name] = { name, revenue: 0, orders: [], clients: new Set() };
     map[name].revenue += orderRevenue(o);
     map[name].orders.push(o);
@@ -235,7 +246,7 @@ export function walkinFunnel(walkins, inPeriod, peopleByEmail = {}) {
   const converted = list.filter((w) => w.converted).length;
   const person = (w) => peopleByEmail[String(w.sa_email || "").toLowerCase()];
   return {
-    total: list.length, converted, rate: list.length ? (converted / list.length) * 100 : null,
+    list, total: list.length, converted, rate: list.length ? (converted / list.length) * 100 : null,
     bySource: group((w) => clean(w.source)),
     byStore: group((w) => storeNameOf(person(w)?.store_name)),
     byPerson: group((w) => clean(person(w)?.saleperson)),
@@ -439,7 +450,8 @@ export function dueSoonBoard(dueOrders) {
  * Plain arithmetic on this month's targets. "Needed per day" spreads what is still
  * needed across the days left, counting today. Only people with a target appear.
  */
-export function targetCoach(progress, now = new Date()) {
+/** `goals` = { store: { target, sold } } for stores with their own target: it replaces the sum of their people's. */
+export function targetCoach(progress, now = new Date(), goals = {}) {
   const day = now.getDate();
   const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
   const daysLeft = daysInMonth - day + 1;
@@ -456,6 +468,7 @@ export function targetCoach(progress, now = new Date()) {
     stores[k].sold += r.sold;
     stores[k].people += 1;
   });
+  Object.entries(goals).filter(([, g]) => g.target > 0).forEach(([k, g]) => { stores[k] = { ...(stores[k] || { name: k, people: 0 }), target: g.target, sold: g.sold, own: true }; });
   return {
     day, daysInMonth, daysLeft, rows,
     stores: Object.values(stores).map((s) => ({ ...s, ...coach(s.target, s.sold) })).sort((a, b) => b.sold - a.sold),
@@ -518,9 +531,11 @@ const topDesigns = (list) => {
   list.forEach((o) => {
     const shares = orderItemShares(o);
     (o.items || []).forEach((it, i) => {
-      const k = clean(it.product_name);
-      if (!k) return;
-      if (!map[k]) map[k] = { name: k, value: 0, qty: 0 };
+      const name = clean(itemGroupName(it, ""));
+      if (!name || it.is_charge) return;
+      const k = designKey(name);
+      if (!map[k]) map[k] = { name, value: 0, qty: 0 };
+      map[k].name = nicerName(map[k].name, name);
       map[k].value += shares[i];
       map[k].qty += Number(it.quantity) || 1;
     });
@@ -552,21 +567,23 @@ const monthTrend = (list, now = new Date(), count = 6) => monthlySeries(list, no
 
 /** One design: who buys it, in what, and how it is moving. */
 export function designProfile(allSales, name, inPeriod, products = []) {
-  const key = clean(name).toLowerCase();
-  const orders = newestFirst((allSales || []).filter((o) => (o.items || []).some((it) => clean(it.product_name).toLowerCase() === key)));
-  const pairs = orderItems(orders).filter((r) => clean(r.item.product_name).toLowerCase() === key);
+  const key = designKey(name);
+  // A design with options is one design ("Raha"), whatever colour or fabric the line names.
+  const isIt = isDesign(name);
+  const orders = newestFirst((allSales || []).filter((o) => (o.items || []).some(isIt)));
+  const pairs = orderItems(orders).filter((r) => isIt(r.item));
   const inP = orders.filter((o) => inPeriod(o.created_at));
   const shareOf = (o) => {
     const shares = orderItemShares(o);
-    return (o.items || []).reduce((s, it, i) => (clean(it.product_name).toLowerCase() === key ? s + shares[i] : s), 0);
+    return (o.items || []).reduce((s, it, i) => (isIt(it) ? s + shares[i] : s), 0);
   };
-  const product = (products || []).find((p) => clean(p.name).toLowerCase() === key) || null;
+  const product = (products || []).find((p) => designKey(p.name) === key) || null;
   return {
     name: clean(name), product, image: product?.image_url || pairs[0]?.item?.image_url || null,
     orders, lifetime: orders.reduce((s, o) => s + shareOf(o), 0),
     pieces: pairs.reduce((s, r) => s + (Number(r.item.quantity) || 1), 0),
     periodRevenue: inP.reduce((s, o) => s + shareOf(o), 0),
-    periodPieces: orderItems(inP).filter((r) => clean(r.item.product_name).toLowerCase() === key).reduce((s, r) => s + (Number(r.item.quantity) || 1), 0),
+    periodPieces: orderItems(inP).filter((r) => isIt(r.item)).reduce((s, r) => s + (Number(r.item.quantity) || 1), 0),
     sizes: countBy(pairs, (r) => r.item.size).slice(0, 6),
     colours: countBy(pairs, (r) => r.item.top_color?.name || r.item.color?.name).slice(0, 6),
     people: countBy(orders, (o) => clean(o.salesperson), shareOf).slice(0, 5),
