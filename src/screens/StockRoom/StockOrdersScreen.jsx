@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from "react";
+import { matchesSearch } from "../../utils/searchText";
 import { itemGroupName } from "../../utils/itemGroupName";
-import { getItemCategory, isKidsItem } from "../../utils/itemCategory";
+import { categoryText, isKidsItem } from "../../utils/itemCategory";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "../../lib/supabaseClient";
 import { startOrderMode } from "../../utils/orderMode";
@@ -107,7 +108,7 @@ function StockOrderCard({ order, now, view, openAction, canWrite }) {
         <Thumb src={item.image_url} className="sr-so-thumb" size={160} />
         <div className="sr-so-det">
           <div className="sr-so-line"><span className="sr-so-label">Product name</span><span className="sr-so-value" title={item.product_name}>{item.product_name || "—"}</span></div>
-          <div className="sr-so-line"><span className="sr-so-label">Category</span><span className="sr-so-value">{getItemCategory(item)}</span></div>
+          <div className="sr-so-line"><span className="sr-so-label">Category</span><span className="sr-so-value">{categoryText(item)}</span></div>
           <div className="sr-so-line"><span className="sr-so-label">Location</span><span className="sr-so-value">{storeNameOf(order.mode_of_delivery) || "—"}</span></div>
           <div className="sr-so-grid-det">
             <div className="sr-so-ditem"><span className="sr-so-label">Items</span><span className="sr-so-value">{order.items?.length || 0}</span></div>
@@ -245,9 +246,7 @@ export default function StockOrdersScreen({ orders, ready = true, view, openActi
     if (sa && o.salesperson !== sa) return false;
     if (period && !(new Date(o.created_at).getTime() >= now - Number(period) * DAY)) return false;
     if (delivery && deliveryState(o, now) !== delivery) return false;
-    if (!q) return true;
-    const names = (o.items || []).map((i) => i?.product_name).join(" ");
-    return [o.order_no, o.salesperson, names].some((v) => String(v || "").toLowerCase().includes(q));
+    return matchesSearch([o.order_no, o.salesperson, ...(o.items || []).flatMap((i) => [i?.product_name, i?.sku_id])], q);
   }), [orders, status, sa, period, delivery, location, category, design, size, age, q, now]);
 
   const filters = [status, sa, period, delivery, location, category, design, size, age];

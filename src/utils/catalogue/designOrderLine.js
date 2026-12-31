@@ -63,6 +63,23 @@ export function defaultDesignColour(design) {
   return (colours[0] || design?.colours?.[0])?.colour || "";
 }
 
+/**
+ * The combination a design opens on in the order forms: its usual top and
+ * bottom, and without a dupatta wherever it is sold without one (client,
+ * 31 Dec 2026). Only combinations of the opening colour count.
+ */
+export function openingVariation(design, colour = defaultDesignColour(design)) {
+  const narrow = (list, keep) => { const some = list.filter(keep); return some.length ? some : list; };
+  const colourId = designColour(design, colour)?.id;
+  let list = narrow(design?.variations || [], (v) => v.active !== false);
+  list = narrow(list, (v) => !v.colour_id || v.colour_id === colourId);
+  const { default_top: top, default_bottom: bottom } = design?.product || {};
+  const usual = list.find((v) => same(v.top, top) && same(v.bottom, bottom)) || list[0];
+  if (!usual) return {};
+  list = narrow(list.filter((v) => same(v.top, usual.top) && same(v.bottom, usual.bottom)), (v) => v.sale_paused !== true);
+  return list.find((v) => !hasDupatta(v.dupatta)) || list[0];
+}
+
 /** The listed combination for a choice (colour and size ignored), or null. */
 export function variationFor(design, choice = {}) {
   const k = (v, f) => (f === "dupatta" && !hasDupatta(v) ? "" : norm(v).toLowerCase());

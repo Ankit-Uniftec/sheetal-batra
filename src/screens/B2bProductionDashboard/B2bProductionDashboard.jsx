@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback } from "react";
+import ItemPhoto from "../../components/ItemPhoto";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "../../lib/supabaseClient";
 import { fetchAllRows } from "../../utils/fetchAllRows";
@@ -1072,7 +1073,6 @@ export default function B2bProductionDashboard() {
 // ==================== ORDER CARD COMPONENT ====================
 function OrderCard({ postDispatch, order, vendorMap, components = [], shipments, halfMade, onView, getStageStatusClass, getStageStatusLabel, onWarehousePdf, pdfLoading, onJourney, onManualComplete, onRequest }) {
     const item = order.items?.[0] || {};
-    const imgSrc = item.image_url || "/placeholder.png";
     // Internal stock: no vendor, no PO, no order type — hide those rows entirely.
     const isStock = isB2bStockOrderRow(order);
 
@@ -1104,7 +1104,7 @@ function OrderCard({ postDispatch, order, vendorMap, components = [], shipments,
                 </div>
             </div>
             <div className="prod-ocard-content">
-                <div className="prod-ocard-thumb"><img src={imgSrc} alt={item.product_name || "Product"} /></div>
+                <div className="prod-ocard-thumb"><ItemPhoto src={item.image_url} alt={item.product_name || "Product"} /></div>
                 <div className="prod-ocard-details">
                     <div className="prod-ocard-row"><span className="prod-ocard-dlabel">Product:</span><span className="prod-ocard-dval">{item.product_name || "\u2014"}</span></div>
                     {!isStock && (<div className="prod-ocard-row"><span className="prod-ocard-dlabel">Vendor:</span><span className="prod-ocard-dval">{vendorMap[order.vendor_id]?.store_brand_name || "\u2014"}</span></div>)}

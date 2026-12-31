@@ -1,4 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { matchesSearch } from "../../utils/searchText";
+import ItemPhoto from "../../components/ItemPhoto";
 import { getItemCategory } from "../../utils/itemCategory";
 import { supabase } from "../../lib/supabaseClient";
 import { staffEmail } from "../../lib/tabLogin";
@@ -160,10 +162,7 @@ export default function StockOrdersTab({ highlightOrderId, onHighlightShown }) {
       if (statusFilter && normalizeStatus(o.status) !== statusFilter) return false;
       if (periodRange && !inPeriod(o.created_at)) return false;
       if (q) {
-        const hit = [o.order_no, o.salesperson, o.salesperson_email, o.delivery_date]
-          .filter(Boolean)
-          .some((v) => String(v).toLowerCase().includes(q));
-        if (!hit) return false;
+        if (!matchesSearch([o.order_no, o.salesperson, o.salesperson_email, o.delivery_date, ...(o.items || []).flatMap((i) => [i?.product_name, i?.sku_id])], q)) return false;
       }
       return true;
     });
@@ -325,7 +324,6 @@ export default function StockOrdersTab({ highlightOrderId, onHighlightShown }) {
         <div className="ad-orders-grid">
           {paged.map((order) => {
             const item = (order.items && order.items[0]) || {};
-            const imgSrc = item.image_url || "/placeholder.png";
             const editable = canEdit(order);
             const cancellable = canCancel(order);
             const remainingH = Math.max(0, Math.floor(STOCK_WINDOW_HOURS - hoursSince(order.created_at)));
@@ -377,7 +375,7 @@ export default function StockOrdersTab({ highlightOrderId, onHighlightShown }) {
 
                 <div className="ad-order-content">
                   <div className="ad-product-thumb">
-                    <img src={imgSrc} alt={item.product_name || "Product"} />
+                    <ItemPhoto src={item.image_url} alt={item.product_name || "Product"} />
                   </div>
                   <div className="ad-product-details">
                     <div className="ad-product-name">

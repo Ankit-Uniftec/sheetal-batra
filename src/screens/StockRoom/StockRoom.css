@@ -961,15 +961,18 @@
 .sr .sr-switch::after { content: ""; position: absolute; inset: -9px -4px; }
 .sr .sr-channel { margin-bottom: 22px; }
 .sr .sr-channel-head { display: flex; align-items: center; gap: 10px 14px; flex-wrap: wrap; margin-bottom: 12px; }
-.sr .sr-channel-toggle { display: inline-flex; align-items: center; gap: 8px; background: none; border: 0; padding: 6px 0; min-height: 40px; cursor: pointer; text-align: left; }
-.sr .sr-channel-toggle h2 { font-size: 1.2rem; }
-.sr .sr-channel-toggle svg { width: 16px; height: 16px; transition: transform .15s; }
-.sr .sr-channel-toggle[aria-expanded="true"] svg { transform: rotate(90deg); }
-.sr .sr-channel-toggle:focus-visible { outline: 2px solid var(--sr-gold); outline-offset: 2px; border-radius: 6px; }
+.sr .sr-channel-head h2 { font-size: 1.2rem; }
 .sr .sr-channel-sum { font-size: 13.5px; color: var(--sr-ink-3) !important; font-variant-numeric: tabular-nums; }
 .sr .sr-channel-head .sr-rowbtn { margin-left: auto; min-height: 40px; }
-.sr .sr-channel .sr-channel { margin: 0 0 14px; padding-left: 16px; }
-.sr .sr-channel .sr-channel h2 { font-size: 1rem; }
+.sr .sr-wh-card.is-channel .sr-wh-top { justify-content: space-between; width: 100%; }
+.sr .sr-wh-card.is-channel svg { width: 16px; height: 16px; flex-shrink: 0; color: var(--sr-gold); }
+.sr .sr-crumbs { display: flex; align-items: center; gap: 10px 16px; flex-wrap: wrap; margin-bottom: 20px; }
+.sr .sr-crumbs > .sr-btn:first-child svg { transform: rotate(180deg); }
+.sr .sr-crumbs ol { display: flex; align-items: center; flex-wrap: wrap; list-style: none; margin: 0; padding: 0; font-size: 15px; }
+.sr .sr-crumbs li + li::before { content: "›"; margin: 0 10px; color: var(--sr-ink-3); }
+.sr .sr-crumbs li button { min-height: 40px; padding: 0; border: 0; background: none; cursor: pointer; font: inherit; color: var(--sr-ink-2); text-decoration: underline; text-underline-offset: 3px; }
+.sr .sr-crumbs li button:focus-visible { outline: 2px solid var(--sr-gold); outline-offset: 2px; border-radius: 4px; }
+.sr .sr-crumbs-edit { margin-left: auto; }
 .sr .sr-loc-cards { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 232px), 1fr)); margin-bottom: 14px; }
 .sr .sr-wh-money { font-size: 14px; font-weight: 500; color: var(--sr-gold-deep) !important; font-variant-numeric: tabular-nums; }
 .sr .sr-wh-v small { font-size: 13px; font-weight: 400; color: var(--sr-ink-3); margin-left: 5px; }

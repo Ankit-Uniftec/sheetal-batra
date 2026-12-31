@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from "react";
+import { matchesSearch, productSearchText } from "../../utils/searchText";
 import {
   Topline, SearchField, FilterButton, FilterDrawer, Facet, ActiveFilters, ProductCell, StockBadge, usePaged, SizeSummary,
   Icon, SearchSelect, FormModal, Seg, Modal, Badge, SaleSwitch,
@@ -256,7 +257,7 @@ function ExportProductsForm({ view, onClose, onDone }) {
 /** Products put away. One merged into a design can't come back: the design has replaced it. */
 function ArchivedList({ view, q, canEditProducts, openArchive }) {
   const rows = useMemo(() => view.archived
-    .filter((p) => !p.merged_into && (!q || `${p.name} ${p.sku_id || ""}`.toLowerCase().includes(q)))
+    .filter((p) => !p.merged_into && matchesSearch(productSearchText(p), q))
     .sort((a, b) => String(b.archived_at || "").localeCompare(String(a.archived_at || "")) || String(a.name).localeCompare(String(b.name))), [view.archived, q]);
   const merged = view.archived.filter((p) => p.merged_into).length;
   const [visible, more] = usePaged(rows, 50, q);
@@ -356,8 +357,8 @@ export default function ProductsScreen({ view, openProduct, openDesign, openNewA
     if (collection && !(ledger?.collectionsByProduct?.[r.id] || []).includes(collection)) return false;
     if (collectionYear && !inCollectionYear(ledger, r.id, collectionYear)) return false;
     if (!q) return true;
-    const hit = (p) => [p.name, p.sku_id, p.shopify_product_id].some((v) => String(v || "").toLowerCase().includes(q));
-    return hit(r.product) || (r.isDesignGroup && r.combos.some((c) => hit(c.product))) || rowCelebs(r).some((n) => n.toLowerCase().includes(q));
+    const hit = (p) => matchesSearch([productSearchText(p), rowCelebs(r)], q);
+    return hit(r.product) || (r.isDesignGroup && r.combos.some((c) => hit(c.product)));
   }), [source, type, store, status, collection, collectionYear, color, size, heldAt, hasStock, dupatta, dataState, sale, celeb, gender, category, flagged, ledger, q]);
 
   const filterKey = [type, store, status, collection, collectionYear, color, size, heldAt, hasStock, dupatta, dataState, sale, celeb, gender, category].join("|");

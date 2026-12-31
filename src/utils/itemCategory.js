@@ -45,6 +45,13 @@ export function getItemCategory(item) {
   return item?.isKids ? CATEGORY_KIDS : CATEGORY_WOMEN;
 }
 
+// Boys / Girls of a kids piece (client, 31 Dec 2026): kids_gender on the line.
+// Older kids pieces have none; it is never guessed.
+export const KIDS_GENDERS = [{ value: "Boys", label: "Boy" }, { value: "Girls", label: "Girl" }];
+export const kidsGenderOf = (item) => (isKidsItem(item) ? KIDS_GENDERS.find((g) => g.value === item?.kids_gender)?.value || "" : "");
+/** The category as shown on screen: "Women", "Men", "Kids", "Kids (Girls)". */
+export const categoryText = (item) => [getItemCategory(item), kidsGenderOf(item) && `(${kidsGenderOf(item)})`].filter(Boolean).join(" ");
+
 export const isKidsItem = (item) => getItemCategory(item) === CATEGORY_KIDS;
 
 // "Custom Men's Product" — the one catalogue product used to take men's

@@ -1,4 +1,5 @@
 import { supabase } from "../lib/supabaseClient";
+import { REVOKE_DAYS_AFTER_DELIVERY, revokeDay, revokeLastDay, revokeWindowOver } from "./revokeWindow";
 import { lineTotalOf } from "./orderLine";
 import { CREDIT_COLUMNS, creditCounted, updatePartnerCredit } from "./partnerCredit";
 
@@ -49,6 +50,9 @@ export function revokeBlock(o, now = Date.now()) {
   if (isB2bDispatched(o)) return { kind: "shipped", message: "This order has been dispatched. Use Post Dispatch Action instead." };
   if (hoursSince(o.created_at, now) <= REVOKE_AFTER_HOURS) {
     return { kind: "early", message: `An order can be revoked ${REVOKE_AFTER_HOURS} hours after it was placed. Until then, cancel it.` };
+  }
+  if (revokeWindowOver(o, now)) {
+    return { kind: "late", message: `An order can be revoked until ${REVOKE_DAYS_AFTER_DELIVERY} days after its delivery date. For this order that was ${revokeDay(revokeLastDay(o))}.` };
   }
   return null;
 }

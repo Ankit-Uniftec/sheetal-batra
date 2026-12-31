@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from "react";
+import { matchesSearch, productSearchText } from "../../utils/searchText";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "../../lib/supabaseClient";
 import { fetchAllRows } from "../../utils/fetchAllRows";
@@ -497,9 +498,7 @@ export default function InventoryDashboard() {
     const matches = products.filter((p) => {
       // Search
       if (q) {
-        const hit = p.name?.toLowerCase().includes(q) ||
-                    p.sku_id?.toLowerCase().includes(q);
-        if (!hit) return false;
+        if (!matchesSearch(productSearchText(p), q)) return false;
       }
       // Type filter — the three product types are mutually exclusive on the
       // row (sync_enabled and is_custom_piece are never both true), so this

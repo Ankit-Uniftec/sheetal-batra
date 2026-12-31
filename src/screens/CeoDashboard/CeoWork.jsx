@@ -14,11 +14,14 @@ import { aftercareOrders, grossOf, orderRevenue, shortInr, wasExchanged, wasRefu
 import { codeBoard, count, day, discountColumn, money, orderList, orderLook, rate, text } from "./ceoLists";
 import { isStockOrder } from "./ceoStock";
 import { AgeDiscountCard } from "./CeoAgeCards";
+import { GenderDiscountCard } from "./CeoGenderCards";
 import { RevokedView } from "./CeoRevokes";
 import {
   Card, Chips, Columns, DateRange, Drawer, Empty, FilterButton, FilterGroup, fullInr, Icon, Insight, num, PageHead, Pager, RankBars, SearchBox, Seg, Select, Table, Thumb, Tile,
 } from "./CeoUi";
 import { storeNameOf } from "../../utils/stores";
+import { matchesSearch } from "../../utils/searchText";
+import { orderStoreName } from "../../utils/ambawattaProduction";
 
 // ============================================================
 // The working pages: money to chase, what was lost, accounts, orders, stock and
@@ -259,6 +262,7 @@ export function LossesPage({ ctx }) {
               <RankBars rows={sas.map((s) => ({ ...s, value: s.discount }))} sub={(r) => `${r.rate.toFixed(0)}% of their sales, ${num(r.count)} orders`} limit={8} onRow={(r) => open(showDiscounts(r.name, ctx.personOf))} />
             </Card>
             <DiscountCodesCard orders={fin.orders} open={open} periodName={periodName} span={12} />
+            <GenderDiscountCard ctx={ctx} span={12} />
             <AgeDiscountCard ctx={ctx} span={12} />
           </div>
         </>
@@ -576,7 +580,7 @@ export function OrdersPage({ ctx }) {
     return orders.filter((o) => {
       if (isLxrts(o)) return false;
       if (q) {
-        const hit = field === "product_name" ? (o.items || []).some((it) => it?.product_name?.toLowerCase().includes(q))
+        const hit = field === "product_name" ? (o.items || []).some((it) => matchesSearch([it?.product_name, it?.sku_id], q))
           : field === "client_name" ? o.delivery_name?.toLowerCase().includes(q)
             : field === "phone" ? (o.delivery_phone || "").includes(q)
               : field === "salesperson" ? (personOf(o) || "").toLowerCase().includes(q)
@@ -589,7 +593,7 @@ export function OrdersPage({ ctx }) {
       if (filters.payment.length && !filters.payment.includes(paymentOf(o))) return false;
       if (filters.priority.length && !filters.priority.includes(priorityOf(o))) return false;
       if (filters.orderType.length && !filters.orderType.includes(typeOf(o))) return false;
-      if (filters.store.length && !filters.store.includes(storeNameOf(o.salesperson_store))) return false;
+      if (filters.store.length && !filters.store.includes(orderStoreName(o))) return false;
       if (filters.salesperson && personOf(o) !== filters.salesperson) return false;
       return true;
     });
@@ -608,7 +612,7 @@ export function OrdersPage({ ctx }) {
   useEffect(() => { setPage(1); }, [search, field, filters, tab, sort, p.range]);
 
   const people = useMemo(() => [...new Set(orders.map(personOf).filter((s) => s && isPerson(s)))].sort(), [orders, personOf, isPerson]);
-  const stores = useMemo(() => [...new Set(orders.map((o) => storeNameOf(o.salesperson_store)).filter(Boolean))].sort(), [orders]);
+  const stores = useMemo(() => [...new Set(orders.map((o) => orderStoreName(o)).filter(Boolean))].sort(), [orders]);
   const active = (filters.minPrice || filters.maxPrice ? 1 : 0) + filters.payment.length + filters.priority.length + filters.orderType.length + filters.store.length + (filters.salesperson ? 1 : 0) + (p.period !== "all" ? 1 : 0);
   const clear = () => { setFilters(NO_FILTERS); p.reset(); };
 
@@ -621,7 +625,7 @@ export function OrdersPage({ ctx }) {
       if (!startCancel(order)) {
         showPopup({
           title: "Cannot Cancel Here",
-          message: `${order.order_no} can no longer be cancelled or revoked: that is only while the order is at Order Received (cancel in the first 24 hours, revoke after).`,
+          message: `${order.order_no} can no longer be cancelled or revoked: an order can be cancelled in the first 24 hours, and revoked after that until 15 days after its delivery date.`,
           type: "warning",
         });
       }
@@ -647,7 +651,7 @@ export function OrdersPage({ ctx }) {
     rows: list.map((o) => {
       // Every product of the order, in the same order in each column.
       const each = (of) => { const list = (o.items || []).filter((it) => it && !it.is_charge).map((it) => of(it) || ""); return list.some(Boolean) ? list.join("; ") : ""; };
-      return [o.order_no || "", each((it) => it.product_name), o.delivery_name || "", o.delivery_phone || "", o.delivery_email || "", each((it) => it.size), totalOf(o), each((it) => it.top_color?.name || it.color?.name), each((it) => it.bottom_color?.name), o.salesperson || "", storeNameOf(o.salesperson_store), o.status || "", o.notes || "", o.created_at ? formatDate(o.created_at) : "", o.delivery_date ? formatDate(o.delivery_date) : ""];
+      return [o.order_no || "", each((it) => it.product_name), o.delivery_name || "", o.delivery_phone || "", o.delivery_email || "", each((it) => it.size), totalOf(o), each((it) => it.top_color?.name || it.color?.name), each((it) => it.bottom_color?.name), o.salesperson || "", orderStoreName(o), o.status || "", o.notes || "", o.created_at ? formatDate(o.created_at) : "", o.delivery_date ? formatDate(o.delivery_date) : ""];
     }),
   });
   const stop = (e) => e.stopPropagation();
@@ -693,7 +697,7 @@ export function OrdersPage({ ctx }) {
                 </span>
               ),
             },
-            { key: "store", label: "Store", hide: true, lap: true, render: (o) => storeNameOf(o.salesperson_store) || "–" },
+            { key: "store", label: "Store", hide: true, lap: true, render: (o) => orderStoreName(o) || "–" },
             { key: "date", label: "Order Date", right: true, hide: true, tab: true, render: (o) => formatDate(o.created_at) },
             {
               key: "pdf", label: "", right: true, hide: true,

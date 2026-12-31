@@ -150,10 +150,10 @@ export default function PieceLabels({ row, onClose, notify, canCancel = true, co
       <p className="sr-card-sub" style={{ marginTop: 12 }}>
         Codes will look like <b className="sr-mono">{preview}</b> (the number continues from the last label of this group).{" "}
         <button type="button" className="sr-linkbtn" disabled={!colour.trim() || !size}
-          onClick={() => openPieceLabels([{ code: preview.replace("###", "001"), product_id: p.id, colour: colour.trim(), size: sizeLabel(size).toUpperCase(), mrp: null }], productsById)
+          onClick={() => openPieceLabels([{ code: "SAMPLE", product_id: p.id, colour: colour.trim(), size: sizeLabel(size).toUpperCase(), mrp: null }], productsById)
             .catch((e) => setError(e.message))}>
-          Preview a label
-        </button>
+          See a sample
+        </button>{" "}(the sample has no number; press Print to give each garment its own)
         {stockForSize != null && n > 0 && activeForSize + n > stockForSize && (
           <span style={{ color: "var(--sr-warn)" }}> This makes more labels than the {stockForSize} in stock for this size.</span>
         )}

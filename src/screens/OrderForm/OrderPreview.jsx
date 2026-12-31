@@ -1,4 +1,5 @@
 import React, { useEffect } from "react";
+import ItemPhoto from "../../components/ItemPhoto";
 import { goesWithText, topLabel } from "../../utils/catalogue/accessories";
 import { LinePlace } from "../../components/StockPlace/StockPlace";
 import Logo from "../../images/logo.png";
@@ -46,7 +47,7 @@ export function PreviewItems({ items = [], hexFor, showPrices = true, showEach =
         const lines = measureLines(it.measurements);
         return (
           <li key={it._id || i}>
-            {it.image_url ? <img src={it.image_url} alt="" /> : <span className="of-nophoto">No photo</span>}
+            <ItemPhoto src={it.image_url} />
             <div>
               <div className="of-pv-name"><h3>{it.product_name}</h3>{showPrices && <b>{inr(lineTotal(it))}</b>}</div>
               <dl className="of-facts">

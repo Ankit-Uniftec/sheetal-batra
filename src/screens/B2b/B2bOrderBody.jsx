@@ -9,7 +9,7 @@ import { cleanMerchandiserName } from "../../utils/merchandiserName";
 import { canUpdateB2bPayment, b2bPaymentState } from "../../utils/recordPayment";
 import { addReturned, fetchReturned } from "../../utils/partnerCredit";
 import { extrasQty } from "../../utils/orderLine";
-import { getItemCategory } from "../../utils/itemCategory";
+import { categoryText } from "../../utils/itemCategory";
 import { Drawer, Icon, Thumb } from "../CeoDashboard/CeoUi";
 import { Stat } from "../CeoDashboard/dashKit";
 import { Loading } from "../ProductionManager/PmCommon";
@@ -83,7 +83,7 @@ function Product({ it, money }) {
       <Thumb src={publicImageUrl(it.image_url)} alt={it.product_name} large />
       <div className="sa-product-body">
         <b>{it.product_name || "—"}</b>
-        <small>{[it.sku_id, getItemCategory(it), it.size && sizeText(it.size), `Qty ${Number(it.quantity) || 1}`, goesWithText(it)].filter(Boolean).join(" · ")}</small>
+        <small>{[it.sku_id, categoryText(it), it.size && sizeText(it.size), `Qty ${Number(it.quantity) || 1}`, goesWithText(it)].filter(Boolean).join(" · ")}</small>
         <div className="sa-garments">
           {it.top && <span><em>{topLabel(it)}</em> {it.top} <Colour c={it.top_color} /></span>}
           {it.bottom && <span><em>Bottom</em> {it.bottom} <Colour c={it.bottom_color} /></span>}

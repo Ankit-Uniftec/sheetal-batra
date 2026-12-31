@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from "react";
+import { matchesSearch, productSearchText } from "../../utils/searchText";
 import { CHANNEL_KEY_LABELS, CHANNEL_SEGMENTS } from "../../utils/barcodeService";
 import formatIndianNumber from "../../utils/formatIndianNumber";
 import Paginator from "../../components/Paginator";
@@ -119,7 +120,7 @@ export default function InventoryOverviewTab({ products, channelStock, poolKeys 
         // A product whose every pool is 0 has nothing to say here.
         if (POOLS.every((x) => cells[x.key] === 0)) return null;
         if (poolFilter !== "all" && cells[poolFilter] === 0) return null;
-        if (q && !(p.name?.toLowerCase().includes(q) || p.sku_id?.toLowerCase().includes(q))) {
+        if (!matchesSearch(productSearchText(p), q)) {
           return null;
         }
 

@@ -132,7 +132,7 @@ export default function AccessoryEditor({ productId, user, canSave, ledger, onCl
       }
       const pieces = received.reduce((n, x) => n + x, 0);
       onDone({
-        text: `${draft.name.trim()} saved (${saved.sku}). ${isOn ? "It is on the order forms, with + Add accessory." : "It is a draft: not on the order forms yet."}${pieces ? ` ${pieces} piece${pieces === 1 ? "" : "s"} added to stock.` : ""}${notes.length ? ` ${notes.join(" ")}` : ""}`,
+        text: `${draft.name.trim()} saved (${saved.sku}). ${isOn ? "It is in the product list of the order forms." : "It is a draft: not on the order forms yet."}${pieces ? ` ${pieces} piece${pieces === 1 ? "" : "s"} added to stock.` : ""}${notes.length ? ` ${notes.join(" ")}` : ""}`,
         tone: notes.length ? "crit" : "ok",
       });
     } catch (e) {
@@ -162,9 +162,12 @@ export default function AccessoryEditor({ productId, user, canSave, ledger, onCl
           <Combo id="ac-type" options={typeOptions} value={draft.accessoryType} onChange={(v) => set({ accessoryType: v })} placeholder="Choose the type" />
         </PField>
       </FieldRow>
-      <FieldRow>
+      <FieldRow three>
         <PField label="Price (₹, incl. GST)" htmlFor="ac-price">
           <input id="ac-price" className="sr-input" type="number" min="0" inputMode="numeric" value={draft.basePrice} onChange={(e) => set({ basePrice: e.target.value })} placeholder="5500" />
+        </PField>
+        <PField label="No-discount amount (₹)" htmlFor="ac-nd" help="Part of the price that % discount codes leave out.">
+          <input id="ac-nd" className="sr-input" type="number" min="0" inputMode="numeric" value={draft.noDiscount ?? ""} onChange={(e) => set({ noDiscount: e.target.value })} placeholder="0" />
         </PField>
         <PField label="Store listing" htmlFor="ac-store">
           <Combo id="ac-store" options={STORE_CATEGORIES.map((s) => ({ value: s, label: listingName(s) }))} value={draft.storeCategory} onChange={(v) => set({ storeCategory: v })} />
@@ -180,8 +183,8 @@ export default function AccessoryEditor({ productId, user, canSave, ledger, onCl
         ) : <div />}
       </FieldRow>
       {draft.genders && <TagFields id="ac" listed={categoryList} genders={draft.genders} categories={draft.categories} onChange={set}
-        genderHelp="For the filters. On the order forms it is under + Add accessory either way." />}
-      <PField label="On sale" help={onSale ? "On the order forms once saved, with + Add accessory." : "Draft: saved, but not on the order forms."}>
+        genderHelp={draft.genders.length ? `The order form lists it under ${draft.genders.join(", ")} only.` : "Not set: the order form lists it under Women, Men and Kids."} />}
+      <PField label="On sale" help={onSale ? "In the product list of the order forms once saved." : "Draft: saved, but not on the order forms."}>
         <Switch on={onSale} onChange={setOnSale} label="On sale on the order forms" />
       </PField>
       <PField label="Size" help={draft.sizes.length === 1 && draft.sizes[0] === FREE_SIZE ? "Free Size is filled in by itself on an order. Add sizes only if it is made in several." : "The order forms ask for the size when there is more than one."}>

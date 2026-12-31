@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from "react";
+import ItemPhoto from "../../components/ItemPhoto";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "../../lib/supabaseClient";
 import { lineTotalOf } from "../../utils/orderLine";
@@ -620,7 +621,6 @@ export default function CommsDashboardClassic() {
                   <div className="comms-order-cards">
                     {pagedOrders.map((o) => {
                       const item = o.items?.[0] || {};
-                      const imgSrc = item.image_url || "/placeholder.png";
                       const notional = (o.items || []).reduce((sum, it) => {
                         return sum + lineTotalOf(it);
                       }, 0);
@@ -680,7 +680,7 @@ export default function CommsDashboardClassic() {
 
                           <div className="comms-order-content">
                             <div className="comms-product-thumb">
-                              <img src={imgSrc} alt={item.product_name || "Product"} />
+                              <ItemPhoto src={item.image_url} alt={item.product_name || "Product"} />
                             </div>
                             <div className="comms-product-details">
                               <div className="comms-product-row">

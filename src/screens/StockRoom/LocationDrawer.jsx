@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from "react";
+import { matchesSearch, productSearchText } from "../../utils/searchText";
 import { Drawer, ProductCell, Badge, SearchField, SearchSelect, Icon, usePaged } from "./StockRoomUi";
 import { formatUnits, formatInr, formatDay, sizeLabel, sortSizes, orderPrefix, TYPE_CUSTOM, TYPE_LABELS } from "./stockRoomModel";
 import { unitPrice, valueOf } from "./designStockRows";
@@ -18,7 +19,7 @@ export const SOLD = "__sold__";
 const total = (bySize) => Object.values(bySize || {}).reduce((a, n) => a + n, 0);
 const plural = (n, word) => `${formatUnits(n)} ${word}${Number(n) === 1 ? "" : "s"}`;
 const firstSize = (bySize) => sortSizes(Object.keys(bySize || {}).filter((s) => bySize[s] > 0))[0] ?? "";
-const finds = (r, q) => !q || `${r.product.name} ${r.product.sku_id || ""}`.toLowerCase().includes(q);
+const finds = (r, q) => matchesSearch(productSearchText(r.product), q);
 const SORTS = [
   { value: "units", label: "Most units first" },
   { value: "oldest", label: "Here the longest" },

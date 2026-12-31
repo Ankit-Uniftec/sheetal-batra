@@ -12,6 +12,7 @@ import { findRows, isDesign, orderList, orderLook, rawOf, shownOf } from "./ceoL
 import { OrderButtons } from "../OrderView/useOrderActions";
 import { StockOrderBody } from "./CeoStockOrders";
 import { AgeBars } from "./CeoAgeCards";
+import { GenderBars } from "./CeoGenderCards";
 import { isStockOrder } from "./ceoStock";
 import ProfileWindow from "../ClientName/ProfileWindow";
 import NameHistory, { useNameChanges } from "../ClientName/NameHistory";
@@ -285,6 +286,7 @@ function DesignDetail({ name, ctx, open }) {
       <Section title="Sales, Last 6 Months"><div className="ceo-dspark"><Spark data={p.trend} /></div></Section>
       <Pills title="Sizes" rows={p.sizes} />
       <Pills title="Colours" rows={p.colours} />
+      {p.orders.length > 0 && <Section title="Pieces Bought by Gender"><GenderBars orders={p.orders} ctx={ctx} design={p.name} /></Section>}
       {p.orders.length > 0 && <Section title="Pieces Bought by Age Group"><AgeBars orders={p.orders} ctx={ctx} design={p.name} /></Section>}
       {p.people.length > 0 && <Section title="Top Sales Associates"><RankBars rows={p.people} limit={5} onRow={(r) => open({ type: "person", name: r.name })} /></Section>}
       <Section title={`Recent Orders (${num(p.orders.length)})`}><OrderList orders={p.orders} open={open} limit={15} focus={focus} name={`${p.name} orders`} /></Section>
@@ -332,6 +334,7 @@ function ChannelDetail({ name, ctx, open }) {
       <Section title="Sales, Last 6 Months"><div className="ceo-dspark"><Spark data={p.trend} /></div></Section>
       {p.designs.length > 0 && <Section title="Top Designs"><RankBars rows={p.designs} limit={5} onRow={(r) => open({ type: "design", name: r.name })} /></Section>}
       {p.people.length > 0 && <Section title="Top Sales Associates"><RankBars rows={p.people} limit={5} onRow={(r) => open({ type: "person", name: r.name })} /></Section>}
+      {p.orders.length > 0 && <Section title="Sales by Gender"><GenderBars orders={p.orders} ctx={ctx} /></Section>}
       {name !== "B2B" && p.orders.length > 0 && <Section title="Sales by Age Group"><AgeBars orders={p.orders} ctx={ctx} /></Section>}
       <Section title={`Orders This Period (${num(p.orders.length)})`}><OrderList orders={p.orders} open={open} limit={25} name={`${name} orders`} /></Section>
     </>

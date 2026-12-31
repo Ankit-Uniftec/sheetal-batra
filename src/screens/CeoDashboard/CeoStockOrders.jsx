@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { matchesSearch } from "../../utils/searchText";
 import { supabase } from "../../lib/supabaseClient";
 import { fetchAllRows } from "../../utils/fetchAllRows";
 import formatDate from "../../utils/formatDate";
@@ -78,7 +79,7 @@ export function StockOrdersPage({ ctx }) {
   const scoped = useMemo(() => {
     const q = search.trim().toLowerCase();
     return rows.filter(({ order: o, head, due, tab: rowTab }) => {
-      if (q && ![o.order_no, o.salesperson, ...itemsOf(o).map((it) => `${it.product_name} ${it.sku_id || ""}`)].some((v) => String(v || "").toLowerCase().includes(q))) return false;
+      if (!matchesSearch([o.order_no, o.salesperson, ...itemsOf(o).map((it) => `${it.product_name} ${it.sku_id || ""}`)], q)) return false;
       if (p.range && !p.inPeriod(o.created_at)) return false;
       if (filters.channel.length && !filters.channel.includes(getOrderChannelLabel(o))) return false;
       if (filters.head.length && !filters.head.includes(head.name)) return false;

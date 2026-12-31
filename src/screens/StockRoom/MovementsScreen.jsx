@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from "react";
+import { matchesSearch, productSearchText } from "../../utils/searchText";
 import {
   Topline, SearchField, FilterButton, FilterDrawer, Facet, ActiveFilters, ProductCell, Badge, Icon, usePaged, SearchSelect,
   Seg, FormModal,
@@ -44,7 +45,7 @@ export default function MovementsScreen({ view, openProduct }) {
     if (period && new Date(m.occurred_at).getTime() < now - Number(period) * 86400000) return false;
     if (!q) return true;
     const p = productOf(view, m.product_id);
-    return [p?.name, p?.sku_id, m.ref_id, m.note, m.actor_email].some((v) => String(v || "").toLowerCase().includes(q));
+    return matchesSearch([productSearchText(p), m.ref_id, m.note, m.actor_email], q);
   }), [ledger.movements, reason, locationId, period, q, now, view]);
 
   const [visible, more] = usePaged(rows, 60, `${reason}|${locationId}|${period}|${q}`);

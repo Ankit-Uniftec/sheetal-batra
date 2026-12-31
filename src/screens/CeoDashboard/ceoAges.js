@@ -131,12 +131,12 @@ export function favourites(board, look, groupKey, measure = "qty") {
 /** What a group picks clearly more than others do: enough pieces to mean something, and at least 1.3 times the usual share. */
 export const standsOut = (list) => list.filter((r) => r.qty >= 3 && r.lift >= 1.3).sort((a, b) => b.lift - a.lift);
 
-/** Rows for the grid: name against age group. Sizes keep size order; the rest go by the measure. */
-export function gridRows(board, look, measure = "qty") {
+/** Rows for the grid: name against group (age groups unless given). Sizes keep size order; the rest go by the measure. */
+export function gridRows(board, look, measure = "qty", groups = AGE_GROUPS) {
   const rows = board.rows[look].map((r) => {
-    const cells = AGE_GROUPS.map((g) => ({ key: g.key, value: r.groups[g.key]?.[measure] || 0 }));
+    const cells = groups.map((g) => ({ key: g.key, value: r.groups[g.key]?.[measure] || 0 }));
     const top = cells.reduce((a, b) => (b.value > a.value ? b : a), cells[0]);
-    return { ...r, value: r[measure], cells, topGroup: top.value > 0 ? AGE_GROUPS.find((g) => g.key === top.key).label : "", max: top.value };
+    return { ...r, value: r[measure], cells, topGroup: top.value > 0 ? groups.find((g) => g.key === top.key).label : "", max: top.value };
   });
   if (look === "sizes") {
     const order = sortSizes(rows.map((r) => r.name));

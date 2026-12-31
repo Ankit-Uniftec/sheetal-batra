@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { matchesSearch } from "../../utils/searchText";
 
 // The dropdown of the order screens (store and B2B). An option may also carry
 // `search` (hidden search words), `hex`, `image`, `note`, `meta` and `badge`.
@@ -7,6 +8,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
  * - Keyboard: ↑/↓ to move, Enter to select, Esc to close
  * - Click outside closes menu
  * - Works with arrays of primitives or {label, value}
+ * - emptyHint(query): what to say when nothing matches
  */
 export function SearchableSelect({
   options,
@@ -15,6 +17,7 @@ export function SearchableSelect({
   placeholder = "Select…",
   disabled = false,
   className = "",
+  emptyHint,
 }) {
   const normalized = useMemo(() => {
     return (options || []).map((o) =>
@@ -36,16 +39,15 @@ export function SearchableSelect({
   const inputRef = useRef(null);
   const listRef = useRef(null);
 
-  // Every word typed must be in the name or the SKU, in any order. A very long
+  // Every word typed must be in the name, the SKU or the other search words, in
+  // any order ("sku1234" finds SKU-1234). Name matches come first. A very long
   // list (products) shows its first 60 matches; typing narrows it.
   const matches = useMemo(() => {
-    const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    if (!words.length) return normalized;
-    return normalized.filter((o) => {
-      const hay = `${o.label} ${o.search || ""}`.toLowerCase();
-      return words.every((w) => hay.includes(w));
-    });
-  }, [normalized, query]);
+    if (!open || !query.trim()) return normalized;
+    const found = normalized.filter((o) => matchesSearch([o.label, o.search], query));
+    const byName = found.filter((o) => matchesSearch(o.label, query));
+    return byName.length && byName.length < found.length ? [...byName, ...found.filter((o) => !byName.includes(o))] : found;
+  }, [normalized, query, open]);
   const filtered = useMemo(() => (matches.length > 200 ? matches.slice(0, 60) : matches), [matches]);
 
   useEffect(() => {
@@ -182,7 +184,7 @@ export function SearchableSelect({
       {open && (
         <div className="ss-menu" role="listbox">
           {filtered.length === 0 ? (
-            <div className="ss-empty">No matches</div>
+            <div className="ss-empty">{(query.trim() && emptyHint?.(query)) || "No matches"}</div>
           ) : (
             <ul ref={listRef} className="ss-list">
               {filtered.map((opt, idx) => {

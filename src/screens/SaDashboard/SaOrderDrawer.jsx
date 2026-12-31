@@ -3,7 +3,7 @@ import { goesWithText, sizeText, topLabel } from "../../utils/catalogue/accessor
 import { LinePlace } from "../../components/StockPlace/StockPlace";
 import OrderProofLine from "../../components/OrderProofLine";
 import { fetchProofStatus } from "../../utils/paymentProofs";
-import { getItemCategory } from "../../utils/itemCategory";
+import { categoryText } from "../../utils/itemCategory";
 import { Drawer, Icon, Thumb } from "../CeoDashboard/CeoUi";
 import { Stat } from "../CeoDashboard/dashKit";
 import { canRenameOrder } from "../../utils/clientName";
@@ -110,7 +110,7 @@ export default function OrderDrawer({ order: o, ctx, onClose, onBack }) {
                   <Thumb src={it.image_url} alt={it.product_name} large />
                   <div className="sa-product-body">
                     <b>{it.product_name || "—"}</b>
-                    <small>{[getItemCategory(it), it.size && sizeText(it.size), `Qty ${Number(it.quantity) || 1}`, goesWithText(it)].filter(Boolean).join(" · ")}</small>
+                    <small>{[categoryText(it), it.size && sizeText(it.size), `Qty ${Number(it.quantity) || 1}`, goesWithText(it)].filter(Boolean).join(" · ")}</small>
                     <div className="sa-garments">
                       {it.top && <span><em>{topLabel(it)}</em> {it.top} <Swatch c={it.top_color || it.color} /></span>}
                       {it.bottom && <span><em>Bottom</em> {it.bottom} <Swatch c={it.bottom_color || it.color} /></span>}

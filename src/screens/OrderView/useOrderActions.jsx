@@ -18,6 +18,7 @@ import { canMarkDelivered, isDirectDelivery, markOrderDelivered, confirmDelivery
 import Reasons from "./Reasons";
 import NameWindow from "../ClientName/NameWindow";
 import { canRenameOrder, withNewDetails } from "../../utils/clientName";
+import { REVOKE_DAYS_AFTER_DELIVERY, revokeDay, revokeLastDay, revokeWindowOver } from "../../utils/revokeWindow";
 import "./windows.css";
 
 // ============================================================
@@ -114,6 +115,8 @@ const REFUND_REASONS = [
   { value: "other", label: "Other" },
 ];
 
+const BEFORE_DISPATCH = new Set(["pending", "order_received", "in_production"]);
+const REVOCABLE = new Set([...BEFORE_DISPATCH, "completed", "dispatched", "delivered"]);
 const TITLES = { cancel: "Cancel this order?", revoke: "Revoke this order?", return: "Return for store credit", refund: "Ask for a refund" };
 const CONFIRM = { cancel: "Cancel the order", revoke: "Revoke the order", return: "Give store credit", refund: "Send the request" };
 
@@ -165,12 +168,15 @@ export default function useOrderActions({ setOrders, setProfile, clientPhone, st
     return hoursSince <= 24 && (status === "pending" || status === "order_received");
   };
 
-  // 3. Revoke - after 24 hrs, Pending only (replaces Cancel)
-  const canRevoke = (order) => {
-    const hoursSince = getHoursSinceOrder(order.created_at);
+  // 3. Revoke - after 24 hrs (Cancel before that) until 15 days after the
+  // delivery date, delivered or not (client, 31 Dec 2026). Not once the order is
+  // stopped, exchanged or asked back. A delivered stock order is in stock, so it stays.
+  const couldRevoke = (order) => {
     const status = order.status?.toLowerCase();
-    return hoursSince > 24 && (status === "pending" || status === "order_received");
+    return getHoursSinceOrder(order.created_at) > 24 && REVOCABLE.has(status) && !order.exchange_requested_at
+      && (BEFORE_DISPATCH.has(status) || (!order.is_stock_order && !!revokeLastDay(order)));
   };
+  const canRevoke = (order) => couldRevoke(order) && !revokeWindowOver(order);
 
 
   // 4. Check if within 72 hrs post delivery
@@ -632,7 +638,7 @@ export default function useOrderActions({ setOrders, setProfile, clientPhone, st
     const { isNonReturnable, reasons } = checkNonReturnable(order);
     const giftOpen = isGiftingWithinReturnWindow(order);
     if (stockRules && order.is_stock_order) {
-      return { stock: true, deliver: staff && mine && canMarkDelivered(order), cancel: mine && canCancel(order), revoke: mine && canRevoke(order) };
+      return { stock: true, deliver: staff && mine && canMarkDelivered(order), cancel: mine && canCancel(order), revoke: mine && canRevoke(order), revokeOver: mine && couldRevoke(order) && !canRevoke(order) };
     }
     return {
       edit: mine && canEdit(order),
@@ -643,6 +649,7 @@ export default function useOrderActions({ setOrders, setProfile, clientPhone, st
       rename: staff && mine && canRenameOrder(order, nameAfterDelivery),
       cancel: mine && canCancel(order),
       revoke: mine && canRevoke(order),
+      revokeOver: mine && couldRevoke(order) && !canRevoke(order),
       exchange: !noExchange && mine && exchangeEligibility(order).canOpen,
       return: mine && canReturn(order),
       refund: mine && canRefund(order),
@@ -673,6 +680,7 @@ export default function useOrderActions({ setOrders, setProfile, clientPhone, st
       c.refund && { key: "refund", label: "Refund request", run: () => openActionModal("refund", order) },
       c.cancel && { key: "cancel", label: "Cancel order", run: () => openActionModal("cancel", order), danger: true },
       c.revoke && { key: "revoke", label: "Revoke order", run: () => openActionModal("revoke", order), danger: true },
+      c.revokeOver && { key: "revoke", label: `Revoke closed on ${revokeDay(revokeLastDay(order))}`, title: `An order can be revoked until ${REVOKE_DAYS_AFTER_DELIVERY} days after its delivery date.`, disabled: true },
     ].filter(Boolean);
     return { main, more, note: c.note };
   };
@@ -732,9 +740,11 @@ export default function useOrderActions({ setOrders, setProfile, clientPhone, st
               {act.type === "cancel" && <Reasons options={CANCEL_REASONS} value={actionReason} onPick={setActionReason} other={actionOtherReason} onOther={setActionOtherReason} />}
               {act.type === "revoke" && (
                 <ul className="ov-points">
-                  <li>Use this only when Sheetal Batra cannot make the order in time.</li>
+                  {act.order?.status?.toLowerCase() === "delivered"
+                    ? <li><b>This order is marked delivered.</b> Revoke it only when Sheetal Batra takes the order back.</li>
+                    : <li>Use this only when Sheetal Batra cannot make the order in time.</li>}
                   {!act.order?.is_stock_order && <li>The client is refunded in full, the way they paid.</li>}
-                  <li>The warehouse is told to stop production.</li>
+                  {act.order?.status?.toLowerCase() !== "delivered" && <li>The warehouse is told to stop production.</li>}
                 </ul>
               )}
               {act.type === "revoke" && askRevokeReason && <Reasons options={REVOKE_REASONS} value={actionReason} onPick={setActionReason} other={actionOtherReason} onOther={setActionOtherReason} />}
@@ -800,7 +810,7 @@ export function OrderButtons({ set, primary, openAll = false }) {
   const [open, setOpen] = useState(false);
   const all = openAll || open;
   const btn = (b, strong) => (
-    <button key={b.key} type="button" className={`of-btn${strong ? " is-strong" : ""}${b.danger ? " is-danger" : ""}`} onClick={b.run} disabled={b.disabled}>{b.label}</button>
+    <button key={b.key} type="button" className={`of-btn${strong ? " is-strong" : ""}${b.danger ? " is-danger" : ""}`} onClick={b.run} disabled={b.disabled} title={b.title}>{b.label}</button>
   );
   return (
     <>

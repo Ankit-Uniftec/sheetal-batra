@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { matchesSearch, productSearchText } from "../../utils/searchText";
 import { createPortal } from "react-dom";
 import downloadCsv from "../../utils/downloadCsv";
 import { useBarcodeScanner } from "../../hooks/useBarcodeScanner";
@@ -120,7 +121,7 @@ export default function StockPage({ ctx }) {
       if (!matchesTags(r.product.genders, genders) || !matchesTags(r.product.categories, categories)) return false;
       if (where.length && !(placesById?.[r.id] || []).some((p) => where.includes(p.id || "ask") && (!sizes.length || !p.sizes.length || p.sizes.some((s) => sizes.includes(sizeLabel(canonicalSize(s.size))))))) return false;
       if (sizes.length && !sizeCounts(r).some((s) => sizes.includes(s.size) && (s.n == null || s.n > 0))) return false;
-      return !t || `${r.product.name} ${r.product.sku_id || ""}`.toLowerCase().includes(t);
+      return matchesSearch(productSearchText(r.product), t);
     });
     if (sort === "name") l.sort((a, b) => String(a.product.name).localeCompare(String(b.product.name)));
     else if (sort === "price") l.sort((a, b) => (b.price || 0) - (a.price || 0));

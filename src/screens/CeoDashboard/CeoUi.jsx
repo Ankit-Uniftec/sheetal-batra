@@ -241,7 +241,8 @@ export const fitBarLabel = (format = num, values = []) => {
   if (!value) return null;
   const text = String(format(value));
   const cx = x + width / 2;
-  if (width >= Math.max(longest, text.length) * 6.2) {
+  // Few, full-width bars have free space beside them, so "₹1.62 Cr" may be a little wider than its bar.
+  if (width >= Math.max(longest, text.length) * (width >= 40 && values.length <= 8 ? 5 : 6.2)) {
     return <text x={cx} y={y - 6} textAnchor="middle" fontSize={10.5} fontWeight={600} fill={LABEL_INK} pointerEvents="none">{text}</text>;
   }
   const size = width < 8 ? 8.5 : 9.5;

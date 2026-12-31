@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { matchesSearch, productSearchText } from "../../utils/searchText";
 import { createPortal } from "react-dom";
 import "./StockRoom.css";
 import "./SaInventory.css";
@@ -74,7 +75,7 @@ export default function SaInventory() {
     return view.rows
       .filter((r) => r.type === TYPE_LXRTS || r.type === TYPE_CUSTOM)
       .filter((r) => filter === "all" || (r.stock.tracked && (r.stock.unlimited || r.stock.total > 0)) || heldByProduct[r.id])
-      .filter((r) => !needle || `${r.product.name} ${r.product.sku_id || ""}`.toLowerCase().includes(needle));
+      .filter((r) => matchesSearch(productSearchText(r.product), needle));
   }, [view, q, filter, heldByProduct]);
   const [visible, more] = usePaged(rows, 50, `${q}|${filter}`);
 

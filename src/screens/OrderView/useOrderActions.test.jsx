@@ -111,3 +111,22 @@ test("Change client name: open orders for the SA, delivered ones only for the CE
   expect(seen({ ...orderOf(2), is_stock_order: true })).toBe(false);
   expect(seen({ ...orderOf(2), is_b2b: true })).toBe(false);
 });
+
+test("Revoke: from 24 hours after the order until 15 days after the delivery date, then shown as closed", () => {
+  const day = (n) => new Date(Date.now() + n * 86400000).toLocaleDateString("en-CA");
+  const revoke = (over) => {
+    let set;
+    const Probe = () => { set = useOrderActions({ setOrders: () => {}, staff: true, stockRules: true, showPopup: () => {} }).buttons({ ...orderOf(24 * 60), ...over }); return null; };
+    render(<Probe />);
+    const b = set.more.find((x) => x.key === "revoke");
+    return !b ? "none" : b.disabled ? "closed" : "open";
+  };
+  expect(revoke({ delivery_date: day(5) })).toBe("open");
+  expect(revoke({ delivery_date: day(-14) })).toBe("open");
+  expect(revoke({ delivery_date: day(-16) })).toBe("closed");
+  expect(revoke({ delivery_date: day(-3), status: "delivered" })).toBe("open");
+  expect(revoke({ delivery_date: day(-3), status: "delivered", is_stock_order: true })).toBe("none");
+  expect(revoke({ delivery_date: day(-3), status: "delivered", exchange_requested_at: "2026-01-01" })).toBe("none");
+  ["cancelled", "revoked", "return_store_credit", "refund_requested"].forEach((status) => expect(revoke({ delivery_date: day(-3), status })).toBe("none"));
+  expect(revoke({ delivery_date: day(5), created_at: hoursAgo(5) })).toBe("none");
+});

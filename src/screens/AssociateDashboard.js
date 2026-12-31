@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useMemo } from "react";
+import ItemPhoto from "../components/ItemPhoto";
 import { getItemCategory } from "../utils/itemCategory";
 import "./AssociateDashboard.css";
 import { useNavigate, useLocation } from "react-router-dom";
@@ -1515,7 +1516,6 @@ export default function Dashboard() {
 
                 {paginatedOrders.map((order) => {
                   const item = order.items?.[0] || {};
-                  const imgSrc = item.image_url || "/placeholder.png";
                   const hoursSince = getHoursSinceOrder(order.created_at);
                   const own = !isServices || isOwnOrder(order);
 
@@ -1620,7 +1620,7 @@ export default function Dashboard() {
 
                       <div className="ad-order-content">
                         <div className="ad-product-thumb" onClick={() => viewCustomerOrders(order)}>
-                          <img src={imgSrc} alt={item.product_name || "Product"} />
+                          <ItemPhoto src={item.image_url} alt={item.product_name || "Product"} />
                         </div>
                         <div className="ad-product-details">
                           <div className="ad-product-name">

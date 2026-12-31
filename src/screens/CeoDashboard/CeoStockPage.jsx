@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { matchesSearch } from "../../utils/searchText";
 import useStockRoomView from "../StockRoom/useStockRoomView";
 import { loadLedger, loadStockRoomCatalogue } from "../StockRoom/stockRoomData";
 import { collectionLabel, sizeLabel } from "../StockRoom/stockRoomModel";
@@ -64,7 +65,7 @@ export function StockPage({ ctx }) {
   const list = useMemo(() => {
     const q = search.trim().toLowerCase();
     return designs.map((d) => ({ ...d, here: heldAt(d, filters.place) })).filter((d) => {
-      if (q && ![d.name, d.sku, ...d.combos.map((c) => c.name)].some((v) => String(v || "").toLowerCase().includes(q))) return false;
+      if (!matchesSearch([d.name, d.sku, ...d.combos.flatMap((c) => [c.name, c.row?.product?.sku_id])], q)) return false;
       if (filters.place && !d.here.units && !d.here.oneOffs) return false;
       if (filters.level === "ready" ? !isReady(d) : filters.level && d.level !== filters.level) return false;
       if (filters.collection && !(ledger?.collectionsByProduct?.[d.id] || []).includes(filters.collection)) return false;

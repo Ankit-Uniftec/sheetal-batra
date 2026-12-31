@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import ItemPhoto from "../../components/ItemPhoto";
 import formatIndianNumber from "../../utils/formatIndianNumber";
 import { lineTotalOf } from "../../utils/orderLine";
 import { codeLines, codeOn } from "../../utils/codeScope";
@@ -130,7 +131,7 @@ export default function CodeProducts({ open, startCode, codes = [], items, skip,
                         return (
                           <label key={index} className={ticked ? "is-on" : ""}>
                             <Tick checked={ticked} aria-label={`${c.code} on ${it.product_name || "product"}`} onChange={() => onToggle(c.code, index)} />
-                            {it.image_url ? <img src={it.image_url} alt="" /> : <span className="of-nophoto" />}
+                            <ItemPhoto src={it.image_url} />
                             <span className="of-code-what">
                               <b title={it.product_name}>{it.product_name || "Product"}</b>
                               <small>{[it.size && `Size ${it.size}`, `Qty ${it.quantity || 1}`, others.length && `${ticked ? "also " : ""}has ${others.join(", ")}`].filter(Boolean).join(" · ")}</small>
