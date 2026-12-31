@@ -31,6 +31,7 @@ export default function MerchToday({ ctx, openPeriod }) {
 
   // What needs doing does not depend on the dates chosen above.
   const waiting = useMemo(() => orders.filter(awaitsApproval).sort((a, b) => new Date(a.created_at) - new Date(b.created_at)), [orders]);
+  const openWaiting = () => (ctx.approves ? ctx.go("approvals") : openOrders({ title: "Awaiting Approval", sub: "Oldest first", orders: waiting }));
   const late = useMemo(() => orders.filter((o) => daysLate(o, pieces[o.id]) > 0), [orders, pieces]);
   const week = useMemo(() => orders.filter((o) => {
     const d = daysToDelivery(o);
@@ -78,7 +79,7 @@ export default function MerchToday({ ctx, openPeriod }) {
 
       <div className="ceo-tiles sa-tiles">
         <Tile
-          label="Awaiting Approval" icon="alert" tone={waiting.length ? "warn" : undefined} value={num(waiting.length)} note={waiting.length ? inr(sumOf(waiting)) : "Now"} onClick={() => ctx.go("approvals")}
+          label="Awaiting Approval" icon="alert" tone={waiting.length ? "warn" : undefined} value={num(waiting.length)} note={waiting.length ? inr(sumOf(waiting)) : "Now"} onClick={openWaiting}
           info="Orders waiting for a merchandiser to approve or reject, whatever dates are chosen."
         />
         <Tile
@@ -102,7 +103,7 @@ export default function MerchToday({ ctx, openPeriod }) {
       )}
 
       <div className="ceo-grid">
-        <Card span={7} md={12} title="Waiting for You" sub={waiting.length ? "Oldest first" : undefined} action={waiting.length > 4 ? `All ${waiting.length}` : undefined} onAction={() => ctx.go("approvals")}>
+        <Card span={7} md={12} title={ctx.approves ? "Waiting for You" : "Waiting for Approval"} sub={waiting.length ? "Oldest first" : undefined} action={waiting.length > 4 ? `All ${waiting.length}` : undefined} onAction={openWaiting}>
           {!waiting.length ? <AllClear>Nothing is waiting for approval.</AllClear> : (
             <div className="b2b-fixes">
               {waiting.slice(0, 4).map((o) => (
@@ -111,8 +112,8 @@ export default function MerchToday({ ctx, openPeriod }) {
                     <b>{forWhom(o, partners)}</b> · {hasPrice(o) ? inr(orderAmount(o)) : "No charge"}
                     <small>{o.order_no} · {o.is_stock_order ? "Stock" : o.b2b_order_type || "B2B"} · {fmtDate(o.created_at)}{o.credit_exceeded ? " · Over credit" : ""}</small>
                   </button>
-                  <button type="button" className="ceo-btn" onClick={() => ctx.openPanel({ type: "decide", order: o, approve: false })}>Reject</button>
-                  <button type="button" className="ceo-btn is-primary" onClick={() => ctx.openPanel({ type: "decide", order: o, approve: true })}>Approve</button>
+                  {ctx.approves && <button type="button" className="ceo-btn" onClick={() => ctx.openPanel({ type: "decide", order: o, approve: false })}>Reject</button>}
+                  {ctx.approves && <button type="button" className="ceo-btn is-primary" onClick={() => ctx.openPanel({ type: "decide", order: o, approve: true })}>Approve</button>}
                 </div>
               ))}
             </div>

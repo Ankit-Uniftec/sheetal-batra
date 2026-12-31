@@ -374,7 +374,7 @@ export default function B2bVendorSelection() {
                                     <div className="is-total"><dt>Available</dt><dd>{rupees(availableCredit)}</dd></div>
                                 </dl>
                                 {!isGifting && availableCredit <= 0 && (
-                                    <div className="of-note" role="status"><span><b>No credit left.</b> This order will need approval.</span></div>
+                                    <div className="of-note" role="status"><span><b>No credit left.</b> This order goes over the partner's limit.</span></div>
                                 )}
                             </>
                         )}

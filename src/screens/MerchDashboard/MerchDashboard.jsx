@@ -11,6 +11,7 @@ import useTabParam from "../../hooks/useTabParam";
 import Logo from "../../images/logo.png";
 import { canCancelB2bAnytime } from "../../utils/appEnvironment";
 import { clearB2bOrderFlow, clearB2bStockOrder, startB2bGifting, startB2bStockOrder, startNewB2bOrder } from "../../utils/b2bStockOrder";
+import { B2B_SENIOR } from "../../utils/b2bRoleGuard";
 import { paymentRecordedPopup, recordPayment } from "../../utils/recordPayment";
 import { storeByName } from "../../utils/stores";
 import { CalendarIcon, Chips, DateRange, Drawer, FilterGroup, GlobalSearch, Icon, MenuIcon, PageHead } from "../CeoDashboard/CeoUi";
@@ -62,7 +63,9 @@ const NAV = [
   { group: "Stock", items: [{ id: "stock", label: "B2B Stock", icon: "stock" }, { id: "warehouses", label: "Warehouses", icon: "warehouse" }, { id: "exchanges", label: "Exchanges", icon: "movements" }] },
   { group: "Insight", items: [{ id: "analytics", label: "Analytics", icon: "trend" }] },
 ];
-const PAGES = NAV.flatMap((g) => g.items);
+// A senior executive decides nothing: their own orders take the place of Approvals.
+const NAV_SENIOR = NAV.map((g) => ({ ...g, items: g.items.map((i) => (i.id === "approvals" ? { id: "mine", label: "My Orders", icon: "sale" } : i)) }));
+const pagesOf = (nav) => nav.flatMap((g) => g.items);
 // The names the older dashboard used in its addresses.
 const OLD = { vendors: "partners", cancel_order: "cancel" };
 const stillOpen = (o) => !isClosed(o) && b2bState(o) !== "Dispatched";
@@ -72,7 +75,7 @@ const DATED = ["dashboard", "analytics"]; // pages the date range applies to
 function Panel({ p, nav, ctxRef }) {
   const props = { ctx: ctxRef.current, ...nav };
   switch (p.type) {
-    case "decide": return <DecidePanel key={p.order.id} order={p.order} approve={p.approve} {...props} />;
+    case "decide": return props.ctx.approves && <DecidePanel key={p.order.id} order={p.order} approve={p.approve} {...props} />;
     case "stop": return <StopPanel key={p.order.id} order={p.order} revoke={p.revoke} {...props} />;
     case "after": return <AfterPanel key={p.order.id} order={p.order} {...props} />;
     case "qc": return <QcPanel key={p.order.id} order={p.order} {...props} />;
@@ -88,7 +91,10 @@ function Panel({ p, nav, ctxRef }) {
 export default function MerchDashboard() {
   const navigate = useNavigate();
   const { showPopup, PopupComponent } = usePopup();
-  const gate = useB2bGate(["merchandiser"]);
+  const gate = useB2bGate(["merchandiser", B2B_SENIOR]);
+  const approves = !gate.senior;
+  const title = approves ? "B2B Merchandiser" : "B2B Executive";
+  const nav = approves ? NAV : NAV_SENIOR;
   const email = String(gate.user?.email || "").toLowerCase();
   const data = useMerchData(!!email);
   const { loading, error, orders, partners, vendors, setVendors, load, changed } = data;
@@ -97,7 +103,8 @@ export default function MerchDashboard() {
   const anytime = useMemo(() => canCancelB2bAnytime(email), [email]);
 
   const [tab] = useTabParam("dashboard");
-  const page = PAGES.some((p) => p.id === tab) ? tab : OLD[tab] || "dashboard";
+  const pages = useMemo(() => pagesOf(nav), [nav]);
+  const page = pages.some((p) => p.id === tab) ? tab : OLD[tab] || "dashboard";
   const [navOpen, setNavOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [periodOpen, setPeriodOpen] = useState(false);
@@ -116,8 +123,8 @@ export default function MerchDashboard() {
   const ctxRef = useRef({});
   const orderTools = useCallback((o, slot) => {
     const ctx = ctxRef.current;
-    if (slot === "top") return awaitsApproval(o) ? <DecisionNotes order={o} ctx={ctx} /> : null;
-    if (slot === "foot") return awaitsApproval(o) ? <DecisionButtons order={o} ctx={ctx} /> : null;
+    if (slot === "top") return ctx.approves && awaitsApproval(o) ? <DecisionNotes order={o} ctx={ctx} /> : null;
+    if (slot === "foot") return ctx.approves && awaitsApproval(o) ? <DecisionButtons order={o} ctx={ctx} /> : null;
     if (slot === "buttons") return <OrderButtons order={o} ctx={ctx} />;
     return <OrderPieces order={o} ctx={ctx} />;
   }, []);
@@ -196,17 +203,18 @@ export default function MerchDashboard() {
   ], [orders, partners, vendors, openPartner, openOrder]);
   // A rejected order has no delivery to plan, and a dispatched one is on its way.
   const planned = useMemo(() => orders.filter((o) => !isRejected(o)), [orders]);
+  const mine = useMemo(() => orders.filter((o) => String(o.salesperson_email || "").toLowerCase() === email), [orders, email]);
   const waiting = useMemo(() => orders.filter(awaitsApproval).length, [orders]);
 
   const offline = gate.status === "offline";
   if (offline || (error && !ready)) {
-    return <B2bFrame title="B2B Merchandiser" onBack={() => navigate("/login")} problem={offline ? OFFLINE : error} onRetry={offline ? gate.check : load} />;
+    return <B2bFrame title={title} onBack={() => navigate("/login")} problem={offline ? OFFLINE : error} onRetry={offline ? gate.check : load} />;
   }
 
   const initials = (name || "B2B").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join("");
   const target = Number(profile?.sales_target) || 0;
   const ctx = {
-    ...data, period, name, email, anytime, target, showPopup, openOrder, openOrders, openPanel, openPartner, openJourney, journeyBusy: !!journey?.loading,
+    ...data, period, name, email, approves, mine, anytime, target, showPopup, openOrder, openOrders, openPanel, openPartner, openJourney, journeyBusy: !!journey?.loading,
     payOrder: setPaying, isStarred, toggleStar, partnerSaved, loadConsignment: readConsignment, go, newOrder, newGift,
   };
   ctxRef.current = ctx;
@@ -224,7 +232,7 @@ export default function MerchDashboard() {
             <button type="button" className="ceo-btn" onClick={newGift}><Icon name="gift" />Partner Gift</button>
             {profile?.can_place_b2b_stock_orders && <button type="button" className="ceo-btn" onClick={newStock}><Icon name="stock" />Stock Order</button>}
           </div>
-          {NAV.map((g) => (
+          {nav.map((g) => (
             <div className="ceo-nav-group" key={g.group || "home"}>
               {g.group && <span className="ceo-label ceo-nav-title">{g.group}</span>}
               {g.items.map((item) => (
@@ -238,7 +246,7 @@ export default function MerchDashboard() {
           <div className="ceo-nav-foot">
             <button type="button" className="ceo-who pm-who" onClick={() => { setNavOpen(false); setProfileOpen(true); }} title="Your profile">
               <span className="ceo-avatar">{initials}</span>
-              <span><b title={name}>{name || email}</b><small>B2B Merchandiser</small></span>
+              <span><b title={name}>{name || email}</b><small>{title}</small></span>
             </button>
             <div className="ceo-foot-actions">
               <button type="button" className="ceo-btn" onClick={load} disabled={loading}><Icon name="refresh" />{loading ? "Updating" : "Refresh"}</button>
@@ -251,7 +259,7 @@ export default function MerchDashboard() {
           <div className="ceo-top">
             <button type="button" className="ceo-icon-btn ceo-menu-btn" aria-label="Open menu" onClick={() => setNavOpen(true)}><MenuIcon /></button>
             <GlobalSearch
-              pages={PAGES} orders={orders} products={[]} clients={[]} extra={index} placeholder="Search orders, PO numbers, partners or products"
+              pages={pages} orders={orders} products={[]} clients={[]} extra={index} placeholder="Search orders, PO numbers, partners or products"
               onPage={go} onOrder={openOrder} onClient={() => {}} onDesign={() => {}}
             />
             {DATED.includes(page) && <button type="button" className="ceo-view" onClick={() => setPeriodOpen(true)}><CalendarIcon /><b>{period.label}</b><span>Date range</span></button>}
@@ -267,6 +275,12 @@ export default function MerchDashboard() {
                 {(error || data.failed) && <div className="sa-note is-problem"><Icon name="alert" /><span>{error || data.failed}</span></div>}
                 {page === "dashboard" && <MerchToday ctx={ctx} openPeriod={() => setPeriodOpen(true)} />}
                 {page === "approvals" && <ApprovalsPage ctx={ctx} />}
+                {page === "mine" && (
+                  <div className="ceo-page">
+                    <PageHead title="My Orders" desc="The orders you placed. Tap one for its details, or to change and send a rejected one again." />
+                    <B2bOrders orders={mine} partners={partners} title="my_orders" onOpen={openOrder} empty="No orders yet. Tap New Order to place the first one." />
+                  </div>
+                )}
                 {page === "orders" && (
                   <div className="ceo-page">
                     <PageHead title="All Orders" desc="Every B2B order. Tap one for its details, PDFs, payments, pieces and changes." />
@@ -286,7 +300,7 @@ export default function MerchDashboard() {
           </div>
 
           <div className="ceo-tabbar">
-            {[["dashboard", "Today", "overview"], ["approvals", "Approvals", "sale"], ["orders", "Orders", "orders"], ["partners", "Partners", "products"]].map(([id, label, icon]) => (
+            {[["dashboard", "Today", "overview"], approves ? ["approvals", "Approvals", "sale"] : ["mine", "My Orders", "sale"], ["orders", "Orders", "orders"], ["partners", "Partners", "products"]].map(([id, label, icon]) => (
               <button key={id} type="button" aria-current={page === id ? "page" : undefined} onClick={() => go(id)}><Icon name={icon} />{label}</button>
             ))}
             <button type="button" onClick={() => setNavOpen(true)}><MenuIcon />More</button>
@@ -317,7 +331,7 @@ export default function MerchDashboard() {
         {profileOpen && (
           <Drawer title="Your Profile" onClose={() => setProfileOpen(false)}>
             <div className="pm-od-details">
-              {[["Name", name], ["Email", email], ["Role", "B2B Merchandiser"], ["Store", storeByName(profile?.store_name)?.label || profile?.store_name], ["Phone", profile?.phone], ["Monthly target", target > 0 && inr(target)]].filter(([, v]) => v)
+              {[["Name", name], ["Email", email], ["Role", title], ["Store", storeByName(profile?.store_name)?.label || profile?.store_name], ["Phone", profile?.phone], ["Monthly target", target > 0 && inr(target)]].filter(([, v]) => v)
                 .map(([k, v]) => <div key={k} className="pm-od-item"><span>{k}</span><b>{v}</b></div>)}
             </div>
             <div className="gm-actions"><button type="button" className="ceo-btn" onClick={logout}><Icon name="logout" />Log out</button></div>

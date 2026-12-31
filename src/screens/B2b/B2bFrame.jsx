@@ -25,7 +25,7 @@ export function useB2bGate(roles = B2B_ROLES) {
   const check = useCallback(async () => {
     setGate({ status: "checking" });
     const r = await checkB2bRole(roles);
-    if (r.ok) { setGate({ status: "ok", user: r.user, role: r.role }); return; }
+    if (r.ok) { setGate({ status: "ok", user: r.user, role: r.role, senior: r.senior }); return; }
     if (r.reason === "unavailable") { setGate({ status: "offline" }); return; }
     if (r.reason === "denied") await supabase.auth.signOut();
     navigate("/login", { replace: true });
