@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from "react";
+import ItemPhoto from "../../components/ItemPhoto";
 import { useLocation, useNavigate } from "react-router-dom";
 import { supabase } from "../../lib/supabaseClient";
 import { staffEmail } from "../../lib/tabLogin";
@@ -386,7 +387,7 @@ export default function EditOrder() {
 
           {editedItems.map((item, i) => (
             <div key={i} className="eo-product-box">
-              <img src={item.image_url} className="eo-prod-img" alt="" />
+              <ItemPhoto src={item.image_url} className="eo-prod-img" />
               <div className="eo-product-fields">
                 <div className="eo-row">
                   <div className="eo-field eo-field-wide">

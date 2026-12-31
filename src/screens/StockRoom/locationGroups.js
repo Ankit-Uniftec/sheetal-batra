@@ -55,3 +55,19 @@ export function channelOptions(groups = [], except = null) {
   walk(null, []);
   return out;
 }
+
+/** The channel opened by a path of ids ([] = the main list), with the channels passed on the way. */
+export function openChannel(tree, path = []) {
+  const trail = [];
+  let list = tree;
+  for (const id of path) {
+    const next = list.find((n) => n.id === id);
+    if (!next) break;
+    trail.push(next);
+    list = next.children;
+  }
+  return { node: trail[trail.length - 1] || null, trail };
+}
+
+/** Every location of a channel, inner channels included. */
+export const locationsIn = (node) => (node ? [...node.locations, ...node.children.flatMap(locationsIn)] : []);

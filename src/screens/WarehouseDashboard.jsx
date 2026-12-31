@@ -1,4 +1,5 @@
 import { groupKind } from "../utils/measurementChart";
+import ItemPhoto from "../components/ItemPhoto";
 import React, { useEffect, useState, useMemo, useRef } from "react";
 import "./WarehouseDashboard.css";
 import { useNavigate } from "react-router-dom";
@@ -1672,20 +1673,7 @@ const WarehouseDashboard = () => {
                         <div className="wd-dropdown-content">
                           {/* IMAGE */}
                           <div className="wd-dropdown-img">
-                            {firstItem.image_url ? (
-                              <img
-                                src={firstItem.image_url}
-                                alt={firstItem.product_name || "Product"}
-                                onError={(e) => {
-                                  e.target.onerror = null;
-                                  e.target.src = "/placeholder.png";
-                                }}
-                              />
-                            ) : (
-                              <div className="wd-placeholder-img-box">
-                                <span>No Image</span>
-                              </div>
-                            )}
+                            <ItemPhoto src={firstItem.image_url} alt={firstItem.product_name || "Product"} />
                           </div>
 
                           <div className="wd-dropdown-info">

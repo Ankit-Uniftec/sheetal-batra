@@ -13,6 +13,7 @@ import { RevokeTeamCards } from "./CeoRevokes";
 import { ConsignmentView } from "./CeoConsignment";
 import { TargetsDrawer } from "./CeoTargets";
 import { storeNameOf } from "../../utils/stores";
+import { GenderCompareCard, GenderFavouritesCard, GenderSalesCard, GenderStoresCard, GenderTableCard } from "./CeoGenderCards";
 import { AgeClientsCard, AgeCompareCard, AgeFavouritesCard, AgeSalesCard, AgeStoresCard } from "./CeoAgeCards";
 import {
   Card, Chips, Columns, Delta, Donut, Drawer, Empty, FilterGroup, fullInr, Icon, Insight, num, PageHead, Pager, PALETTE, RankBars, SalesCalendar, SearchBox, Seg, Select, Table, Term, Thumb, Tile, TrendChart, barValueLabel, pointValueLabel,
@@ -388,6 +389,7 @@ export function HomePage({ ctx }) {
           </div>
         </Card>
 
+        <GenderTableCard ctx={ctx} span={12} />
         <AgeSalesCard ctx={ctx} span={12} action="Clients" onAction={() => go("client_insights")} />
       </div>
       <p className="ceo-foot">Total Sales counts {piecesText(brief.pieces)} sold. Internal stock movements, alterations, partner gifting, PR orders and cancelled orders are not counted as sales.</p>
@@ -481,6 +483,8 @@ export function RevenuePage({ ctx }) {
           details={() => ({ name: "monthly_sales", rows: [...months].reverse(), layerOf: (m) => ({ type: "orders", title: m.name, sub: "Sales in this month", orders: ctx.salesIn(m) }), columns: [text("name", "Month"), money("revenue", "Net Revenue", { sum: true }), count("orders", "Orders", { sum: true }), count("pieces", "Pieces", { sum: true, value: (m) => ctx.salesIn(m).reduce((s, o) => s + (o.items || []).reduce((q, it) => q + (Number(it.quantity) || 1), 0), 0) })] })}>
           <Columns data={months} labelKey="name" valueKey="revenue" name="Net Revenue" height={230} highlight={(d) => d === months[months.length - 1]} onPick={ctx.openMonth} />
         </Card>
+        <GenderSalesCard ctx={ctx} span={6} />
+        <GenderSalesCard ctx={ctx} span={6} measure="perPiece" />
         <AgeSalesCard ctx={ctx} span={6} />
         <AgeSalesCard ctx={ctx} span={6} measure="aov" />
         <Card span={12} title="Average Sales by Day of the Week" sub={best?.average > 0 ? `${best.name}s bring in the most, on average` : "Named once each day has appeared twice in the chosen period"}
@@ -596,6 +600,7 @@ export function StoresPage({ ctx }) {
             </div>
           )}
         </Card>
+        <GenderStoresCard ctx={ctx} span={12} />
         <AgeStoresCard ctx={ctx} span={12} />
         <RevokeTeamCards ctx={ctx} storeOf={(o) => storeNameOf(o.salesperson_store) || "Other"} />
         <Card span={12} title="Cancellations and Returns by Sales Associate" sub={periodName} action="Discounts & Returns" onAction={() => go("cost_expenditure")}
@@ -716,6 +721,8 @@ export function ProductsPage({ ctx }) {
         <Card span={4} title="Lowest-Selling Designs" sub={`${periodName}, of the designs that sold`} details={() => designList("lowest_selling_designs", [...board.rows].reverse())}>
           <RankBars rows={board.bottom.map((p) => ({ ...p, value: p.revenue }))} limit={8} sub={(r) => piecesText(r.qty)} colorOf={() => "#d9d3c4"} onRow={(r) => open({ type: "design", name: r.name })} />
         </Card>
+        <GenderFavouritesCard ctx={ctx} span={12} />
+        <GenderCompareCard ctx={ctx} span={12} />
         <AgeFavouritesCard ctx={ctx} span={12} />
         <AgeCompareCard ctx={ctx} span={12} />
         <Card span={8} title="Live Designs Not Sold in 3 Months" sub="Worth reviewing, refreshing or retiring"
@@ -808,6 +815,7 @@ export function ClientsPage({ ctx }) {
         <Card span={4} md={6} title="Lifetime Spend by Store" sub="All time" details={() => ({ name: "lifetime_spend_by_store", rows: clients.storeClients, layerOf: (s) => ({ type: "list", ...clientList(clients.everyone.filter((c) => c.stores.split(", ").includes(s.name))), title: s.name, sub: "Clients who bought here" }), columns: [text("name", "Store"), money("spend", "Lifetime Spend"), count("count", "Clients")] })}>
           <RankBars rows={clients.storeClients.map((s) => ({ ...s, value: s.spend }))} sub={(r) => `${num(r.count)} clients`} limit={7} />
         </Card>
+        <GenderTableCard ctx={ctx} span={12} />
         <AgeClientsCard ctx={ctx} span={12} />
         <Card span={12} title="All Clients" sub="Click anyone to see their full history. CSV saves everyone who matches the search." details={() => clientList(clients.sortedClients, { name: "all_clients" })}>
           <div className="ceo-tools">

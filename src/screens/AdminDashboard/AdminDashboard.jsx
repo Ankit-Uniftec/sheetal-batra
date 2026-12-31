@@ -34,7 +34,10 @@ import { startOrderMode } from "../../utils/orderMode";
 import OverrideHistory from "../../components/OverrideHistory";
 import { cleanMerchandiserName } from "../../utils/merchandiserName";
 import ClientTiersPanel from "../../components/ClientTiersPanel";
-import { STORE_LABELS, salespersonStoreIs, storeNameOf } from "../../utils/stores";
+import { STORE_LABELS, storeNameOf } from "../../utils/stores";
+import { matchesSearch, productSearchText } from "../../utils/searchText";
+import { isStockOrder } from "../CeoDashboard/ceoStock";
+import { orderStoreIs } from "../../utils/ambawattaProduction";
 
 // Status options
 const ORDER_STATUS_OPTIONS = [
@@ -381,7 +384,7 @@ export default function AdminDashboard() {
         setLoading(true);
         try {
             const [ordersRes, productsRes, spRes, vendorsRes, profilesRes] = await Promise.all([
-                fetchAllRows("orders", (q) => q.select("*").order("created_at", { ascending: false })),
+                fetchAllRows("orders", (q) => q.select("*").order("created_at", { ascending: false }).order("id")),
                 // products_live, not products: reserved-but-unfilled barcode rows
                 // (name IS NULL) have NULL inventory, which reads as 0 and would
                 // inflate the out-of-stock count. See v2/74_reserve_sku_rows.sql.
@@ -625,6 +628,7 @@ export default function AdminDashboard() {
 
     const getOrderType = (order) => {
         if (order.is_alteration) return "alteration";
+        if (isStockOrder(order)) return "stock";
         const item = order.items?.[0];
         if (item?.order_type === "Custom" || item?.payment_order_type === "Custom") return "custom";
         return "standard";
@@ -864,8 +868,7 @@ export default function AdminDashboard() {
         let result = products;
         // Search filter
         if (inventorySearch) {
-            const q = inventorySearch.toLowerCase();
-            result = result.filter(p => p.name?.toLowerCase().includes(q) || p.sku_id?.toLowerCase().includes(q));
+            result = result.filter(p => matchesSearch(productSearchText(p), inventorySearch));
         }
         // Type filter
         if (inventoryTypeFilter === "lxrts") result = result.filter(p => p.sync_enabled);
@@ -997,7 +1000,7 @@ export default function AdminDashboard() {
             result = result.filter(order => {
                 switch (orderSearchField) {
                     case "product_name":
-                        return (order.items || []).some(it => it?.product_name?.toLowerCase().includes(q));
+                        return (order.items || []).some(it => matchesSearch([it?.product_name, it?.sku_id], q));
                     case "client_name":
                         return order.delivery_name?.toLowerCase().includes(q);
                     case "phone":
@@ -1020,7 +1023,7 @@ export default function AdminDashboard() {
         if (filters.payment.length > 0) result = result.filter(order => filters.payment.includes(getPaymentStatus(order)));
         if (filters.priority.length > 0) result = result.filter(order => filters.priority.includes(getPriority(order)));
         if (filters.orderType.length > 0) result = result.filter(order => filters.orderType.includes(getOrderType(order)));
-        if (filters.store.length > 0) result = result.filter(order => filters.store.some((opt) => salespersonStoreIs(order, opt)));
+        if (filters.store.length > 0) result = result.filter(order => filters.store.some((opt) => orderStoreIs(order, opt)));
         if (filters.salesperson) result = result.filter(order => getOrderSalesperson(order) === filters.salesperson);
 
         const getOrderNum = (no) => {
@@ -3188,7 +3191,7 @@ export default function AdminDashboard() {
                                     {openDropdown === "orderType" && (
                                         <div className="dropdown-panel">
                                             <div className="dropdown-title">Order Type</div>
-                                            {["standard", "custom", "alteration"].map(opt => (<label key={opt} className="checkbox-label"><input type="checkbox" checked={filters.orderType.includes(opt)} onChange={() => toggleFilter("orderType", opt)} /><span>{opt.charAt(0).toUpperCase() + opt.slice(1)}</span></label>))}
+                                            {["standard", "custom", "alteration", "stock"].map(opt => (<label key={opt} className="checkbox-label"><input type="checkbox" checked={filters.orderType.includes(opt)} onChange={() => toggleFilter("orderType", opt)} /><span>{opt.charAt(0).toUpperCase() + opt.slice(1)}</span></label>))}
                                             <button className="dropdown-apply" onClick={() => setOpenDropdown(null)}>Apply</button>
                                         </div>
                                     )}

@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback } from "react";
+import ItemPhoto from "../../components/ItemPhoto";
 import { CREDIT_COLUMNS, addReturned, returnedByOrder, updatePartnerCredit } from "../../utils/partnerCredit";
 import { getItemCategory } from "../../utils/itemCategory";
 import { useNavigate } from "react-router-dom";
@@ -1067,7 +1068,6 @@ export default function B2bMerchandiserDashboard() {
                             <div className="merch-approval-list-scroll">
                                 {stats.pending.map(order => {
                                     const item = order.items?.[0] || {};
-                                    const imgSrc = item.image_url || "/placeholder.png";
                                     return (
                                         <div key={order.id} className="merch-approval-card">
                                             <div className="merch-appr-header">
@@ -1086,7 +1086,7 @@ export default function B2bMerchandiserDashboard() {
                                                 </div>
                                             </div>
                                             <div className="merch-appr-content">
-                                                <div className="merch-appr-thumb" onClick={() => handleViewOrder(order.id)}><img src={imgSrc} alt={item.product_name || "Product"} /></div>
+                                                <div className="merch-appr-thumb" onClick={() => handleViewOrder(order.id)}><ItemPhoto src={item.image_url} alt={item.product_name || "Product"} /></div>
                                                 <div className="merch-appr-details">
                                                     <div className="merch-appr-row"><span className="merch-appr-dlabel">Product:</span><span className="merch-appr-dvalue">{item.product_name || "\u2014"}</span></div>
                                                     {!order.is_stock_order && (<div className="merch-appr-row"><span className="merch-appr-dlabel">Vendor:</span><span className="merch-appr-dvalue">{vendorMap[order.vendor_id]?.store_brand_name || "\u2014"}</span></div>)}
@@ -1147,7 +1147,6 @@ export default function B2bMerchandiserDashboard() {
                             {filteredOrders.length === 0 && <p className="merch-muted">No orders match your filters.</p>}
                             {paginatedOrders.map(order => {
                                 const item = order.items?.[0] || {};
-                                const imgSrc = item.image_url || "/placeholder.png";
                                 return (
                                     <div key={order.id} className="merch-order-card-full" onClick={() => handleViewOrder(order.id)} style={{ cursor: "pointer" }}>
                                         <div className="merch-ocard-header">
@@ -1177,7 +1176,7 @@ export default function B2bMerchandiserDashboard() {
                                             </div>
                                         </div>
                                         <div className="merch-ocard-content">
-                                            <div className="merch-ocard-thumb"><img src={imgSrc} alt={item.product_name || "Product"} /></div>
+                                            <div className="merch-ocard-thumb"><ItemPhoto src={item.image_url} alt={item.product_name || "Product"} /></div>
                                             <div className="merch-ocard-details">
                                                 <div className="merch-ocard-row"><span className="merch-ocard-dlabel">Product:</span><span className="merch-ocard-dval">{item.product_name || "\u2014"}</span></div>
                                                 {!order.is_stock_order && (<div className="merch-ocard-row"><span className="merch-ocard-dlabel">Vendor:</span><span className="merch-ocard-dval">{vendorMap[order.vendor_id]?.store_brand_name || "\u2014"}</span></div>)}

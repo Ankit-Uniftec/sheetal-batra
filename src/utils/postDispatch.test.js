@@ -35,6 +35,11 @@ test("revoke opens after 24 hours and closes at dispatch", () => {
   expect(revokeBlock(null, NOW).kind).toBe("none");
 });
 
+test("revoke closes 15 days after the delivery date", () => {
+  expect(revokeBlock(order({ delivery_date: "2026-10-20" }), NOW)).toBeNull(); // last day 4 Nov = today
+  expect(revokeBlock(order({ delivery_date: "2026-10-19" }), NOW)).toMatchObject({ kind: "late", message: expect.stringMatching(/03 Nov 2026/) });
+});
+
 test("revoke and post dispatch never both apply", () => {
   [order(), order({ status: "completed" }), order({ warehouse_stage: "dispatched" })].forEach((o) => {
     expect(revokeBlock(o, NOW) === null && canPostDispatch(o)).toBe(false);

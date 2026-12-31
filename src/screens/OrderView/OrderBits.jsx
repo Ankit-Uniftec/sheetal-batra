@@ -3,7 +3,7 @@ import { supabase } from "../../lib/supabaseClient";
 import { extrasQty } from "../../utils/orderLine";
 import { topLabel } from "../../utils/catalogue/accessories";
 import formatIndianNumber from "../../utils/formatIndianNumber";
-import { getItemCategory } from "../../utils/itemCategory";
+import { categoryText } from "../../utils/itemCategory";
 import { measurementsText } from "../../utils/catalogue/customPieces";
 import { LinePlace } from "../../components/StockPlace/StockPlace";
 import { Fact } from "../OrderForm/OrderFormUi";
@@ -65,7 +65,7 @@ export function ItemFacts({ item, staff = false }) {
       <Fact label="Fabric">{item.fabric}</Fact>
       <Fact label="Size">{item.size}</Fact>
       <Fact label="Quantity">{item.quantity || 1}</Fact>
-      <Fact label="Category">{getItemCategory(item)}</Fact>
+      <Fact label="Category">{categoryText(item)}</Fact>
       <Fact label="SKU">{item.sku_id}</Fact>
       {staff && item.stock_place && <div><dt>From stock</dt><dd><LinePlace item={item} /></dd></div>}
       {item.extras?.length > 0 && (

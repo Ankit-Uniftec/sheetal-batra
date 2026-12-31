@@ -23,6 +23,25 @@ import { supabase } from "../lib/supabaseClient";
 export const B2B_ROLES = ["executive", "merchandiser", "production"];
 
 /**
+ * An executive who also works in the Merchandiser dashboard, without approvals.
+ * Still an executive everywhere else: same edit rules, no approval alerts, not
+ * offered as an order's merchandiser. Set by the designation on the staff row.
+ */
+export const B2B_SENIOR = "senior_executive";
+const isSenior = (sp) => sp?.role === "executive" && /^senior b2b executive$/i.test(String(sp.designation || "").trim());
+
+/**
+ * Does this order skip approval? A merchandiser's and an internal stock order always;
+ * a senior executive's only when it is a new order of a single piece. An edit goes back
+ * for approval, so an order cannot grow after it was let through.
+ */
+export function skipsApproval({ role, senior, stock, editing, items }) {
+  if (role === "merchandiser" || stock) return true;
+  if (!senior || editing) return false;
+  return (items || []).filter((i) => !i.is_charge).reduce((n, i) => n + (Number(i.quantity) || 1), 0) === 1;
+}
+
+/**
  * @returns {{ ok: true, user, role: string }}
  *        | { ok: false, reason: "unauthenticated" | "denied" | "unavailable", user?, error? }
  *
@@ -44,13 +63,14 @@ export async function checkB2bRole(allowedRoles = B2B_ROLES) {
   // indistinguishable from a broken connection.
   const { data: sp, error } = await supabase
     .from("salesperson")
-    .select("role")
+    .select("role, designation")
     .eq("email", user.email?.toLowerCase())
     .maybeSingle();
 
   if (error) return { ok: false, reason: "unavailable", user, error };
-  if (!sp?.role || !allowedRoles.includes(sp.role)) {
+  const senior = isSenior(sp);
+  if (!sp?.role || !(allowedRoles.includes(sp.role) || (senior && allowedRoles.includes(B2B_SENIOR)))) {
     return { ok: false, reason: "denied", user };
   }
-  return { ok: true, user, role: sp.role };
+  return { ok: true, user, role: sp.role, senior };
 }

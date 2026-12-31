@@ -21,8 +21,14 @@ import { MEASUREMENT_FIELDS, measurementGroupOf } from "./measurementChart";
 // The sizes a B2B order can be placed in — the grid rows and the
 // order-form size buttons both derive from this exact list.
 export const B2B_SIZE_OPTIONS = [
-    "XXS", "XS", "S", "M", "L", "XL", "2XL", "3XL", "4XL", "5XL", "6XL", "7XL", "8XL",
+    "XXS", "XS", "S", "M", "L", "XL", "2XL", "3XL", "4XL", "5XL", "6XL",
 ];
+
+// No longer offered (client, 31 Dec 2026). Their measurements stay in the charts
+// below, so older orders in these sizes still open and print correctly.
+export const RETIRED_SIZES = ["7XL", "8XL"];
+/** A product's own size list without the sizes no longer offered. */
+export const offeredSizes = (list) => (list || []).filter((s) => !RETIRED_SIZES.includes(String(s).trim().toUpperCase()));
 
 // The measurement columns a custom chart captures.
 export const B2B_MEASUREMENT_KEYS = ["Bust", "Waist", "Hip"];
@@ -68,7 +74,7 @@ export function resolveSizeChart(vendorChart) {
     const custom = normalizeSizeChart(vendorChart);
     if (!custom) return SIZE_CHART_US;
     const merged = {};
-    B2B_SIZE_OPTIONS.forEach((size) => {
+    [...B2B_SIZE_OPTIONS, ...RETIRED_SIZES].forEach((size) => {
         const base = SIZE_CHART_US[size] || {};
         const over = custom[size] || {};
         const row = { ...base };
@@ -110,6 +116,12 @@ export function measurementsForSize(measurements, sizeData, categoryKeys, fields
         if (touched) next[categoryKey] = row;
     });
     return next;
+}
+
+/** Measurements without the numbers that came from a size chart; what was typed by hand stays. */
+export function withoutChartValues(measurements, chartValues) {
+    return Object.fromEntries(Object.entries(measurements || {}).map(([key, fields]) => [key,
+        Object.fromEntries(Object.entries(fields || {}).map(([f, v]) => [f, v !== "" && v != null && chartValues.has(Number(v)) ? "" : v]))]));
 }
 
 // ── Standard-size lookup (used by the warehouse PDF) ──────────

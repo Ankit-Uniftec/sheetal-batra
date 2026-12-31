@@ -7,7 +7,7 @@
 // so barcodes, stock and order lines work as they do for every design.
 //
 // A few one-off pieces (shawls) keep their old kind of product and only carry
-// the type, so "+ Add accessory" on the order forms offers them too.
+// the type, so the order forms list them as accessories too.
 //
 // Before r62_01 is run, no product has a type and nothing changes.
 // ============================================================
@@ -34,7 +34,12 @@ export function pieceName(type, name = "") {
 export const pieceInName = (name, piece) => (` ${low(name)} `.includes(` ${low(piece)} `) ? "" : piece);
 
 /** The only size of an accessory, filled in by itself; "" when staff must choose. */
-export const onlySize = (product) => (isAccessory(product) && product.available_size?.length === 1 ? product.available_size[0] : "");
+export const onlySize = (product) => {
+  if (!isAccessory(product)) return "";
+  // A one-off shawl is one garment: the size its stock is kept in, never a question.
+  if (product.is_custom_piece === true) return product.available_size?.[0] || FREE_SIZE;
+  return product.available_size?.length === 1 ? product.available_size[0] : "";
+};
 
 /** The styles of an accessory that comes in more than one ("Silk Tissue Scarf", "Silk Tissue Dupatta"), else []. */
 export function accessoryStyles(design) {
@@ -63,6 +68,7 @@ export function validateAccessory(draft, { existingNames = [], opening = {} } = 
   if (existingNames.some((n) => low(n) === low(name))) errors.push(`"${name}" is already in the catalogue for this store listing.`);
   if (!draft.accessoryType) errors.push("Choose the type.");
   if (!(Number(draft.basePrice) > 0)) errors.push("Enter a price above 0.");
+  if (Number(draft.noDiscount || 0) < 0 || Number(draft.noDiscount || 0) > Number(draft.basePrice || 0)) errors.push("The no-discount amount must be between 0 and the price.");
   if (!draft.colours.some((c) => norm(c.colour))) errors.push("Choose at least one colour.");
   if (!draft.sizes.length) errors.push("Choose at least one size.");
   if (Object.values(opening).some((v) => v !== "" && v !== undefined && !(Number.isInteger(Number(v)) && Number(v) >= 0))) errors.push("Opening stock must be whole numbers.");

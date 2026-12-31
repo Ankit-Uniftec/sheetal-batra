@@ -1,4 +1,4 @@
-import { SIZE_CHART_US, chartValueSet, measurementsForSize, standardSizeMeasurementsByCategory } from "./b2bSizeChart";
+import { SIZE_CHART_US, chartValueSet, measurementsForSize, withoutChartValues, standardSizeMeasurementsByCategory } from "./b2bSizeChart";
 
 const FIELDS = { KurtaChogaKaftan: ["Bust", "Waist", "Hip", "Length"], SalwarDhoti: ["Waist", "Hip", "Length"] };
 const VALUES = chartValueSet(SIZE_CHART_US);
@@ -48,4 +48,10 @@ test("standard measurements follow the order form's garment groups and fields", 
     SalwarDhoti: { Waist: 30, Hip: 40 },
   });
   expect(standardSizeMeasurementsByCategory({ size: "Custom", top: "Kurta" })).toEqual({});
+});
+
+test("clearing the size drops the chart numbers and keeps what was typed", () => {
+  const m = { KurtaChogaKaftan: { Bust: 36, Waist: 30, Hip: 40.75, Sleeves: "" }, Height: { Height: 163.5 } };
+  expect(withoutChartValues(m, VALUES)).toEqual({ KurtaChogaKaftan: { Bust: "", Waist: "", Hip: 40.75, Sleeves: "" }, Height: { Height: 163.5 } });
+  expect(withoutChartValues(undefined, VALUES)).toEqual({});
 });

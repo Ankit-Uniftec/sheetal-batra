@@ -26,7 +26,7 @@
 // designation, the stock-order constraint and the escalation routing) and
 // r53_03_ambawatta_stock_channel.sql (the SB-AMBSTOCK-… numbers).
 // ============================================================
-import { storeByName, storeByPrefix } from "./stores";
+import { salespersonStoreIs, storeByName, storeByPrefix, storeNameOf } from "./stores";
 
 export const AMBAWATTA_HEAD_DESIGNATION = "Ambawatta Production Head";
 
@@ -53,6 +53,15 @@ export function isAmbawattaProductionOrder(order) {
   if (isAmbawattaHead(order.production_head_designation)) return true;
   return storeByName(order.salesperson_store)?.key === "ambawatta";
 }
+
+/**
+ * The store an order belongs to, for the Store column and filter of the order
+ * lists. Imported Ambawatta stock orders carry no store name, so without this
+ * they were missing when "Ambawatta Store" was chosen.
+ */
+const AMBAWATTA_STORE = "Ambawatta Store";
+export const orderStoreName = (order) => (isAmbawattaProductionOrder(order) ? AMBAWATTA_STORE : storeNameOf(order?.salesperson_store));
+export const orderStoreIs = (order, label) => (isAmbawattaProductionOrder(order) ? label === AMBAWATTA_STORE : salespersonStoreIs(order, label));
 
 // The production people a notification may name by designation. For an
 // Ambawatta order they are all replaced by the Ambawatta Production Head, so

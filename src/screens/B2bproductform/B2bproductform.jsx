@@ -1,21 +1,21 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { getItemCategory, KIDS_SIZE_OPTIONS } from "../../utils/itemCategory";
+import { categoryText, KIDS_GENDERS, KIDS_SIZE_OPTIONS } from "../../utils/itemCategory";
+import { orderSearchWords } from "../../utils/searchText";
+import ItemPhoto from "../../components/ItemPhoto";
 import { useNavigate, useLocation } from "react-router-dom";
 import { supabase } from "../../lib/supabaseClient";
 import formatDate from "../../utils/formatDate";
 import { fetchAllRows } from "../../utils/fetchAllRows";
 import { usePopup } from "../../components/Popup";
 import { checkB2bRole } from "../../utils/b2bRoleGuard";
-import { B2B_SIZE_OPTIONS, SIZE_CHART_US, resolveSizeChart, chartValueSet, measurementsForSize } from "../../utils/b2bSizeChart";
+import { B2B_SIZE_OPTIONS, offeredSizes, withoutChartValues, SIZE_CHART_US, resolveSizeChart, chartValueSet, measurementsForSize } from "../../utils/b2bSizeChart";
 import { isB2bStockOrder, isB2bGifting, isEditingB2bOrder } from "../../utils/b2bStockOrder";
 import { DesignSummary, DesignLineEditor, designColourOptions, designDupattaOptions } from "../../components/DesignPicker";
 import { loadSellableDesigns } from "../../utils/catalogue/designData";
 import { accessoriesOf, accessoryStyles, addLine, alreadyHas, isAccessory, onlySize, settleLinks, sizeText, styleOf } from "../../utils/catalogue/accessories";
-import { accessoryChoice, accessoryLine } from "../../utils/catalogue/accessoryLine";
-import AccessoryWindow from "../OrderForm/AccessoryWindow";
 import { loadCatalogueSettings } from "../../utils/catalogue/catalogueSettings";
 import { lineTotalOf, patchB2bLine } from "../../utils/orderLine";
-import { designLineFields, repriceDesignLine, designColour, isDesignLine, designChoiceLists, defaultDesignColour, designPhoto, choiceOfLine } from "../../utils/catalogue/designOrderLine";
+import { designLineFields, repriceDesignLine, designColour, isDesignLine, designChoiceLists, defaultDesignColour, openingVariation, designPhoto, choiceOfLine } from "../../utils/catalogue/designOrderLine";
 import { combinationExtra, extraStillNeeded, extrasOnOffer, startingExtras } from "../../utils/catalogue/productExtras";
 import { isPausedChoice, pausedProductIds, PAUSED_MESSAGE } from "../../utils/catalogue/salePause";
 import { allCelebs, wornByText } from "../../utils/catalogue/celebrities";
@@ -38,6 +38,13 @@ const PRODUCT_SESSION_KEY = "b2bProductFormData";
 // Default B2B size list + house size chart live in one shared module so the
 // vendor admin grid and this order form's lookup can never drift apart.
 const SIZE_OPTIONS = B2B_SIZE_OPTIONS;
+/** The sizes offered for a product. An accessory keeps its own, for kids too. */
+const sizesOf = (product, kids = false) => {
+    if (onlySize(product)) return [onlySize(product)];
+    if (kids && !isAccessory(product)) return KIDS_SIZE_OPTIONS;
+    const own = offeredSizes(product?.available_size);
+    return own.length ? own : SIZE_OPTIONS;
+};
 
 // CUSTOM size — a deliberate "no standard size" choice. Not in any size chart,
 // so the auto-fill effect skips it; the user enters every measurement.
@@ -142,6 +149,8 @@ export default function B2bProductForm() {
     // markdown and collector code still apply on the next page, as before.
     const [designs, setDesigns] = useState({});
     const [designsLoaded, setDesignsLoaded] = useState(false);
+    // What each product is found by: every SKU, colours, celebrities.
+    const searchWords = useMemo(() => Object.fromEntries(products.map((p) => [p.id, orderSearchWords(p, designs[p.id], allCelebs(designs[p.id]))])), [products, designs]);
     const [catalogueSettings, setCatalogueSettings] = useState(null);
     const [designChoice, setDesignChoice] = useState({ productId: null, colour: "", fabric: "", dupatta: "", extra: "" });
     const [colors, setColors] = useState([]);
@@ -170,11 +179,12 @@ export default function B2bProductForm() {
     const [availableSizes, setAvailableSizes] = useState(SIZE_OPTIONS);
 
     const [isKidsProduct, setIsKidsProduct] = useState(false);
+    const [kidsGender, setKidsGender] = useState(""); // "Boys" / "Girls" of a kids piece
     // Accessories (r62_01) are added with a product. The line of the product still
     // in the form gets this id, so its accessories can already point at it.
     const [formLineId, setFormLineId] = useState(() => makeId());
-    const [accessoryFor, setAccessoryFor] = useState(null); // the open window: { id, name } of the product, or { id: null } = on its own
     const accessoryPicked = isAccessory(selectedProduct);
+    const kidsGenderMissing = isKidsProduct && !accessoryPicked && !kidsGender;
 
     // The adult size chart in effect: the selected vendor's chart
     // (vendors.size_chart_id → size_charts.chart, joined in on selection) layered
@@ -275,12 +285,12 @@ export default function B2bProductForm() {
             setupRef.current = { id: data.selectedProduct.id, kids: !!data.isKidsProduct, done: true };
             keptMeasuresRef.current = measuredFor(data.selectedProduct.id, data.isKidsProduct, data.selectedSize, data.selectedTop, data.selectedBottom);
         }
-        put("selectedProduct", setSelectedProduct); put("isKidsProduct", setIsKidsProduct); put("designChoice", setDesignChoice); put("scannedLabel", setScannedLabel);
+        put("selectedProduct", setSelectedProduct); put("isKidsProduct", setIsKidsProduct); put("kidsGender", setKidsGender); put("designChoice", setDesignChoice); put("scannedLabel", setScannedLabel);
         put("selectedTop", setSelectedTop); put("selectedBottom", setSelectedBottom);
         put("selectedTopColor", setSelectedTopColor); put("selectedBottomColor", setSelectedBottomColor);
         put("includesDupatta", setIncludesDupatta); put("selectedDupattaColor", setSelectedDupattaColor);
         put("selectedExtrasWithColors", setSelectedExtrasWithColors); put("selectedAdditionals", setSelectedAdditionals); put("workOpen", setWorkOpen);
-        put("tops", setTops); put("bottoms", setBottoms); put("availableSizes", setAvailableSizes);
+        put("tops", setTops); put("bottoms", setBottoms); put("availableSizes", (v) => setAvailableSizes(offeredSizes(v)));
         put("selectedSize", setSelectedSize); put("quantity", setQuantity);
         put("measurements", setMeasurements); put("showMeasurements", setShowMeasurements); put("activeCategory", setActiveCategory);
         put("orderItems", setOrderItems); put("formLineId", setFormLineId); put("deliveryDate", setDeliveryDate); put("modeOfDelivery", setModeOfDelivery); put("orderFlag", setOrderFlag);
@@ -295,12 +305,12 @@ export default function B2bProductForm() {
             if (sessionStorage.getItem(PRODUCT_SESSION_KEY)) return;
         }
         sessionStorage.setItem(PRODUCT_SESSION_KEY, JSON.stringify({
-            selectedProduct, isKidsProduct, designChoice, scannedLabel, selectedTop, selectedBottom, selectedTopColor, selectedBottomColor,
+            selectedProduct, isKidsProduct, kidsGender, designChoice, scannedLabel, selectedTop, selectedBottom, selectedTopColor, selectedBottomColor,
             includesDupatta, selectedDupattaColor, selectedExtrasWithColors, selectedAdditionals, workOpen, tops, bottoms, availableSizes,
             selectedSize, quantity, measurements, showMeasurements, activeCategory,
             orderItems, formLineId, deliveryDate, modeOfDelivery, orderFlag, comments, attachments, urgentReason, otherUrgentReason,
         }));
-    }, [selectedProduct, isKidsProduct, designChoice, scannedLabel, selectedTop, selectedBottom, selectedTopColor, selectedBottomColor,
+    }, [selectedProduct, isKidsProduct, kidsGender, designChoice, scannedLabel, selectedTop, selectedBottom, selectedTopColor, selectedBottomColor,
         includesDupatta, selectedDupattaColor, selectedExtrasWithColors, selectedAdditionals, workOpen, tops, bottoms, availableSizes,
         selectedSize, quantity, measurements, showMeasurements, activeCategory,
         orderItems, formLineId, deliveryDate, modeOfDelivery, orderFlag, comments, attachments, urgentReason, otherUrgentReason]);
@@ -430,7 +440,7 @@ export default function B2bProductForm() {
         const again = !isNew && setupRef.current.kids === isKidsProduct;
         setTops(selectedProduct.top_options || []);
         setBottoms([...(selectedProduct.bottom_options || [])].sort((a, b) => String(a).localeCompare(String(b))));
-        const sizes = isKidsProduct ? KIDS_SIZE_OPTIONS : (selectedProduct.available_size?.length > 0 ? selectedProduct.available_size : SIZE_OPTIONS);
+        const sizes = sizesOf(selectedProduct, isKidsProduct);
         setAvailableSizes((cur) => (again && cur.length >= sizes.length ? cur : sizes));
         if (again && setupRef.current.done) return;
         setupRef.current = { id: selectedProduct.id, kids: isKidsProduct, done: colors.length > 0 && globalExtras.length > 0 };
@@ -457,6 +467,15 @@ export default function B2bProductForm() {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [selectedProduct, isKidsProduct, colors, globalExtras]);
 
+    // The size was cleared (another product, or Women / Kids switched): its chart
+    // numbers go too. Without this a 3-4 yrs piece kept the adult bust and waist.
+    const sizeBeforeRef = useRef(selectedSize);
+    useEffect(() => {
+      const had = sizeBeforeRef.current;
+      sizeBeforeRef.current = selectedSize;
+      if (had && had !== CUSTOM_SIZE && !selectedSize) setMeasurements((prev) => withoutChartValues(prev, new Set([...currentChartValueSet, ...chartValueSet(KIDS_SIZE_CHART)])));
+    }, [selectedSize]); // eslint-disable-line react-hooks/exhaustive-deps
+
     // Select CUSTOM size: no standard size, no auto-filled measurements. Clears
     // only chart-derived measurement values (keeps anything typed manually).
     const selectCustomSize = () => {
@@ -481,8 +500,8 @@ export default function B2bProductForm() {
         if (!selectedDesign) return;
         if (designChoice.productId === selectedProduct.id) return;
         const d = selectedDesign;
-        const first = d.variations.find((v) => v.top === selectedProduct.default_top && v.bottom === selectedProduct.default_bottom) || d.variations[0] || {};
         const colour = defaultDesignColour(d);
+        const first = openingVariation(d, colour);
         setDesignChoice({ productId: selectedProduct.id, colour, fabric: first.fabric || "", dupatta: first.dupatta || "", extra: first.extra || "" });
         setSelectedExtrasWithColors(startingExtras(d, first, extrasFor(selectedProduct, d, first), outfitColour(d, colour)));
         if (first.top) setSelectedTop(first.top);
@@ -500,7 +519,7 @@ export default function B2bProductForm() {
         if (!piece || !selectedProduct || selectedProduct.id !== piece.product_id) return;
         pendingLabelRef.current = null;
         const { size: labelSize, colour, choice } = labelOutfit(piece, selectedDesign);
-        const sizes = isKidsProduct ? KIDS_SIZE_OPTIONS : (selectedProduct.available_size?.length > 0 ? selectedProduct.available_size : SIZE_OPTIONS);
+        const sizes = sizesOf(selectedProduct, isKidsProduct);
         const size = labelSize ? sizeOnOffer(sizes, labelSize) : "";
         if (size === CUSTOM_SIZE) selectCustomSize();
         else if (size) {
@@ -624,8 +643,7 @@ export default function B2bProductForm() {
             setTimeout(() => askAboutAccessories(item._id, nameOfLine(item)), 0); // after this question has closed
         },
     });
-    // ── Accessories added with a product, or on their own ──
-    const hasAccessories = products.some(isAccessory);
+    // ── Accessories that were added with a product (orders started before 31 Dec 2026) ──
     const formLine = selectedProduct ? { _id: formLineId, product_name: selectedProduct.name, extras: selectedExtrasWithColors, includes_dupatta: includesDupatta } : null;
     const productOf = (id) => (id === formLineId ? formLine : orderItems.find((it) => it._id === id)) || null;
     const nameOfLine = (line) => line?.design_name || line?.product_name || "";
@@ -637,17 +655,6 @@ export default function B2bProductForm() {
             message: `${name} was removed. ${own.map((it) => it.product_name).join(", ")} ${own.length === 1 ? "was" : "were"} added with it and can stay on ${own.length === 1 ? "its" : "their"} own.`,
             onConfirm: () => setOrderItems((prev) => prev.filter((it) => it.goes_with?.id !== id)),
         });
-    };
-    const addAccessory = async ({ product, design, colour, style, size, quantity: qty, deliveryDate: date }) => {
-        if (design && isPausedChoice(design, accessoryChoice({ product, colour, style, size }))) return "This colour is switched off in the Stock Room, so it can't be ordered. Choose another one.";
-        const parent = productOf(accessoryFor.id);
-        const line = accessoryLine({
-            id: makeId(), product, design, colour, style, size, quantity: qty, settings: catalogueSettings, colors, deliveryDate: date, noPrice: isStockOrder,
-            goesWith: parent ? { id: accessoryFor.id, name: nameOfLine(parent) } : null,
-        });
-        setOrderItems((prev) => addLine(prev, line));
-        setAccessoryFor(null);
-        return null;
     };
     // Release 40: a design line follows its rules when its garments, size or customisations change.
     const updateItem = (id, patch) => setOrderItems(prev => prev.map((it) => {
@@ -700,7 +707,7 @@ export default function B2bProductForm() {
     };
     const getProductOptions = (productId) => {
         const p = products.find(x => x.id === productId);
-        return { tops: p?.top_options || [], bottoms: [...(p?.bottom_options || [])].sort((a, b) => String(a).localeCompare(String(b))), sizes: p?.available_size?.length > 0 ? p.available_size : SIZE_OPTIONS };
+        return { tops: p?.top_options || [], bottoms: [...(p?.bottom_options || [])].sort((a, b) => String(a).localeCompare(String(b))), sizes: sizesOf(p) };
     };
 
     /** The product being filled in, as an order line. */
@@ -711,7 +718,8 @@ export default function B2bProductForm() {
         dupatta_color: includesDupatta ? (selectedDupattaColor || null) : null,
         extras: selectedExtrasWithColors, extras_per_piece: true, additionals: selectedAdditionals.filter(a => a.name?.trim()), size: selectedSize, quantity,
         price: getBasePrice(), measurements: accessoryPicked ? {} : getRelevantMeasurements(), image_url: selectedProduct.image_url, notes: comments, delivery_date: deliveryDate,
-        isKids: isKidsProduct, category: isKidsProduct ? "Kids" : "Women",
+        isKids: isKidsProduct && !accessoryPicked, category: isKidsProduct ? "Kids" : "Women",
+        ...(isKidsProduct && kidsGender ? { kids_gender: kidsGender } : {}),
         ...(accessoryPicked ? { accessory_type: selectedProduct.accessory_type } : {}),
         ...designFieldsForNewLine(),
     });
@@ -720,6 +728,7 @@ export default function B2bProductForm() {
     /** What stops the product being filled in from joining the order, or null. */
     const lineProblem = () => {
         if (!designsLoaded) return { title: "One Moment", message: "The catalogue is still loading. Please try again." };
+        if (kidsGenderMissing) return { title: "Boy or Girl", message: "Please choose whether this kids piece is for a boy or a girl." };
         if (!selectedSize) return { title: "Size Required", message: "Please select a size for this product." };
         if (accessoryNoColour) return { title: "Colour Required", message: "Please choose the colour." };
         if (!deliveryDate) return { title: "Delivery Date Required", message: "Please select a delivery date." };
@@ -878,10 +887,10 @@ export default function B2bProductForm() {
         const twice = parent ? alreadyHas(parent, item.accessory_type) : "";
         return (
             <li key={item._id} className={parent ? "is-with" : undefined}>
-                {item.image_url ? <img src={item.image_url} alt="" /> : <span className="of-nophoto" />}
+                <ItemPhoto src={item.image_url} />
                 <div>
                     <b>{item.product_name}</b>
-                    <small>{[item.accessory_type ? "Accessory" : getItemCategory(item), sizeText(item.size), `Qty ${item.quantity}`].join(" · ")}</small>
+                    <small>{[item.accessory_type ? "Accessory" : categoryText(item), sizeText(item.size), `Qty ${item.quantity}`].join(" · ")}</small>
                     <small>{item.delivery_date ? `Delivery ${formatDate(item.delivery_date)}` : parent ? "Delivery with the product" : "No delivery date"}</small>
                     {item.extras?.length > 0 && <small>With {item.extras.map((x) => x.name.trim()).join(", ")}</small>}
                     {parent && <small>With {nameOfLine(parent)}</small>}
@@ -891,15 +900,13 @@ export default function B2bProductForm() {
                         <button type="button" onClick={() => handleDelete(item)}>Remove</button>
                         {!isStockOrder && <b>{rupees(lineTotalOf(item))}</b>}
                     </span>
-                    {hasAccessories && !item.accessory_type && <button type="button" className="of-link" onClick={() => setAccessoryFor({ id: item._id, name: nameOfLine(item) })}>+ Add accessory</button>}
                 </div>
             </li>
         );
     };
-    // Accessories are added with "+ Add accessory"; everything else is listed as before.
-    const productOptions = products.filter((p) => p.id === selectedProduct?.id || !isAccessory(p)).map((p) => ({
-        label: p.name, value: p.id, search: `${p.sku_id || ""} ${allCelebs(designs[p.id]).join(" ")}`, image: p.image_url || "",
-        note: allCelebs(designs[p.id]).length ? `${p.sku_id || ""} · ${wornByText(allCelebs(designs[p.id]))}` : p.sku_id || "",
+    const productOptions = products.map((p) => ({
+        label: p.name, value: p.id, search: searchWords[p.id], image: p.image_url || "",
+        note: [p.sku_id, isAccessory(p) && `Accessory: ${p.accessory_type}`, allCelebs(designs[p.id]).length > 0 && wornByText(allCelebs(designs[p.id]))].filter(Boolean).join(" · "),
         meta: isStockOrder || !Number(p.base_price) ? "" : rupees(p.base_price), badge: allCelebs(designs[p.id]).length ? "★ CELEB" : p.new_catalogue ? "NEW" : null,
     }));
     const groupNames = getRelevantMeasurementCategories();
@@ -912,6 +919,7 @@ export default function B2bProductForm() {
         setWorkOpen(!workOpen);
     };
     const missing = !selectedProduct ? [] : [
+        kidsGenderMissing && "boy or girl",
         accessoryNoColour && "colour",
         !selectedSize && "size",
         extraWithoutColour(selectedExtrasWithColors) && "colour of an extra",
@@ -941,18 +949,16 @@ export default function B2bProductForm() {
                         <div className="of-modes">
                             <Seg label="For" value={isKidsProduct ? "kids" : "women"} onChange={(v) => setIsKidsProduct(v === "kids")}
                                 options={[{ value: "women", label: "Women" }, { value: "kids", label: "Kids" }]} />
+                            {isKidsProduct && <Seg label="Boy or girl" value={kidsGender} onChange={setKidsGender} options={KIDS_GENDERS} />}
                         </div>
                         <SearchableSelect options={productOptions} value={selectedProduct?.id || ""} onChange={(v) => {
                             if (!v && selectedProduct) askAboutAccessories(formLineId, selectedProduct.name);
                             setScannedLabel(null); setSelectedProduct(products.find((p) => String(p.id) === String(v)) || null);
                         }}
                             placeholder={products.length ? "Search a product by name or SKU" : "Loading products"} className="of-product-search" />
-                        {hasAccessories && !selectedProduct && (
-                            <p className="of-only-acc">Only an accessory? <button type="button" className="of-link" onClick={() => setAccessoryFor({ id: null })}>Add it on its own</button></p>
-                        )}
                         {selectedProduct && (
                             <div className="of-product">
-                                {photo ? <img src={photo} alt={selectedProduct.name} /> : <span className="of-nophoto">No photo</span>}
+                                <ItemPhoto src={photo} alt={selectedProduct.name} />
                                 <div className="of-product-info">
                                     <h3>{selectedProduct.name}</h3>
                                     <p className="of-tags">
@@ -961,7 +967,6 @@ export default function B2bProductForm() {
                                         {isGifting && <i>Gift</i>}
                                     </p>
                                     {!isStockOrder && <p className="of-price">{rupees(getBasePrice())}</p>}
-                                    {hasAccessories && !accessoryPicked && <button type="button" className="of-link" onClick={() => setAccessoryFor({ id: formLineId, name: selectedProduct.name })}>+ Add accessory</button>}
                                 </div>
                                 <div className="of-product-qty">
                                     <span className="of-label">Quantity</span>
@@ -1126,13 +1131,6 @@ export default function B2bProductForm() {
                 </aside>
             </div>
 
-            {accessoryFor && (
-                <AccessoryWindow products={products} designs={designs} designsLoaded={designsLoaded} colors={colors} settings={catalogueSettings}
-                    forLine={accessoryFor.id && productOf(accessoryFor.id) ? { ...productOf(accessoryFor.id), name: accessoryFor.name } : null}
-                    deliveryDate={(accessoryFor.id !== formLineId && productOf(accessoryFor.id)?.delivery_date) || deliveryDate} dateLater={accessoryFor.id === formLineId && !!formLine} noPrice={isStockOrder}
-                    onAdd={addAccessory} onClose={() => setAccessoryFor(null)} />
-            )}
-
             {/* ---------- edit a product already in the order ---------- */}
             {editing && (() => {
                 const item = editing;
@@ -1186,6 +1184,7 @@ export default function B2bProductForm() {
                                 </div>
                                 )}
 
+                                {kids && <><h3>For</h3><div className="of-modes"><Seg label="Boy or girl" value={item.kids_gender || ""} onChange={(v) => set({ kids_gender: v })} options={KIDS_GENDERS} /></div></>}
                                 {!(accessory && opts.sizes.length <= 1) && <><h3>Size</h3>
                                 <SizeChips sizes={kids ? KIDS_SIZE_OPTIONS : opts.sizes} value={item.size} onPick={(v) => selectSizeForItem(item, v)} customLabel={CUSTOM_SIZE} onCustom={accessory ? null : () => selectCustomSizeForItem(item)} /></>}
 

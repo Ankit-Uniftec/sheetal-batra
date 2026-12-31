@@ -6,6 +6,7 @@
 import { supabase } from "../../lib/supabaseClient";
 import { logB2bApproval } from "../../utils/b2bApprovalLog";
 import { enrichComponentsWithMovements } from "../../utils/barcodeService";
+import { checkB2bRole } from "../../utils/b2bRoleGuard";
 import { cancelOrder } from "../../utils/cancelOrder";
 import { NOTIFICATION_TYPES, sendNotification } from "../../utils/notificationService";
 import { updatePartnerCredit } from "../../utils/partnerCredit";
@@ -35,6 +36,7 @@ async function readOrder(id) {
  * @returns {Promise<{ already?: string, warning?: string }>} `already`: someone decided it first; nothing was saved
  */
 export async function decideOrder(orderId, approve, reason, email) {
+  if (!(await checkB2bRole(["merchandiser"])).ok) throw new Error("Only a merchandiser can approve or reject an order.");
   const now = await readOrder(orderId);
   // Another merchandiser may have decided, or the order may be cancelled: never decide (or count credit) twice.
   if (approvalOf(now) !== "pending") return { already: approvalOf(now) };

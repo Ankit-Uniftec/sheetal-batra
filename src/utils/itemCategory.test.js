@@ -1,6 +1,6 @@
 import {
   getItemCategory, isKidsItem, sizeOptionsFor, ORDER_CATEGORIES, isCustomMensProduct,
-  KIDS_SIZE_OPTIONS, WOMEN_SIZE_OPTIONS,
+  KIDS_SIZE_OPTIONS, WOMEN_SIZE_OPTIONS, categoryText, kidsGenderOf,
 } from "./itemCategory";
 
 test("old and Shopify items: category comes from isKids", () => {
@@ -29,7 +29,7 @@ test("isKidsItem and size lists", () => {
   expect(isKidsItem({ category: "Men" })).toBe(false);
   expect(sizeOptionsFor("Kids")).toBe(KIDS_SIZE_OPTIONS);
   expect(sizeOptionsFor("Women")).toBe(WOMEN_SIZE_OPTIONS);
-  expect(WOMEN_SIZE_OPTIONS).toEqual(["XXS", "XS", "S", "M", "L", "XL", "2XL", "3XL", "4XL", "5XL", "6XL", "7XL", "8XL"]);
+  expect(WOMEN_SIZE_OPTIONS).toEqual(["XXS", "XS", "S", "M", "L", "XL", "2XL", "3XL", "4XL", "5XL", "6XL"]);
   expect(KIDS_SIZE_OPTIONS).toHaveLength(15);
 });
 
@@ -44,4 +44,11 @@ test("Custom Men's Product is recognised by its SKU, on products and items", () 
   expect(isCustomMensProduct({ sku_id: "SKU-0472" })).toBe(false);
   expect(isCustomMensProduct({})).toBe(false);
   expect(isCustomMensProduct(null)).toBe(false);
+});
+
+test("Boys / Girls is shown only when it was recorded on a kids piece", () => {
+  expect(categoryText({ category: "Kids", kids_gender: "Girls" })).toBe("Kids (Girls)");
+  expect(categoryText({ isKids: true })).toBe("Kids");
+  expect(categoryText({ category: "Women", kids_gender: "Girls" })).toBe("Women");
+  expect(kidsGenderOf({ category: "Kids", kids_gender: "x" })).toBe("");
 });

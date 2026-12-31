@@ -25,6 +25,7 @@ import { AccountsPage, CashPage, ExhibitionsPage, LossesPage, OrdersPage } from 
 import { StockOrdersPage } from "./CeoStockOrders";
 import { StockPage } from "./CeoStockPage";
 import { ageBoard } from "./ceoAges";
+import { genderBoard } from "./ceoGenders";
 import { isRevenueOrder, isSaleOrder } from "../../utils/revenue";
 import "./CeoMakeover.css";
 import { usePopup } from "../../components/Popup";
@@ -1048,6 +1049,7 @@ export default function CEODashboard() {
     const stages = useMemo(() => stageBoard(orders), [orders]);
     const concentration = useMemo(() => clientConcentration(allSales), [allSales]);
     const birthdays = useMemo(() => birthdaysSoon(profiles, allSales), [profiles, allSales]);
+    const genders = useMemo(() => genderBoard(brief.sales), [brief.sales]);
     const ages = useMemo(() => ageBoard(brief.sales, allSales, profiles), [brief.sales, allSales, profiles]);
     const exhibitionRows = useMemo(() => exhibitionBoard(exhibitions, allSales), [exhibitions, allSales]);
     const peopleByEmail = useMemo(() => Object.fromEntries(salespersonTable.map((s) => [String(s.email || "").toLowerCase(), s])), [salespersonTable]);
@@ -1289,7 +1291,7 @@ export default function CEODashboard() {
         b2b: b2bStats,
         b2bUi: { search: b2bSearch, setSearch: setB2bSearch, page: b2bPage, setPage: setB2bPage, merchandiser: b2bMerchandiserFilter, setMerchandiser: setB2bMerchandiserFilter },
         lapsed, saProgress, delayedRows, delayedValue, internalLate, averageOrder, averageOrderGrowth, fairGrowth, pulse, book, cash, health, feed, birthdays, bands, big, months, heat, slow, stages, cities, concentration, promise, walkin,
-        allOrders: orders, orders, allSales, profiles, ages, products, setOrders, syncOrders, orderButtons: orderActions.buttons, startCancel: orderActions.startCancel, setProducts, stockRoom, setStockRoom, historyLoading, showPopup,
+        allOrders: orders, orders, allSales, profiles, ages, genders, products, setOrders, syncOrders, orderButtons: orderActions.buttons, startCancel: orderActions.startCancel, setProducts, stockRoom, setStockRoom, historyLoading, showPopup,
         channelOf: getOrderChannelLabel, personOf, isPerson,
         partnerOf: (o) => vendorNames[o.vendor_id] || o.delivery_name || "Unknown",
         storeOrders: (name) => brief.sales.filter((o) => (storeNameOf(o.salesperson_store) || "Other") === storeNameOf(name)),

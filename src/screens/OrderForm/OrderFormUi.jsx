@@ -1,4 +1,5 @@
 import React from "react";
+import ItemPhoto from "../../components/ItemPhoto";
 import Logo from "../../images/logo.png";
 import { lineTotalOf } from "../../utils/orderLine";
 import formatIndianNumber from "../../utils/formatIndianNumber";
@@ -173,7 +174,7 @@ export function FlowItems({ items = [], showPrices = true }) {
     <ul className="of-cart">
       {items.map((it, i) => (
         <li key={i}>
-          {it.image_url ? <img src={it.image_url} alt="" /> : <span className="of-nophoto" />}
+          <ItemPhoto src={it.image_url} />
           <div>
             <b>{it.product_name}</b>
             <small>{[it.size && sizeText(it.size), `Qty ${it.quantity || 1}`, goesWithText(it)].filter(Boolean).join(" · ")}</small>

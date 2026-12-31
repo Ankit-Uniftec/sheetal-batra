@@ -146,7 +146,7 @@ const splitPipes = (s) =>
 // multi-select so hand-entry and CSV import can't drift apart.
 export const SIZE_OPTIONS = [
   "XXS", "XS", "S", "M", "L", "XL", "XXL",
-  "2XL", "3XL", "4XL", "5XL", "6XL", "7XL", "8XL",
+  "2XL", "3XL", "4XL", "5XL", "6XL",
 ];
 
 // ─── Per-row validation (Normal products only) ────────────────────

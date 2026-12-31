@@ -111,12 +111,12 @@ export function AgeFavouritesCard({ ctx, ...card }) {
   );
 }
 
-/** Names down the side, age groups across: the darker the square, the more that age buys it. */
-function AgeGrid({ first, rows, show, onName, onCell, lead }) {
+/** Names down the side, groups across (ages unless given): the darker the square, the more that group buys it. */
+export function AgeGrid({ first, groups = AGE_GROUPS, rows, show, onName, onCell, lead }) {
   return (
     <div className="ceo-table-wrap ceo-ages-wrap">
       <table className="ceo-table ceo-ages">
-        <thead><tr><th><Term>{first}</Term></th>{AGE_GROUPS.map((g) => <th key={g.key} className="is-mid"><Term>{g.label}</Term></th>)}<th className="is-right"><Term>Total</Term></th><th className="ceo-hide-tab"><Term>Bought Most By</Term></th></tr></thead>
+        <thead><tr><th><Term>{first}</Term></th>{groups.map((g) => <th key={g.key} className="is-mid"><Term>{g.label}</Term></th>)}<th className="is-right"><Term>Total</Term></th><th className="ceo-hide-tab"><Term>Bought Most By</Term></th></tr></thead>
         <tbody>
           {rows.map((r) => (
             <tr key={r.name}>
@@ -125,7 +125,7 @@ function AgeGrid({ first, rows, show, onName, onCell, lead }) {
                 <td key={c.key} className="is-mid">
                   {c.value > 0 ? (
                     <button type="button" className="ceo-ages-cell" style={{ background: `rgba(184, 146, 46, ${(0.1 + 0.5 * (c.value / r.max)).toFixed(2)})` }}
-                      aria-label={`${r.name}, ${AGE_GROUPS[i].label}: ${show(c.value)}`} onClick={() => onCell(r, c.key)}>{show(c.value)}</button>
+                      aria-label={`${r.name}, ${groups[i].label}: ${show(c.value)}`} onClick={() => onCell(r, c.key)}>{show(c.value)}</button>
                   ) : <span className="ceo-muted">–</span>}
                 </td>
               ))}

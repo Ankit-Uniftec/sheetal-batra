@@ -5,7 +5,7 @@ import { placedAs, rememberPlaced } from "../../utils/placedOnce";
 import { linesOffSale, offSaleMessage } from "../../utils/catalogue/salePause";
 import LogoLoader from "../../components/LogoLoader";
 import { usePopup } from "../../components/Popup";
-import { checkB2bRole } from "../../utils/b2bRoleGuard";
+import { checkB2bRole, skipsApproval } from "../../utils/b2bRoleGuard";
 import { NOTIFICATION_TYPES, sendNotification } from "../../utils/notificationService";
 import { isB2bStockOrder, clearB2bStockOrder, B2B_STOCK_DELIVERY, isB2bGifting, B2B_GIFTING_FLAG, PARTNER_GIFTING_TYPE, partnerGiftingNote } from "../../utils/b2bStockOrder";
 import { isValidStockHeadDesignation } from "../../utils/stockProductionHead";
@@ -46,6 +46,7 @@ export default function B2bReviewOrder() {
 
     const [user, setUser] = useState(null);
     const [userRole, setUserRole] = useState(null);
+    const [senior, setSenior] = useState(false);
     const [salespersonStore, setSalespersonStore] = useState("");
     const [salespersonName, setSalespersonName] = useState("");
     const [salespersonPhone, setSalespersonPhone] = useState("");
@@ -82,6 +83,7 @@ export default function B2bReviewOrder() {
 
             setUser(currentUser);
             setUserRole(gate.role);
+            setSenior(!!gate.senior);
             if (spData2?.saleperson) setSalespersonName(spData2.saleperson);
             if (spData2?.phone) setSalespersonPhone(spData2.phone);
 
@@ -151,6 +153,7 @@ export default function B2bReviewOrder() {
     const taxes = productData?.taxes || 0;
     const grandTotal = productData?.grandTotal || 0;
     const totalQuantity = productData?.totalQuantity || 0;
+    const approvesItself = skipsApproval({ role: userRole, senior, stock: isStockOrder, editing: !!editingOrderId, items: productData?.orderItems });
 
     const poNumber = vendorData?.poNumber || "";
     const merchandiser = vendorData?.merchandiser || "";
@@ -230,7 +233,7 @@ export default function B2bReviewOrder() {
             // always auto-approved and never creates a b2b_approvals row —
             // otherwise every stock order would sit in the merchandiser's own
             // approval queue waiting for them to approve their own order.
-            const autoApprove = isMerchandiser || isStockOrder;
+            const autoApprove = approvesItself;
 
             const orderPayload = {
                 // Set explicitly: omitting it let the DB column default write
@@ -540,7 +543,6 @@ export default function B2bReviewOrder() {
     const handleBack = () => navigate("/b2b-order-details");
 
     const askLeave = useLeaveB2b(showPopup);
-    const approvesItself = isStockOrder || !!userRole?.toLowerCase().includes("merchandiser");
 
     // PopupComponent renders even while data is missing: the success and error
     // messages are what tell the user an order was placed, and what navigates
@@ -661,7 +663,7 @@ export default function B2bReviewOrder() {
                         )}
                         <p className="of-balance">
                             {isStockOrder ? "No approval needed. It goes straight into production and its barcodes are made when you save."
-                                : approvesItself ? "No approval needed: an order saved by a merchandiser is approved straight away."
+                                : approvesItself ? (senior ? "No approval needed: an order of a single piece is approved straight away." : "No approval needed: an order saved by a merchandiser is approved straight away.")
                                     : "A merchandiser approves this order. You are told when it is approved."}
                         </p>
                     </section>

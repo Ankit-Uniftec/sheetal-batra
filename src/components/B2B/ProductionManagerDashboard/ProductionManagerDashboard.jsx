@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from "react";
+import ItemPhoto from "../../ItemPhoto";
 import { getItemCategory, sizeOptionsFor, CATEGORY_KIDS } from "../../../utils/itemCategory";
 import { useNavigate, useLocation, useSearchParams } from "react-router-dom";
 import { supabase } from "../../../lib/supabaseClient";
@@ -2240,6 +2241,7 @@ export default function ProductionManagerDashboard() {
                                 <div className="pm-edit-field"><label>Size</label>
                                     <select value={editFormData.size} onChange={(e) => setEditFormData({ ...editFormData, size: e.target.value })}>
                                         <option value="">Select Size</option>
+                                        {editFormData.size && !sizeOptionsFor(editFormData.category).includes(editFormData.size) && <option value={editFormData.size}>{editFormData.size}</option>}
                                         {sizeOptionsFor(editFormData.category).map(s => <option key={s} value={s}>{s}</option>)}
                                     </select>
                                 </div>
@@ -2783,7 +2785,6 @@ export default function ProductionManagerDashboard() {
 
                                     {paginatedOrders.map((order) => {
                                         const item = order.items?.[0] || {};
-                                        const imgSrc = item.image_url || "/placeholder.png";
                                         const statusLabel = getStatusLabel(order);
 
                                         return (
@@ -2824,7 +2825,7 @@ export default function ProductionManagerDashboard() {
                                                 </div>
 
                                                 <div className="pm-order-content">
-                                                    <div className="pm-product-thumb"><img src={imgSrc} alt={item.product_name || "Product"} /></div>
+                                                    <div className="pm-product-thumb"><ItemPhoto src={item.image_url} alt={item.product_name || "Product"} /></div>
                                                     <div className="pm-product-details">
                                                         <div className="pm-product-name"><span className="pm-order-label">Product:</span><span className="pm-ovalue">{item.product_name || "—"}</span></div>
                                                         <div className="pm-product-name"><span className="pm-order-label">Client:</span><span className="pm-ovalue">{getClientName(order) || "—"}</span></div>

@@ -35,7 +35,9 @@ import {
     BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer,
     PieChart, Pie, Cell, LineChart, Line, AreaChart, Area
 } from "recharts";
-import { STORE_LABELS, salespersonStoreIs, storeNameOf } from "../../utils/stores";
+import { STORE_LABELS, storeNameOf } from "../../utils/stores";
+import { matchesSearch, productSearchText } from "../../utils/searchText";
+import { orderStoreIs } from "../../utils/ambawattaProduction";
 
 const ORDER_STATUS_OPTIONS = [
     // The order lifecycle, in order. Deliberately excludes the dead statuses
@@ -167,7 +169,7 @@ export default function COODashboard() {
         setLoading(true);
         try {
             const [ordersRes, productsRes, spRes, vendorsRes, consRes, qcRes, compRes] = await Promise.all([
-                fetchAllRows("orders", (q) => q.select("*").order("created_at", { ascending: false })),
+                fetchAllRows("orders", (q) => q.select("*").order("created_at", { ascending: false }).order("id")),
                 // products_live, not products: reserved-but-unfilled barcode rows
                 // (name IS NULL) have NULL inventory, which reads as 0 and would
                 // inflate the out-of-stock count. See v2/74_reserve_sku_rows.sql.
@@ -543,7 +545,7 @@ export default function COODashboard() {
         const consignmentValue = consignmentInventory.reduce((s, c) => s + (c.quantity_remaining || 0), 0);
 
         let filtered = products;
-        if (inventorySearch) { const q = inventorySearch.toLowerCase(); filtered = filtered.filter(p => p.name?.toLowerCase().includes(q) || p.sku_id?.toLowerCase().includes(q)); }
+        if (inventorySearch) filtered = filtered.filter(p => matchesSearch(productSearchText(p), inventorySearch));
         // Type filter (mirrors AdminDashboard inventory tab)
         if (inventoryTypeFilter === "lxrts") filtered = filtered.filter(p => p.sync_enabled);
         else if (inventoryTypeFilter === "regular") filtered = filtered.filter(p => !p.sync_enabled);
@@ -639,7 +641,7 @@ export default function COODashboard() {
             result = result.filter(o => {
                 switch (orderSearchField) {
                     case "product_name":
-                        return (o.items || []).some(it => it?.product_name?.toLowerCase().includes(q));
+                        return (o.items || []).some(it => matchesSearch([it?.product_name, it?.sku_id], q));
                     case "client_name":
                         return o.delivery_name?.toLowerCase().includes(q);
                     case "phone":
@@ -656,7 +658,7 @@ export default function COODashboard() {
         if (filters.minPrice > 0 || filters.maxPrice < 500000) { result = result.filter(o => { const t = o.net_total ?? o.grand_total_after_discount ?? o.grand_total ?? 0; return t >= filters.minPrice && t <= filters.maxPrice; }); }
         if (filters.payment.length > 0) result = result.filter(o => filters.payment.includes(getPaymentStatus(o)));
         if (filters.priority.length > 0) result = result.filter(o => filters.priority.includes(getPriority(o)));
-        if (filters.store.length > 0) result = result.filter(o => filters.store.some((opt) => salespersonStoreIs(o, opt)));
+        if (filters.store.length > 0) result = result.filter(o => filters.store.some((opt) => orderStoreIs(o, opt)));
         if (filters.salesperson) result = result.filter(o => getOrderSalesperson(o) === filters.salesperson);
         const getOrderNum = (no) => {
             const clean = (no || "").replace(/-[A-Z]\d*$/, "");
@@ -1048,6 +1050,7 @@ export default function COODashboard() {
                             </>)}
                         </div>
                     )}
+
 
                     {/* ═══════════ ORDER TRACKING ═══════════ */}
                     {activeTab === "orders" && (

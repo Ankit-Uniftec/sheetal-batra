@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { matchesSearch, productSearchText } from "../../utils/searchText";
 import { itemGroupName } from "../../utils/itemGroupName";
 import formatDate from "../../utils/formatDate";
 import { totalNetSbRevenue } from "../../utils/exhibitionService";
@@ -22,6 +23,8 @@ import {
 import { CARD_INFO, COLUMN_INFO, TILE_INFO } from "./gmDefinitions";
 import { CsvButton, FilterDrawer, ListTools, PeriodFacet, Stat, defineKit, slug, usePagePeriod } from "../CeoDashboard/dashKit";
 import { storeNameOf } from "../../utils/stores";
+import { orderStoreName } from "../../utils/ambawattaProduction";
+import { isStockOrder } from "../CeoDashboard/ceoStock";
 
 // Every tile, card and column heading carries its definition (see gmDefinitions).
 const { Tile, Card, Table } = defineKit({ tiles: TILE_INFO, cards: CARD_INFO, columns: COLUMN_INFO });
@@ -59,6 +62,7 @@ export const PaymentPill = ({ order }) => <i className={`ceo-pill is-${PAYMENT_T
 const priorityOf = (o) => (o.is_urgent || o.order_flag === "Urgent" || o.alteration_status === "upcoming_occasion" ? "urgent" : "normal");
 const typeOf = (o) => {
   if (o.is_alteration) return "alteration";
+  if (isStockOrder(o)) return "stock";
   const item = o.items?.[0];
   return item?.order_type === "Custom" || item?.payment_order_type === "Custom" ? "custom" : "standard";
 };
@@ -74,7 +78,7 @@ export function exportOrders(title, orders, ctx) {
       const pay = b2bPaymentState(o);
       const balance = o.is_b2b ? pay.balance : Math.max(0, Number(o.remaining_payment) || 0);
       return [
-        o.order_no || "", o.created_at ? formatDate(o.created_at) : "", ctx.clientOf(o), o.delivery_phone || "", ctx.channelOf(o), storeNameOf(o.salesperson_store),
+        o.order_no || "", o.created_at ? formatDate(o.created_at) : "", ctx.clientOf(o), o.delivery_phone || "", ctx.channelOf(o), orderStoreName(o),
         ctx.personOf(o) || "", o.b2b_order_type || "", getOrderStatusLabel(o.status), journeyLine(o), o.delivery_date ? formatDate(o.delivery_date) : "",
         Math.round(pay.total), Math.round(pay.received), Math.round(balance),
         (o.items || []).map((it) => it.product_name).filter(Boolean).join(" | "), qtyOf(o),
@@ -609,7 +613,7 @@ export function InventoryPage({ ctx }) {
   const rows = useMemo(() => {
     if (!view) return [];
     const q = search.trim().toLowerCase();
-    return view.rows.filter((r) => (!q || String(r.product.name || "").toLowerCase().includes(q) || String(r.product.sku_id || "").toLowerCase().includes(q))
+    return view.rows.filter((r) => matchesSearch(productSearchText(r.product), q)
       && (!status || r.status === status)
       && (!type || r.type === type));
   }, [view, search, status, type]);
@@ -935,7 +939,7 @@ export function OrdersPage({ ctx }) {
     const max = filters.maxPrice === "" ? Infinity : Number(filters.maxPrice);
     return base.filter((o) => {
       if (q) {
-        const hit = field === "product_name" ? (o.items || []).some((it) => it?.product_name?.toLowerCase().includes(q))
+        const hit = field === "product_name" ? (o.items || []).some((it) => matchesSearch([it?.product_name, it?.sku_id], q))
           : field === "client_name" ? clientOf(o).toLowerCase().includes(q)
             : field === "phone" ? (o.delivery_phone || "").includes(q)
               : field === "salesperson" ? (personOf(o) || "").toLowerCase().includes(q)
@@ -948,7 +952,7 @@ export function OrdersPage({ ctx }) {
       if (filters.payment.length && !filters.payment.includes(paymentOf(o))) return false;
       if (filters.priority.length && !filters.priority.includes(priorityOf(o))) return false;
       if (filters.orderType.length && !filters.orderType.includes(typeOf(o))) return false;
-      if (filters.store.length && !filters.store.includes(storeNameOf(o.salesperson_store))) return false;
+      if (filters.store.length && !filters.store.includes(orderStoreName(o))) return false;
       if (filters.salesperson && personOf(o) !== filters.salesperson) return false;
       return true;
     });
@@ -967,7 +971,7 @@ export function OrdersPage({ ctx }) {
   useEffect(() => { setPage(1); }, [search, field, filters, tab, sort, p.range]);
 
   const people = useMemo(() => [...new Set(base.map(personOf).filter((s) => isPerson(s)))].sort(), [base, personOf, isPerson]);
-  const stores = useMemo(() => [...new Set(base.map((o) => storeNameOf(o.salesperson_store)).filter(Boolean))].sort(), [base]);
+  const stores = useMemo(() => [...new Set(base.map((o) => orderStoreName(o)).filter(Boolean))].sort(), [base]);
   const active = (filters.minPrice || filters.maxPrice ? 1 : 0) + filters.payment.length + filters.priority.length + filters.orderType.length + filters.store.length + (filters.salesperson ? 1 : 0) + (p.period !== "all" ? 1 : 0);
   const clear = () => { setFilters(NO_FILTERS); p.reset(); };
   const stop = (e) => e.stopPropagation();
@@ -977,7 +981,7 @@ export function OrdersPage({ ctx }) {
     headers: ["Order No", "Product Name", "Customer Name", "Customer Number", "Size", "Amount", "SA Name", "Store", "Status", "Order Date", "Delivery Date"],
     rows: list.map((o) => {
       const item = o.items?.[0] || {};
-      return [o.order_no || "", item.product_name || "", clientOf(o), o.delivery_phone || "", item.size || "", totalOf(o), personOf(o) || "", storeNameOf(o.salesperson_store), o.status || "", o.created_at ? formatDate(o.created_at) : "", o.delivery_date ? formatDate(o.delivery_date) : ""];
+      return [o.order_no || "", item.product_name || "", clientOf(o), o.delivery_phone || "", item.size || "", totalOf(o), personOf(o) || "", orderStoreName(o), o.status || "", o.created_at ? formatDate(o.created_at) : "", o.delivery_date ? formatDate(o.delivery_date) : ""];
     }),
   });
 
@@ -1006,7 +1010,7 @@ export function OrdersPage({ ctx }) {
             { key: "pay", label: "Payment", hide: true, tab: true, render: (o) => <PaymentPill order={o} /> },
             { key: "status", label: "Status", hide: true, render: (o) => getOrderProgressStatus(o) },
             { key: "sa", label: "SA", hide: true, lap: true, render: (o) => personOf(o) || "–" },
-            { key: "store", label: "Store", hide: true, lap: true, render: (o) => storeNameOf(o.salesperson_store) || "–" },
+            { key: "store", label: "Store", hide: true, lap: true, render: (o) => orderStoreName(o) || "–" },
             { key: "date", label: "Date", right: true, hide: true, tab: true, render: (o) => formatDate(o.created_at) },
             { key: "journey", label: "Journey", hide: true, render: (o) => <small className="ceo-muted">{journeyLine(o)}</small> },
             {
@@ -1027,7 +1031,7 @@ export function OrdersPage({ ctx }) {
           <PeriodFacet p={p} />
           <FilterGroup label="Payment Status"><Chips options={[{ value: "paid", label: "Paid" }, { value: "partial", label: "Partly Paid" }, { value: "unpaid", label: "Unpaid" }]} value={filters.payment} onChange={(v) => set("payment", v)} /></FilterGroup>
           <FilterGroup label="Priority"><Chips options={[{ value: "normal", label: "Normal" }, { value: "urgent", label: "Urgent" }]} value={filters.priority} onChange={(v) => set("priority", v)} /></FilterGroup>
-          <FilterGroup label="Order Type"><Chips options={[{ value: "standard", label: "Standard" }, { value: "custom", label: "Custom" }, { value: "alteration", label: "Alteration" }]} value={filters.orderType} onChange={(v) => set("orderType", v)} /></FilterGroup>
+          <FilterGroup label="Order Type"><Chips options={[{ value: "standard", label: "Standard" }, { value: "custom", label: "Custom" }, { value: "alteration", label: "Alteration" }, { value: "stock", label: "Stock" }]} value={filters.orderType} onChange={(v) => set("orderType", v)} /></FilterGroup>
           <FilterGroup label="Store"><Chips options={stores.map((s) => ({ value: s, label: s }))} value={filters.store} onChange={(v) => set("store", v)} /></FilterGroup>
           <FilterGroup label="Salesperson"><Select label="Salesperson" value={filters.salesperson} onChange={(v) => set("salesperson", v)} options={options(people, "All salespersons")} /></FilterGroup>
           <FilterGroup label="Order Value">

@@ -67,7 +67,9 @@ export default function B2bExecutiveDashboard() {
   const navigate = useNavigate();
   const { showPopup, PopupComponent } = usePopup();
   const gate = useB2bGate(["executive"]);
-  const email = String(gate.user?.email || "").toLowerCase();
+  // A senior executive works in the Merchandiser dashboard; every way "home" passes here.
+  useEffect(() => { if (gate.senior) navigate("/b2b-merchandiser-dashboard", { replace: true }); }, [gate.senior, navigate]);
+  const email = gate.senior ? "" : String(gate.user?.email || "").toLowerCase();
   const { loading, error, orders, partners, load } = useB2bOrders(email || null, (q) => q.eq("salesperson_email", email));
   const { openOrder, openOrders, close, panel } = useB2bPanels({ partners, role: gate.role, showPopup });
 

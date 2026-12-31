@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { matchesSearch, productSearchText } from "../../utils/searchText";
 import { createPortal } from "react-dom";
 import { supabase } from "../../lib/supabaseClient";
 import { fetchAllRows } from "../../utils/fetchAllRows";
@@ -129,8 +130,7 @@ export default function CommsInventory({ profile, showPopup }) {
       if (!showOutOfStock && totalInventoryFor(p) <= 0) return false;
       if (periodRange && !inPeriod(p.created_at)) return false;
       if (q) {
-        const hay = `${p.name || ""} ${p.sku_id || ""}`.toLowerCase();
-        if (!hay.includes(q)) return false;
+        if (!matchesSearch(productSearchText(p), q)) return false;
       }
       return true;
     });

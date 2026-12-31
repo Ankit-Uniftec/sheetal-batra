@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from "react";
+import { matchesSearch, productSearchText } from "../../utils/searchText";
 import { categoryOptions, genderFilterOptions, matchesTags, tagText } from "../../utils/catalogue/productTags";
 import { Topline, Seg, SearchField, StockBadge, ProductCell, Icon, Badge, usePaged, SearchSelect } from "./StockRoomUi";
 import { formatUnits, formatInr, sortSizes, sizeLabel, TYPE_LXRTS, TYPE_CUSTOM, isDesignRow, comboLabel, saleState } from "./stockRoomModel";
@@ -74,11 +75,7 @@ function DesignCombos({ group, view, warehousesById, openProduct, openAction, ca
   );
 }
 
-const matches = (r, q) => {
-  if (!q) return true;
-  const p = r.product;
-  return [p.name, p.sku_id, p.shopify_product_id].some((v) => String(v || "").toLowerCase().includes(q));
-};
+const matches = (r, q) => matchesSearch(productSearchText(r.product), q);
 
 /**
  * Size chips for one design. LXRTS shows each size with its count; a custom

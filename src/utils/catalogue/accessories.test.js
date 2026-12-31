@@ -3,9 +3,8 @@ import {
   pieceInName, pieceName, sizeText, styleOf, validateAccessory, withPiece,
 } from "./accessories";
 import { blankDraft, rowsForSave } from "./designModel";
-import { defaultDesignColour } from "./designOrderLine";
+import { defaultDesignColour, openingVariation } from "./designOrderLine";
 import { listedFor } from "./productTags";
-import { accessoryLine } from "./accessoryLine";
 
 const draft = (over = {}) => ({
   ...blankAccessory(blankDraft()), name: "Gul-E-Makhmal Potli", accessoryType: "Potli", basePrice: "5500",
@@ -22,9 +21,11 @@ test("the piece named on the barcode label", () => {
   expect(pieceInName("Tilla", "Odhni")).toBe("Odhni");
 });
 
-test("never in the Women, Men or Kids list of the order form", () => {
-  const potli = { accessory_type: "Potli", genders: ["Women", "Kids"] };
-  expect(["women", "men", "kids"].filter((a) => listedFor(potli, a))).toEqual([]);
+test("in the product list of the genders it has, and of all three when none is set", () => {
+  const lists = (p) => ["women", "men", "kids"].filter((a) => listedFor(p, a));
+  expect(lists({ accessory_type: "Potli", genders: ["Women", "Kids"] })).toEqual(["women", "kids"]);
+  expect(lists({ accessory_type: "Dupatta / Odhni" })).toEqual(["women", "men", "kids"]);
+  expect(lists({ genders: [] })).toEqual(["women", "kids"]); // a design, as before
   expect(isAccessory({ accessory_type: null })).toBe(false);
 });
 
@@ -32,6 +33,9 @@ test("one size is filled in, several are asked for", () => {
   expect(onlySize({ accessory_type: "Potli", available_size: [FREE_SIZE] })).toBe(FREE_SIZE);
   expect(onlySize({ accessory_type: "Belt", available_size: ["S", "M"] })).toBe("");
   expect(onlySize({ available_size: ["S"] })).toBe("");
+  // a one-off shawl is one garment: never a question
+  expect(onlySize({ accessory_type: "Shawl / Scarf", is_custom_piece: true, available_size: ["XXS", "S"] })).toBe("XXS");
+  expect(onlySize({ accessory_type: "Shawl / Scarf", is_custom_piece: true })).toBe(FREE_SIZE);
   expect([sizeText("Free Size"), sizeText("M")]).toEqual(["Free Size", "Size M"]);
 });
 
@@ -55,12 +59,15 @@ test("an accessory with several colours opens with none chosen, unless one is se
 test("validation in plain words", () => {
   expect(validateAccessory(draft())).toEqual([]);
   expect(validateAccessory(draft({ name: "", accessoryType: "", basePrice: "", colours: [], sizes: [] }))).toHaveLength(5);
+  expect(validateAccessory(draft({ noDiscount: "500" }))).toEqual([]);
+  expect(validateAccessory(draft({ noDiscount: "6000" }))[0]).toMatch(/no-discount/);
   expect(validateAccessory(draft(), { existingNames: ["gul-e-makhmal  potli"] })[0]).toMatch(/already/);
   expect(validateAccessory(draft(), { opening: { a: "1.5" } })).toEqual(["Opening stock must be whole numbers."]);
 });
 
 test("saved as a design with one piece and no bottoms", () => {
-  const { product } = rowsForSave(withPiece(draft()));
+  const { product } = rowsForSave(withPiece(draft({ noDiscount: "500" })));
+  expect(product.discount_exempt_amount).toBe(500);
   expect(product).toMatchObject({ accessory_type: "Potli", available_size: [FREE_SIZE], default_top: "Potli", top_options: null });
   // a saved accessory keeps its piece: its stock hangs on it
   const saved = { ...draft(), id: "1", options: { ...blankDraft().options, top: ["Odhni"] } };
@@ -106,18 +113,19 @@ test("warns when the product already has one of the kind", () => {
   expect(alreadyHas({ extras: [{ name: "Potli" }] }, "Other")).toBe("");
 });
 
-test("the order line of an accessory: its own price, colour and stock, no garments", () => {
-  const product = { id: "a", name: "Separate Potli", sku_id: "SKU-0423", accessory_type: "Potli", base_price: 4000, default_top: "Potli", available_size: [FREE_SIZE] };
-  const design = { product, rules: [], colours: [{ id: "c", colour: "Red", active: true, top_color: { name: "Red", hex: "#f00" } }],
-    variations: [{ id: "v0", colour_id: null, top: "Potli", active: true }, { id: "v1", colour_id: "c", top: "Potli", active: true }], stock: [{ variation_id: "v1", size: FREE_SIZE, inventory: 2 }] };
-  const base = { id: "1", product, colors: [], size: FREE_SIZE, quantity: 1, deliveryDate: "2027-01-10" };
-  const line = accessoryLine({ ...base, design, colour: "Red", ready: true, place: { id: "L1" }, goesWith: { id: "r", name: "Raha" } });
-  expect(line).toMatchObject({ product_name: "Separate Potli - Red", price: 4000, variation_id: "v1", fulfilment: "ready", stock_place: { id: "L1" }, top: "Potli", bottom: "", includes_dupatta: false, order_type: "Standard", goes_with: { name: "Raha" } });
-  expect(accessoryLine({ ...base, design, colour: "Red", noPrice: true })).toMatchObject({ price: 0, fulfilment: "make" });
-  // a one-off shawl is not a design
-  const shawl = accessoryLine({ ...base, product: { id: "s", name: "Pashmina Shawl", accessory_type: "Shawl / Scarf", base_price: 75000, is_custom_piece: true, default_color: "Black" }, size: "XXS" });
-  expect(shawl).toMatchObject({ product_name: "Pashmina Shawl", price: 75000, is_custom_piece: true, color: { name: "Black" } });
-  expect("goes_with" in shawl).toBe(false);
+test("a design opens without a dupatta wherever it is sold without one", () => {
+  const product = { default_top: "Kurta", default_bottom: "Palazzo" };
+  const v = (dupatta, over = {}) => ({ top: "Kurta", bottom: "Palazzo", dupatta, active: true, ...over });
+  const open = (variations, colours = [{ id: "r", colour: "Red" }, { id: "b", colour: "Blue" }]) => openingVariation({ product, colours, variations });
+  expect(open([v("Heavy Dupatta"), v("Light Dupatta"), v("Without Dupatta")]).dupatta).toBe("Without Dupatta");
+  expect(open([v("Heavy Dupatta"), v("")]).dupatta).toBe("");
+  expect(open([v("Heavy Dupatta"), v("Light Dupatta")]).dupatta).toBe("Heavy Dupatta");
+  // not by changing the garments, not a combination of another colour, not one switched off
+  expect(open([v("Heavy Dupatta"), v("", { bottom: "Sharara" })])).toMatchObject({ dupatta: "Heavy Dupatta", bottom: "Palazzo" });
+  expect(open([v("Heavy Dupatta", { colour_id: "r" }), v("", { colour_id: "b" })]).dupatta).toBe("Heavy Dupatta");
+  expect(open([v("Heavy Dupatta"), v("", { sale_paused: true })]).dupatta).toBe("Heavy Dupatta");
+  expect(open([v("Heavy Dupatta"), v("", { active: false })]).dupatta).toBe("Heavy Dupatta");
+  expect(open([])).toEqual({});
 });
 
 test("a potli is a piece, not a top", () => {

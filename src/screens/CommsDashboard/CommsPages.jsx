@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { matchesSearch, productSearchText } from "../../utils/searchText";
 import { lineTotalOf } from "../../utils/orderLine";
 import formatDate from "../../utils/formatDate";
 import downloadCsv from "../../utils/downloadCsv";
@@ -671,14 +672,14 @@ export function InventoryPage({ ctx }) {
   const stockedRows = useMemo(() => {
     if (!groups) return [];
     const q = search.trim().toLowerCase();
-    return groups.stocked.filter((r) => (!q || String(r.product.name || "").toLowerCase().includes(q) || String(r.product.sku_id || "").toLowerCase().includes(q))
+    return groups.stocked.filter((r) => matchesSearch(productSearchText(r.product), q)
       && (!level || r.status === level) && (!type || r.type === type))
       .sort((a, b) => pcs(b) - pcs(a) || String(a.product.name).localeCompare(String(b.product.name)));
   }, [groups, search, level, type]);
   const mtoRows = useMemo(() => {
     if (!groups) return [];
     const q = mtoSearch.trim().toLowerCase();
-    return groups.mto.filter((r) => !q || String(r.product.name || "").toLowerCase().includes(q) || String(r.product.sku_id || "").toLowerCase().includes(q));
+    return groups.mto.filter((r) => matchesSearch(productSearchText(r.product), q));
   }, [groups, mtoSearch]);
   useEffect(() => { setPage(1); }, [search, level, type]);
   useEffect(() => { setMtoPage(1); }, [mtoSearch]);

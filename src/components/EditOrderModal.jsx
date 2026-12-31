@@ -447,6 +447,7 @@ export default function EditOrderModal({
               <label>Size</label>
               <select value={form.size} onChange={set("size")}>
                 <option value="">Select</option>
+                {form.size && !sizeOptionsFor(form.category).includes(form.size) && <option value={form.size}>{form.size}</option>}
                 {sizeOptionsFor(form.category).map(s => <option key={s} value={s}>{s}</option>)}
               </select>
             </div>

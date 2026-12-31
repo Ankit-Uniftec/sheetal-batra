@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { matchesSearch, productSearchText } from "../../utils/searchText";
 import useStockRoomView from "../StockRoom/useStockRoomView";
 import { TYPE_CUSTOM, TYPE_LABELS, TYPE_LXRTS, TYPE_MTO, sizeLabel, sortSizes, salesKeyOf } from "../StockRoom/stockRoomModel";
 import { getOrderChannelKey, CHANNEL_KEY_LABELS } from "../../utils/barcodeService";
@@ -134,7 +135,7 @@ export default function StockPage({ ctx }) {
   const list = useMemo(() => {
     if (!data) return [];
     const q = search.trim().toLowerCase();
-    return data.stocked.filter((r) => (!q || [r.product.name, r.product.sku_id].some((v) => String(v || "").toLowerCase().includes(q)))
+    return data.stocked.filter((r) => matchesSearch(productSearchText(r.product), q)
       && (!level || r.status === level) && (!type || r.type === type)
       && (!makingF || (makingF === "yes") === ((making.byProduct[r.id]?.qty || 0) > 0)))
       .sort((a, b) => {

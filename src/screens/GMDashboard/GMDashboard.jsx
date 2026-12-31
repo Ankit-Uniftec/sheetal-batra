@@ -119,7 +119,7 @@ export default function GMDashboard() {
   const fetchAllData = useCallback(async () => {
     try {
       const [ordersRes, spRes, vendorsRes, consignmentRes, targetsRes, returned] = await Promise.all([
-        fetchAllRows("orders", (q) => q.select("*").order("created_at", { ascending: false })),
+        fetchAllRows("orders", (q) => q.select("*").order("created_at", { ascending: false }).order("id")),
         supabase.from("salesperson").select("saleperson, role, email, phone, store_name, sales_target, designation"),
         supabase.from("vendors").select("*"),
         supabase.from("consignment_inventory").select("*"),

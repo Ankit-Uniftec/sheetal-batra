@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from "react";
+import ItemPhoto from "./ItemPhoto";
 import { getItemCategory, sizeOptionsFor } from "../utils/itemCategory";
 import "./AlterationModal.css";
 import { supabase } from "../lib/supabaseClient";
@@ -309,8 +310,8 @@ export default function AlterationModal({
 
         {/* Product Info */}
         <div className="alteration-product-info">
-          <img
-            src={item.image_url || "/placeholder.png"}
+          <ItemPhoto
+            src={item.image_url}
             alt={item.product_name}
             className="alteration-product-img"
           />

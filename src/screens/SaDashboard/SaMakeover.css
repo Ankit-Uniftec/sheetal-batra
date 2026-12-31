@@ -250,6 +250,7 @@
 @media (max-width: 640px) {
   .ceo.sa .sa-inv-hero { flex-direction: column; }
   .ceo.sa .sa-inv-hero > .ceo-thumb { width: 100%; max-height: 300px; }
+  .ceo.sa .sa-inv-hero > .ceo-thumb.is-empty { width: 130px; }
   .ceo.sa .sa-places > div { grid-template-columns: 1fr auto; }
   .ceo.sa .sa-places > div > .sa-sizes { grid-column: 1 / -1; grid-row: 2; }
 }
