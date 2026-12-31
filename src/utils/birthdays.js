@@ -25,6 +25,20 @@ export function believableDob(dob, now = new Date()) {
   return !!year && now.getFullYear() - year >= MIN_AGE;
 }
 
+/** Is it the client's birthday month? SBBIRTHDAY works only then. */
+export function isBirthdayMonth(dob, now = new Date()) {
+  const month = Number(/^\d{4}-(\d{2})-\d{2}/.exec(String(dob || ""))?.[1]);
+  return believableDob(dob, now) && month === now.getMonth() + 1;
+}
+
+/** Why SBBIRTHDAY cannot be used for this client, or "" when it can. `info` is the client as read for the order form. */
+export function birthdayCodeProblem(info, now = new Date()) {
+  if (!info) return "The client's date of birth could not be checked. Please check the connection and try again.";
+  if (!believableDob(info.dob, now)) return "SBBIRTHDAY works only in the client's birthday month, and this client has no correct date of birth saved. Add it in the client's profile first.";
+  if (!isBirthdayMonth(info.dob, now)) return `SBBIRTHDAY works only in the client's birthday month. This client's birthday is ${birthdayDate(info.dob)}.`;
+  return "";
+}
+
 /** Days to the birthday when it is today or in the next week, otherwise null. */
 export function upcomingBirthday(dob, now = new Date()) {
   const days = birthdayIn(dob, BIRTHDAY_DAYS, now);

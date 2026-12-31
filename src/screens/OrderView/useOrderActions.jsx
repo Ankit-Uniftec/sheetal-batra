@@ -35,6 +35,15 @@ const getHoursSinceOrder = (createdAt) => {
   return (now - orderDate) / (1000 * 60 * 60);
 };
 
+/** Hours left to edit an order (36 from placing, before production starts); 0 when it can't be edited. */
+export const editHoursLeft = (order) => {
+  const left = 36 - getHoursSinceOrder(order.created_at);
+  return left >= 0 && ["pending", "order_received"].includes(order.status?.toLowerCase()) ? Math.max(1, Math.floor(left)) : 0;
+};
+/** The person's own client order, still open for editing. The GM edits only what they placed. */
+export const canEditOwn = (order, email) => !!email && !order.is_b2b && !order.is_stock_order
+  && String(order.salesperson_email || "").trim().toLowerCase() === String(email).trim().toLowerCase() && editHoursLeft(order) > 0;
+
 const getHoursSinceDelivery = (deliveredAt) => {
   if (!deliveredAt) return Infinity;
   const deliveryDate = new Date(deliveredAt);

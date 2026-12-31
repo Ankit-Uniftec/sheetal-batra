@@ -1,0 +1,42 @@
+// The explanation behind every name on the Marketing dashboard (see InfoContext in CeoUi.jsx).
+const TEXTS = {
+  "Total Sales": "The value of all orders placed in the period, after discounts, from B2B, the stores, the website, private orders and exhibitions. Cancelled, returned and refunded orders are left out.",
+  "Sales": "The value of the orders after discounts. Cancelled, returned and refunded orders are left out.",
+  "Number of Orders": "Orders placed in the period. Exchanges, alterations and stock orders are not counted.",
+  "Orders": "Orders placed in the period. Exchanges, alterations and stock orders are not counted.",
+  "Average Order Value": "Sales divided by the number of orders.",
+  "Pieces Sold": "All products in these orders, counted by quantity.",
+  "Pieces": "All products in these orders, counted by quantity.",
+  "Share of Sales": "This part of the total sales of the period.",
+  "Change vs Previous": "Compared with the same number of days just before the chosen dates.",
+  "Sales Channel": "Where the order was placed: a store, the website, B2B, a private order or an exhibition.",
+  "Total B2B Sales": "Sales to all B2B partners together. It is not divided by store.",
+  "Sales by Channel": "What each store, B2B and the website sold, and how it changed.",
+  "Share of Sales by Channel": "How the sales of the period are divided between the channels.",
+  "Sales Over Time": "Sales on each day, or each month for a long period. The dashed line is the period before.",
+  "Top-Selling Products": "Designs with the most pieces sold in the period.",
+  "Best-Performing Products": "Designs with the highest sales value in the period. In an order with several products, only the design's own share of the order is counted.",
+  "Rising Products": "Designs whose sales grew the most compared with the period before.",
+  "All Products Sold": "Every design sold in the period. Click one to see its orders.",
+  "Sells Most In": "The channel with the most orders for this design.",
+  "Website Sales": "Sales from the Sheetal Batra website (Shopify).",
+  "Website Orders": "Orders placed on the website (Shopify) in the period.",
+  "Website Sales Over Time": "Website sales on each day, or each month for a long period. The dashed line is the period before.",
+  "Returning Clients": "Website orders from clients who had already bought from any store or the website, as a share of website orders.",
+  "New and Returning Clients": "Website orders from first-time clients, and from clients who had bought before from any store or the website.",
+  "Discount Given": "The discount on website orders, and its share of the price before discount.",
+  "Cancelled Orders": "Website orders placed in the period and cancelled or revoked later, as a share of all website orders placed.",
+  "Returned or Refunded": "Website orders placed in the period and later returned or refunded.",
+  "Website's Top Products": "Designs with the most pieces sold on the website.",
+  "Website Sales by City": "Where website orders are delivered.",
+  "Best Days on the Website": "Website orders by day of the week.",
+  "Discount Codes": "Codes used on store and website orders, B2B left out. Older store orders kept only the percentage, and the website does not send its code.",
+  "Discount": "The discount on the order.",
+  "Sales With It": "The value of the orders that used this code.",
+  "City": "The delivery city.", "Design": "The product as clients know it.", "Code": "The discount code.",
+  "Status": "Where the order is now.",
+};
+export const infoFor = (label) => {
+  if (typeof label !== "string") return undefined;
+  return TEXTS[label] || TEXTS[label.replace(/^Total /, "")] || (/ Store$/.test(label) ? "Orders sold by this store." : undefined);
+};

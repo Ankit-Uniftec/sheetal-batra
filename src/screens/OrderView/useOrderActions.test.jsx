@@ -1,6 +1,6 @@
 import React from "react";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
-import useOrderActions, { OrderButtons } from "./useOrderActions";
+import useOrderActions, { OrderButtons, canEditOwn } from "./useOrderActions";
 import { cancelOrder } from "../../utils/cancelOrder";
 
 jest.mock("../../lib/supabaseClient", () => ({ supabase: { rpc: async () => ({ data: null }) } }));
@@ -129,4 +129,15 @@ test("Revoke: from 24 hours after the order until 15 days after the delivery dat
   expect(revoke({ delivery_date: day(-3), status: "delivered", exchange_requested_at: "2026-01-01" })).toBe("none");
   ["cancelled", "revoked", "return_store_credit", "refund_requested"].forEach((status) => expect(revoke({ delivery_date: day(-3), status })).toBe("none"));
   expect(revoke({ delivery_date: day(5), created_at: hoursAgo(5) })).toBe("none");
+});
+
+test("the General Manager edits only their own client orders, for 36 hours, before production", () => {
+  const mine = { ...orderOf(2), salesperson_email: "GM@sb.com " };
+  expect(canEditOwn(mine, "gm@sb.com")).toBe(true);
+  expect(canEditOwn(mine, "sa@sb.com")).toBe(false);
+  expect(canEditOwn(mine, "")).toBe(false);
+  expect(canEditOwn({ ...mine, created_at: hoursAgo(37) }, "gm@sb.com")).toBe(false);
+  expect(canEditOwn({ ...mine, status: "in_production" }, "gm@sb.com")).toBe(false);
+  expect(canEditOwn({ ...mine, is_b2b: true }, "gm@sb.com")).toBe(false);
+  expect(canEditOwn({ ...mine, is_stock_order: true }, "gm@sb.com")).toBe(false);
 });

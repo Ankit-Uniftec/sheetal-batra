@@ -1,0 +1,16 @@
+.ceo.mk .mk-design { display: inline-flex; align-items: center; gap: 10px; min-width: 0; }
+.ceo.mk .mk-design b { font-weight: 500; }
+.ceo.mk .mk-top { display: flex; flex-direction: column; }
+.ceo.mk .mk-top button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 9px 4px; border: 0; border-bottom: 1px solid var(--ceo-line); background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.ceo.mk .mk-top button:last-child { border-bottom: 0; }
+.ceo.mk .mk-top button:hover { background: rgba(184, 146, 46, .06); }
+.ceo.mk .mk-top i { flex: none; width: 18px; color: var(--ceo-ink-3); font-style: normal; font-size: 13px; text-align: center; }
+.ceo.mk .mk-top span:not(.ceo-thumb) { flex: 1; min-width: 0; }
+.ceo.mk .mk-top b { display: block; overflow: hidden; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.ceo.mk .mk-top small { color: var(--ceo-ink-3); font-size: 12.5px; }
+.ceo.mk .mk-top em { flex: none; font-style: normal; font-weight: 600; white-space: nowrap; }
+.ceo.mk .mk-legend { display: grid; gap: 8px; margin: 16px 0 0; padding: 0; list-style: none; font-size: 13px; }
+.ceo.mk .mk-legend li { display: flex; align-items: center; gap: 8px; }
+.ceo.mk .mk-legend i { flex: none; width: 10px; height: 10px; border-radius: 3px; }
+.ceo.mk .mk-legend b { margin-left: auto; font-weight: 600; }
+.ceo.mk .mk-problem { display: grid; justify-items: center; gap: 14px; padding: 80px 20px; }

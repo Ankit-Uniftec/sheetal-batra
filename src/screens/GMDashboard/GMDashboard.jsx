@@ -31,6 +31,8 @@ import {
   OverridePage, ReturnsPage, StorePerformancePage, PaymentPill, Stat, journeyLine,
 } from "./GmPages";
 import { storeNameOf } from "../../utils/stores";
+import EditOrderModal from "../../components/EditOrderModal";
+import { canEditOwn, editHoursLeft } from "../OrderView/useOrderActions";
 
 // ============================================================
 // GM (Anushree) dashboard. Same pages and figures as before, drawn with the
@@ -112,6 +114,7 @@ export default function GMDashboard() {
   const [stack, setStack] = useState([]); // drawers: { type: "order" | "orders", ... }
   const [journey, setJourney] = useState(null); // { orderNo, components } | { loading }
   const [paymentOrder, setPaymentOrder] = useState(null);
+  const [editingOrder, setEditingOrder] = useState(null);
   const [paymentSaving, setPaymentSaving] = useState(false);
   const [pdfBusy, setPdfBusy] = useState(null);
   const [stockRoom, setStockRoom] = useState({ data: null, error: null, started: false });
@@ -304,7 +307,7 @@ export default function GMDashboard() {
     orders, sales, prevSales, inPeriod, range, prevRange, periodName, compareName,
     salespersonTable, monthlyTargets, consignment, currentUserProfile, currentUserEmail, stockRoom,
     channelOf: getOrderChannelLabel, personOf, isPerson, clientOf, vendorName,
-    openOrder, openOrders, openJourney, makePdf, pdfBusy, payB2b: setPaymentOrder, startPlaceOrder, navigate,
+    openOrder, openOrders, openJourney, makePdf, pdfBusy, payB2b: setPaymentOrder, editOrder: setEditingOrder, startPlaceOrder, navigate,
   };
 
   const userName = currentUserProfile?.saleperson || "";
@@ -438,6 +441,12 @@ export default function GMDashboard() {
         <ComponentJourneyModal orderNo={journey.orderNo} components={journey.components} onClose={() => setJourney(null)} />,
         document.body,
       )}
+      {editingOrder && createPortal(
+        <EditOrderModal order={editingOrder} onClose={() => setEditingOrder(null)} showPopup={showPopup}
+          recheck={(o) => (canEditOwn(o, currentUserEmail) ? null : "This order can no longer be edited: 36 hours have passed or production has started.")}
+          onSaved={(fresh) => setOrders((prev) => prev.map((o) => (o.id === fresh.id ? { ...o, ...fresh } : o)))} />,
+        document.body,
+      )}
       {paymentOrder && createPortal(
         <UpdatePaymentModal order={paymentOrder} saving={paymentSaving} onCancel={() => { if (!paymentSaving) setPaymentOrder(null); }} onConfirm={handleB2bPayment} />,
         document.body,
@@ -459,6 +468,7 @@ function OrderDrawer({ order: o, ctx, onClose, onBack }) {
         <Stat label="Balance Due" info="Money still owed on this order."><b className={balance > 0 ? "is-warn" : undefined} title={fullInr(balance)}>{shortInr(balance)}</b></Stat>
       </div>
       <div className="gm-actions">
+        {canEditOwn(o, ctx.currentUserEmail) && <button type="button" className="ceo-btn is-primary" onClick={() => ctx.editOrder(o)} title="You placed this order. It can be edited for 36 hours, until production starts."><Icon name="edit" />Edit Order, {editHoursLeft(o)}h left</button>}
         <button type="button" className="ceo-btn" onClick={() => ctx.openJourney(o)}><Icon name="movements" />View Journey</button>
         <button type="button" className="ceo-btn" onClick={() => ctx.makePdf(o, "customer")} disabled={ctx.pdfBusy === o.id}><Icon name="doc" />{ctx.pdfBusy === o.id ? "Making PDF" : "Customer PDF"}</button>
         {warehouseReady && <button type="button" className="ceo-btn" onClick={() => ctx.makePdf(o, "warehouse")} disabled={ctx.pdfBusy === o.id}><Icon name="warehouse" />Warehouse PDF</button>}
