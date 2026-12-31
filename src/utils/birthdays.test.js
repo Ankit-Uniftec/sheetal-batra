@@ -1,9 +1,20 @@
-import { believableDob, birthdayDate, birthdayList, birthdayMessage, birthdayWhen, greetingName, upcomingBirthday, whatsappLink } from "./birthdays";
+import { believableDob, birthdayCodeProblem, birthdayDate, birthdayList, birthdayMessage, birthdayWhen, greetingName, isBirthdayMonth, upcomingBirthday, whatsappLink } from "./birthdays";
 
 jest.mock("../lib/supabaseClient", () => ({ supabase: {} }));
 const now = new Date(2026, 11, 28, 15, 0);
 
 describe("client birthdays", () => {
+  test("SBBIRTHDAY works on any day of the birthday month, and only then", () => {
+    expect(isBirthdayMonth("1990-12-01", now)).toBe(true);
+    expect(isBirthdayMonth("1990-12-31", now)).toBe(true);
+    expect(isBirthdayMonth("1990-01-02", now)).toBe(false);
+    expect(birthdayCodeProblem({ dob: "1990-12-05" }, now)).toBe("");
+    expect(birthdayCodeProblem({ dob: "1990-01-02" }, now)).toMatch(/birthday is 2 Jan/);
+    expect(birthdayCodeProblem({ dob: null }, now)).toMatch(/no correct date of birth/);
+    expect(birthdayCodeProblem({ dob: "2026-12-05" }, now)).toMatch(/no correct date of birth/);
+    expect(birthdayCodeProblem(null, now)).toMatch(/could not be checked/);
+  });
+
   test("today, the next seven days and over the new year", () => {
     expect(upcomingBirthday("1990-12-28", now)).toBe(0);
     expect(upcomingBirthday("1990-12-31", now)).toBe(3);

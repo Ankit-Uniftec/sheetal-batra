@@ -29,6 +29,8 @@ import { minAdvancePctForOrder } from "../utils/catalogue/designPrice";
 import { readExchangeContext } from "../utils/exchange";
 import useOrderStep from "../hooks/useOrderStep";
 import { storeNameOf } from "../utils/stores";
+import { birthdayCodeProblem, isBirthdayMonth } from "../utils/birthdays";
+import { loadCustomerInsights } from "../utils/customerInsights";
 
 const COUNTRIES = [
   "India", "United States", "United Kingdom", "Canada", "Australia", "United Arab Emirates", "Singapore",
@@ -303,6 +305,15 @@ export default function OrderDetails() {
   const totalDiscount = useMemo(() => {
     return (Number(discountPercent) || 0) + (Number(discountPercent2) || 0) + (Number(birthdayDiscount) || 0);
   }, [discountPercent, discountPercent2, birthdayDiscount]);
+  // A draft from last month can still hold the birthday code: it goes once the month is over.
+  useEffect(() => {
+    if (!birthdayApplied || !customerInfo) return;
+    const problem = birthdayCodeProblem(customerInfo);
+    if (!problem) return;
+    setBirthdayDiscount(0);
+    setBirthdayApplied(false);
+    showPopup({ title: "Birthday Code Removed", message: problem, type: "warning" });
+  }, [birthdayApplied, customerInfo]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Check if store credit is valid (not expired)
   const isStoreCreditValid = useMemo(() => {
@@ -1146,6 +1157,12 @@ export default function OrderDetails() {
           return;
         }
 
+        const problem = birthdayCodeProblem(isCustomerLogin(user) ? await loadCustomerInsights(user.id) : null);
+        if (problem) {
+          showPopup({ title: "Birthday Code Not Applied", message: problem, type: "warning" });
+          return;
+        }
+
         setBirthdayDiscount(pct);
         setBirthdayApplied(true);
         showPopup({
@@ -1460,7 +1477,7 @@ export default function OrderDetails() {
   const suggestions = codesUsed >= 2 || exchangeCtx ? [] : [
     best && !(flatDiscountAmount > 0) && { code: best.code, text: `₹${formatIndianNumber(best.amount)} off`, why: `orders above ₹${formatIndianNumber(best.minSpend)}` },
     !best && firstOrder && !(flatDiscountAmount > 0) && { code: "SBFIRST", text: `₹${formatIndianNumber(SHOPMORE_CODES.SBFIRST.amount)} off`, why: "first order" },
-    customerInfo?.birthday != null && !birthdayApplied && { code: "SBBIRTHDAY", text: "Birthday offer", why: birthdayText(customerInfo.birthday).toLowerCase() },
+    isBirthdayMonth(customerInfo?.dob) && !birthdayApplied && { code: "SBBIRTHDAY", text: "Birthday offer", why: customerInfo.birthday != null ? birthdayText(customerInfo.birthday).toLowerCase() : "birthday month" },
   ].filter(Boolean);
   const nextOffer = next && next.short <= totalAmount / 4 ? next : null;
 

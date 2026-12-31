@@ -94,7 +94,7 @@ export function OrderList({ orders, open, limit = 40, focus, note, name = "order
 
 const LIST_PAGE = 25;
 /** The full list behind a card: search it, open a row, save it. */
-function ListDetail({ list, open }) {
+export function ListDetail({ list, open }) {
   const [words, setWords] = useState("");
   const [page, setPage] = useState(1);
   const rows = useMemo(() => findRows(list, words), [list, words]);

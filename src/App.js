@@ -42,6 +42,7 @@ const B2bProductionDashboard = lazy(() => import("./screens/B2bProductionDashboa
 const ProductionManagerDashboard = lazy(() => import("./components/B2B/ProductionManagerDashboard/ProductionManagerDashboard"));
 const PmDashboard = lazy(() => import("./screens/ProductionManager/PmDashboard"));
 const GMDashboard = lazy(() => import("./screens/GMDashboard/GMDashboard"));
+const MarketingDashboard = lazy(() => import("./screens/MarketingDashboard/MarketingDashboard"));
 const RetailManagerDashboard = lazy(() => import("./screens/RetailDashboard/RetailManagerDashboard"));
 const COODashboard = lazy(() => import("./screens/COODashboard/COODashboard"));
 const CEODashboard = lazy(() => import("./screens/CeoDashboard/CeoDashboard"));
@@ -130,6 +131,7 @@ function App() {
         <Route path="/assistant-cmo-dashboard" element={<PrivateRoute><AssistantCmoDashboard /></PrivateRoute>} />
         <Route path="/comms-dashboard" element={<PrivateRoute><CommsDashboard /></PrivateRoute>} />
         <Route path="/comms-dashboard/classic" element={<PrivateRoute><CommsDashboardClassic /></PrivateRoute>} />
+        <Route path="/marketing-dashboard" element={<PrivateRoute><MarketingDashboard /></PrivateRoute>} />
         <Route path="/walkin-dashboard" element={<PrivateRoute><WalkInDashboard /></PrivateRoute>} />
         <Route path="/comms-order-form" element={<PrivateRoute><CommsOrderForm /></PrivateRoute>} />
         <Route path="/comms-review-order" element={<PrivateRoute><CommsReviewOrder /></PrivateRoute>} />

@@ -20,6 +20,7 @@ export const HOME_OF_ROLE = {
   assistant_cmo: "/assistant-cmo-dashboard",
   comms: "/comms-dashboard",
   walkin_viewer: "/walkin-dashboard", // walk-in-only login
+  marketing_consultant: "/marketing-dashboard", // sales and marketing figures only, no client details
   store_manager: "/store-manager-dashboard",
   shopify_orders: "/shopify-orders-dashboard",
   packaging: "/packaging-dashboard",
