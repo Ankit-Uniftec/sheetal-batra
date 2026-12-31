@@ -118,6 +118,12 @@ export function measurementsForSize(measurements, sizeData, categoryKeys, fields
     return next;
 }
 
+/** Measurements without the numbers that came from a size chart; what was typed by hand stays. */
+export function withoutChartValues(measurements, chartValues) {
+    return Object.fromEntries(Object.entries(measurements || {}).map(([key, fields]) => [key,
+        Object.fromEntries(Object.entries(fields || {}).map(([f, v]) => [f, v !== "" && v != null && chartValues.has(Number(v)) ? "" : v]))]));
+}
+
 // ── Standard-size lookup (used by the warehouse PDF) ──────────
 //
 // Shopify sells STANDARD SIZES, not made-to-measure: a web order carries a

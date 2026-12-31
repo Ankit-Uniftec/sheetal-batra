@@ -29,7 +29,7 @@ import { usePopup } from "../components/Popup"; // Import Popup component
 import { fetchShopifyInventory } from "../utils/shopifyInventory";
 import { isOrderMode } from "../utils/orderMode";
 import { STOCK_HEAD_OPTIONS, isValidStockHeadDesignation } from "../utils/stockProductionHead";
-import { chartValueSet, measurementsForSize, offeredSizes } from "../utils/b2bSizeChart";
+import { chartValueSet, measurementsForSize, offeredSizes, withoutChartValues } from "../utils/b2bSizeChart";
 import { matchesSearch, orderSearchWords } from "../utils/searchText";
 import useLabelGun from "../hooks/useLabelGun";
 import useStockHoldKeepAlive from "../hooks/useStockHoldKeepAlive";
@@ -1474,6 +1474,15 @@ export default function ProductForm() {
     }
   }, [selectedTop, selectedBottom]);
 
+
+  // The size was cleared (another product, or Women / Kids switched): its chart
+  // numbers go too. Without this a 3-4 yrs piece kept the adult bust and waist.
+  const sizeBeforeRef = useRef(selectedSize);
+  useEffect(() => {
+    const had = sizeBeforeRef.current;
+    sizeBeforeRef.current = selectedSize;
+    if (had && had !== CUSTOM_SIZE && !selectedSize) setMeasurements((prev) => withoutChartValues(prev, SIZE_CHART_VALUE_SET));
+  }, [selectedSize]);
 
   // Select the CUSTOM size: no standard size, no auto-filled measurements.
   // We clear only the measurement values that were auto-filled FROM the size

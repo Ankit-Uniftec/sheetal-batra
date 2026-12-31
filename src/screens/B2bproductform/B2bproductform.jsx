@@ -8,7 +8,7 @@ import formatDate from "../../utils/formatDate";
 import { fetchAllRows } from "../../utils/fetchAllRows";
 import { usePopup } from "../../components/Popup";
 import { checkB2bRole } from "../../utils/b2bRoleGuard";
-import { B2B_SIZE_OPTIONS, offeredSizes, SIZE_CHART_US, resolveSizeChart, chartValueSet, measurementsForSize } from "../../utils/b2bSizeChart";
+import { B2B_SIZE_OPTIONS, offeredSizes, withoutChartValues, SIZE_CHART_US, resolveSizeChart, chartValueSet, measurementsForSize } from "../../utils/b2bSizeChart";
 import { isB2bStockOrder, isB2bGifting, isEditingB2bOrder } from "../../utils/b2bStockOrder";
 import { DesignSummary, DesignLineEditor, designColourOptions, designDupattaOptions } from "../../components/DesignPicker";
 import { loadSellableDesigns } from "../../utils/catalogue/designData";
@@ -466,6 +466,15 @@ export default function B2bProductForm() {
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [selectedProduct, isKidsProduct, colors, globalExtras]);
+
+    // The size was cleared (another product, or Women / Kids switched): its chart
+    // numbers go too. Without this a 3-4 yrs piece kept the adult bust and waist.
+    const sizeBeforeRef = useRef(selectedSize);
+    useEffect(() => {
+      const had = sizeBeforeRef.current;
+      sizeBeforeRef.current = selectedSize;
+      if (had && had !== CUSTOM_SIZE && !selectedSize) setMeasurements((prev) => withoutChartValues(prev, new Set([...currentChartValueSet, ...chartValueSet(KIDS_SIZE_CHART)])));
+    }, [selectedSize]); // eslint-disable-line react-hooks/exhaustive-deps
 
     // Select CUSTOM size: no standard size, no auto-filled measurements. Clears
     // only chart-derived measurement values (keeps anything typed manually).
