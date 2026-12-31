@@ -123,7 +123,7 @@ export function sortSizes(sizes) {
     if (ia !== -1 && ib !== -1) return ia - ib;
     if (ia !== -1) return -1;
     if (ib !== -1) return 1;
-    return a.localeCompare(b);
+    return a.localeCompare(b, undefined, { numeric: true }); // kids: 2-3 yrs before 13-14 yrs
   });
 }
 

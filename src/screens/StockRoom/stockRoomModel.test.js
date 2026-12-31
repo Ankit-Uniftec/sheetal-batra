@@ -49,6 +49,9 @@ describe("describeSizes", () => {
 });
 
 describe("sortSizes", () => {
+  test("kids sizes go by age", () => {
+    expect(sortSizes(["13-14 yrs", "9-10 yrs", "M", "2-3 yrs", "1-2 yrs"])).toEqual(["M", "1-2 yrs", "2-3 yrs", "9-10 yrs", "13-14 yrs"]);
+  });
   it("orders garment sizes, then unknowns alphabetically, without duplicates", () => {
     expect(sortSizes(["XL", "Free", "S", "3XL", "S", "M"])).toEqual(["S", "M", "XL", "3XL", "Free"]);
   });

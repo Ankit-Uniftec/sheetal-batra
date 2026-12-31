@@ -1,4 +1,5 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { Topline, ProductCell, Badge, SearchField, Icon, usePaged, FormModal } from "./StockRoomUi";
 import { PField, FieldRow, Combo } from "./ProductFormUi";
 import { formatUnits, formatInr } from "./stockRoomModel";
@@ -16,6 +17,7 @@ import WarehousesScreen from "./WarehousesScreen";
 // pieces in a side drawer.
 // ============================================================
 
+export const CHANNEL_PARAM = "in";
 const plural = (n, word) => `${formatUnits(n)} ${word}${Number(n) === 1 ? "" : "s"}`;
 
 /** Add, rename, move or remove a channel. */
@@ -230,7 +232,18 @@ export default function LocationsScreen({ view, warehouses, openProduct, openAct
   const ledger = view.ledger;
   const [opened, setOpened] = useState(initialOpen);
   const [search, setSearch] = useState("");
-  const [path, setPath] = useState([]); // the channels opened, outermost first
+  // The channels opened, outermost first, in the address (?in=a,b): the browser's Back goes up one level.
+  const [params, setParams] = useSearchParams();
+  const inside = params.get(CHANNEL_PARAM) || "";
+  const path = inside ? inside.split(",") : [];
+  const shown = useRef(inside);
+  useEffect(() => {
+    if (shown.current === inside) return;
+    shown.current = inside;
+    setSearch("");
+    setOpened(null);
+    window.scrollTo?.({ top: 0 });
+  }, [inside]);
   const q = search.trim().toLowerCase();
   const tree = useMemo(() => (ledger?.installed
     ? channelTree({ groups: ledger.groups, locations: ledger.locations, stats: ledger.locationStats, ready: ledger.groupsReady }) : []), [ledger]);
@@ -257,7 +270,11 @@ export default function LocationsScreen({ view, warehouses, openProduct, openAct
   const noPlace = ledger.customPieces.filter((p) => !p.location_id).length;
   const { node, trail } = openChannel(tree, path);
   const inNode = locationsIn(node);
-  const goTo = (next) => { setPath(next); setSearch(""); window.scrollTo?.({ top: 0 }); };
+  const goTo = (next) => setParams((prev) => {
+    const p = new URLSearchParams(prev);
+    if (next.length) p.set(CHANNEL_PARAM, next.join(",")); else p.delete(CHANNEL_PARAM);
+    return p;
+  });
   const stats = node ? [
     ["Stock value", formatInr(node.totals.value), `in ${node.name}, at MRP`],
     ["Units", formatUnits(node.totals.units), plural(node.totals.locations, "location")],

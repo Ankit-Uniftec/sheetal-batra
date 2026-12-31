@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import Logo from "../../images/logo.png";
 import useTabParam from "../../hooks/useTabParam";
 import { isProdEnvironment } from "../../utils/appEnvironment";
@@ -12,7 +12,7 @@ import { ConfirmModal, Icon, Toast } from "./StockRoomUi";
 import { formatUnits, timeAgo } from "./stockRoomModel";
 import OverviewScreen from "./OverviewScreen";
 import StockScreen from "./StockScreen";
-import LocationsScreen, { GroupForm, LocationForm } from "./LocationsScreen";
+import LocationsScreen, { CHANNEL_PARAM, GroupForm, LocationForm } from "./LocationsScreen";
 import StockOrdersScreen from "./StockOrdersScreen";
 import ProductsScreen from "./ProductsScreen";
 import IntegrityScreen from "./IntegrityScreen";
@@ -89,7 +89,8 @@ const initials = (name) => String(name || "?").split(/\s+/).filter(Boolean).slic
 
 export default function StockRoom() {
   const navigate = useNavigate();
-  const [screenParam, setScreen] = useTabParam("overview", "view");
+  const [screenParam] = useTabParam("overview", "view");
+  const [, setParams] = useSearchParams();
   const requested = SCREEN_ALIASES[screenParam] || screenParam;
 
   const [user, setUser] = useState(null);
@@ -243,8 +244,14 @@ export default function StockRoom() {
   const go = useCallback((id, opts = {}) => {
     setProductId(null);
     setScreenOpts((prev) => ({ ...opts, nonce: prev.nonce + 1 }));
-    setScreen(id);
-  }, [setScreen]);
+    // A page from the menu opens at its start, not inside the channel last looked at.
+    setParams((prev) => {
+      const p = new URLSearchParams(prev);
+      p.delete(CHANNEL_PARAM);
+      if (id === "overview") p.delete("view"); else p.set("view", id);
+      return p;
+    });
+  }, [setParams]);
 
   const openProduct = useCallback((id) => setProductId(id), []);
   // One gate for every Sell / Receive / Recount button on every screen.
